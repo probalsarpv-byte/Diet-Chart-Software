@@ -1,0 +1,589 @@
+/**
+ * SHUDDHO PHASE R9 — HYBRID BANGLADESH FOOD PRICE INTELLIGENCE, FLEXIBLE PRESCRIPTION & FAMILY KITCHEN SUITE
+ * Covers Sections 39–43 & Addendum Section 61.
+ */
+
+import assert from 'node:assert/strict';
+import { FoodItem, PatientProfile, WeeklyDietPlan } from '../src/types';
+import { R8_BASELINE_FOODS } from '../src/engine/r8/foodFoundation';
+import { R8_REPRESENTATIVE_RECIPES } from '../src/data/r8RecipesData';
+import { buildR5NutritionAdjustmentContract } from '../src/engine/r5NutritionContract';
+import { buildPatientReportProjection } from '../src/engine/reports/dualReportEngine';
+import { calculateServingCostFromPrice, normalizePricePerUnit } from '../src/engine/r9/priceNormalization';
+import {
+  canPublishCentralPriceChanges,
+  getInitialR9PriceSnapshot,
+  mergeObservationsIdempotently,
+  publishCentralPriceSnapshot,
+  validatePriceObservation,
+} from '../src/engine/r9/priceRegistry';
+import { evaluatePriceFreshness, resolveFoodMarketPrice } from '../src/engine/r9/priceResolution';
+import {
+  classifyDynamicAffordability,
+  computeRelativePriceIndex,
+  evaluatePersistentReclassificationCandidates,
+} from '../src/engine/r9/affordabilityClassification';
+import { computeFoodHistoricalSummary, computeGroupPlanningPriceIndices } from '../src/engine/r9/historicalPriceIntelligence';
+import { computeNutrientAffordabilityForFood, rankFoodsByNutrientAffordability } from '../src/engine/r9/nutrientAffordability';
+import { buildFlexibleMealConstructionGuide, calculateDayPlanMarketCost, optimizeDietAffordability } from '../src/engine/r9/affordabilityOptimizer';
+import { planHouseholdSharedRecipe } from '../src/engine/r9/familyKitchenEngine';
+import { buildSmartGroceryPlan, exportGroceryPlanCsv } from '../src/engine/r9/groceryPlanner';
+import { simulateWhatIfScenario } from '../src/engine/r9/scenarioSimulator';
+import { applySyncResultsToSnapshot, parseHtmlTableToObservations, parseMarketPriceCsv } from '../scripts/market-prices/adapters';
+
+let passed = 0;
+function check(name: string, fn: () => void) {
+  try {
+    fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    console.error(`  ✗ ${name}`);
+    throw err;
+  }
+}
+
+const basePatient = {
+  id: 'p_r9_01',
+  schema_version: 2,
+  name: 'Mrs. R9 Test Patient',
+  age: 45,
+  gender: 'female',
+  weight_kg: 62,
+  height_cm: 158,
+  current_phase: 2,
+  visit_date: '2026-11-28',
+  current_visit_id: 'vis_r9_01',
+  confirmed_allergies: ['shrimp'],
+  clinician_disallowed_foods: ['beef'],
+  selected_conditions: ['t2d_ir' as any],
+} as unknown as PatientProfile;
+
+console.log('\n=== PHASE R9 AFFORDABILITY, SYNC, FAMILY KITCHEN & WHAT-IF TEST SUITE ===\n');
+
+check('R9-A1..A4: Normalization, single edible_fraction application, liquid/package guards & retail/wholesale separation', () => {
+  const kgNorm = normalizePricePerUnit({ reference_price: 135, purchase_unit: 'kg', purchase_quantity: 1 });
+  assert.equal(kgNorm.ok, true);
+  assert.equal(kgNorm.bdt_per_g, 0.135);
+
+  // Liquid without explicit density cannot assume 1 mL = 1 g
+  const liquidNoDensity = normalizePricePerUnit({ reference_price: 180, purchase_unit: 'L', purchase_quantity: 1 });
+  assert.equal(liquidNoDensity.bdt_per_g, null);
+
+  // Packet without known_unit_weight_g remains unresolved
+  const pktNoWeight = normalizePricePerUnit({ reference_price: 50, purchase_unit: 'packet', purchase_quantity: 1 });
+  assert.equal(pktNoWeight.ok, false);
+
+  const snap = getInitialR9PriceSnapshot();
+  const rohu = R8_BASELINE_FOODS.find(f => f.id === 'f_09_0005')!;
+  const res = resolveFoodMarketPrice({ food_id: rohu.id, division: 'Dhaka', snapshot: snap, price_type: 'retail' });
+  const sc = calculateServingCostFromPrice({ food: rohu, prescribed_edible_g: 100, resolved_price: res });
+  assert.equal(sc.is_available, true);
+  assert.ok(sc.required_purchase_g >= 100); // Edible fraction applied ONCE
+
+  // Wholesale observation must NOT be returned for retail optimization
+  const wsSnap = {
+    ...snap,
+    observations: [
+      {
+        ...snap.observations[0],
+        price_observation_id: 'ws_only_item',
+        food_id: 'f_01_0099',
+        price_type: 'wholesale' as const,
+        normalized_price: 40,
+      },
+    ],
+  };
+  const retailLookup = resolveFoodMarketPrice({ food_id: 'f_01_0099', division: 'Dhaka', snapshot: wsSnap, price_type: 'retail' });
+  assert.equal(retailLookup.resolved_price_bdt_per_kg_or_unit, null);
+});
+
+check('R9-B1..B5: Uniform inflation preserves relative ordering; single spike does not alter baseline tier; persistent shift suggests review', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const rpi1 = computeRelativePriceIndex(65, 72.5);
+  // Uniform 20% inflation on both food and group median preserves exact ratio
+  const rpi2 = computeRelativePriceIndex(65 * 1.2, 72.5 * 1.2);
+  assert.equal(rpi1, rpi2);
+
+  // Single spike yields dynamic temporarily_expensive without changing baseline tier
+  const spikedSnap = {
+    ...snap,
+    observations: snap.observations.map(o =>
+      o.food_id === 'f_01_0012' && o.division === 'Dhaka' ? { ...o, normalized_price: 110 } : o
+    ),
+  };
+  const dyn = classifyDynamicAffordability({
+    food_id: 'f_01_0012',
+    comparison_group: 'grain',
+    current_price: 110,
+    baseline_tier: 'economy',
+    snapshot: spikedSnap,
+  });
+  assert.equal(dyn, 'temporarily_expensive');
+  assert.equal(snap.baseline_tiers.find(b => b.food_id === 'f_01_0012')?.baseline_tier, 'economy');
+
+  // Unclassified food without tier stays unclassified
+  const unclass = resolveFoodMarketPrice({ food_id: 'f_99_unclassified', division: 'Dhaka', snapshot: snap });
+  assert.equal(unclass.baseline_tier, 'unclassified');
+
+  // Persistent shift (>=3 history entries) triggers suggestion
+  const persistentSnap = {
+    ...snap,
+    observations: snap.observations.map(o =>
+      o.food_id === 'f_01_0012' ? { ...o, normalized_price: 130 } : o
+    ),
+    historical_series: [
+      { ...snap.observations[0], price_observation_id: 'h1', normalized_price: 125 },
+      { ...snap.observations[0], price_observation_id: 'h2', normalized_price: 130 },
+      { ...snap.observations[0], price_observation_id: 'h3', normalized_price: 135 },
+    ],
+  };
+  const suggestions = evaluatePersistentReclassificationCandidates(persistentSnap, 3);
+  assert.ok(suggestions.some(s => s.food_id === 'f_01_0012'));
+});
+
+check('R9-C1..C7: Admin override precedence, expiry, freshness, role-gated publishing & historical medians', () => {
+  const snap = getInitialR9PriceSnapshot();
+  assert.equal(canPublishCentralPriceChanges('CLINICAL_DIRECTOR'), true);
+  assert.equal(canPublishCentralPriceChanges('TREATING_NUTRITIONIST'), false);
+  assert.equal(canPublishCentralPriceChanges('ASSISTANT_DIETITIAN'), false);
+  assert.equal(publishCentralPriceSnapshot({ snapshot: snap, role: 'ASSISTANT_DIETITIAN', clinicianId: 'u1' }).ok, false);
+
+  const withOverride = {
+    ...snap,
+    manual_overrides: [
+      {
+        override_id: 'ov1',
+        food_id: 'f_01_0012',
+        division: 'Dhaka',
+        override_value_bdt: 55,
+        purchase_unit: 'kg' as const,
+        purchase_quantity: 1,
+        reason: 'Subsidy check',
+        source: 'Admin',
+        created_at: '2026-11-28T00:00:00Z',
+        effective_from: '2026-11-25',
+        effective_until: '2026-12-05',
+        admin_id: 'DIR_1',
+        is_active: true,
+      },
+      {
+        override_id: 'ov_expired',
+        food_id: 'f_02_0008',
+        division: 'Dhaka',
+        override_value_bdt: 99,
+        purchase_unit: 'kg' as const,
+        purchase_quantity: 1,
+        reason: 'Old expired',
+        source: 'Admin',
+        created_at: '2026-10-01T00:00:00Z',
+        effective_from: '2026-10-01',
+        effective_until: '2026-10-15',
+        admin_id: 'DIR_1',
+        is_active: true,
+      },
+    ],
+  };
+
+  const ovRes = resolveFoodMarketPrice({ food_id: 'f_01_0012', division: 'Dhaka', snapshot: withOverride, reference_now_iso: '2026-11-28T12:00:00Z' });
+  assert.equal(ovRes.resolution_tier, 'active_admin_override');
+  assert.equal(ovRes.resolved_price_bdt_per_kg_or_unit, 55);
+
+  const expRes = resolveFoodMarketPrice({ food_id: 'f_02_0008', division: 'Dhaka', snapshot: withOverride, reference_now_iso: '2026-11-28T12:00:00Z' });
+  assert.notEqual(expRes.resolution_tier, 'active_admin_override');
+
+  assert.equal(evaluatePriceFreshness('2026-11-26', '2026-11-28T12:00:00Z'), 'fresh');
+  assert.equal(evaluatePriceFreshness('2026-11-22', '2026-11-28T12:00:00Z'), 'recent');
+  assert.equal(evaluatePriceFreshness('2026-11-10', '2026-11-28T12:00:00Z'), 'stale');
+  assert.equal(evaluatePriceFreshness('2026-09-01', '2026-11-28T12:00:00Z'), 'very_stale');
+
+  const hist = computeFoodHistoricalSummary('f_01_0012', snap);
+  assert.ok(hist.observation_count >= 3);
+  assert.ok(computeGroupPlanningPriceIndices(snap).length >= 3);
+});
+
+check('R9-D1..D6: Source adapters (TCB Dhaka isolation, negative rejection, ambiguous staging, idempotency, offline fallback)', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const csv = [
+    'commodity,division,district,price_type,unit,quantity,price_min,price_max,reference_price,observation_date',
+    'Lentil / Masoor Dal (Small grain),Chattogram,Chattogram,retail,kg,1,132,138,,2026-11-27',
+    'Mixed Small Indigenous Fish,Dhaka,Dhaka,retail,kg,1,,,310,2026-11-27',
+    'Coarse Rice (Swarna/BR-11),Dhaka,Dhaka,retail,kg,1,,,-25,2026-11-27',
+  ].join('\n');
+
+  // TCB must enforce Dhaka scope rather than mislabeling as Chattogram
+  const parsedTcb = parseMarketPriceCsv({
+    csv_text: csv,
+    source_name: 'TCB',
+    mappings: snap.commodity_mappings,
+    existing_observations: snap.observations,
+  });
+  assert.equal(parsedTcb.accepted.length, 1);
+  assert.equal(parsedTcb.accepted[0].division, 'Dhaka');
+  assert.equal(parsedTcb.accepted[0].is_midpoint_estimate, true);
+  assert.equal(parsedTcb.staged_for_review.length, 1);
+  assert.equal(parsedTcb.rejected.length, 1);
+
+  // Idempotent duplicate merge
+  const m1 = mergeObservationsIdempotently(snap.observations, parsedTcb.accepted);
+  const m2 = mergeObservationsIdempotently(m1.merged, parsedTcb.accepted);
+  assert.equal(m2.added, 0);
+
+  // Failed HTML parse preserves existing snapshot
+  const emptyHtml = parseHtmlTableToObservations({
+    html: '<html><body>No table</body></html>',
+    source_name: 'DAM',
+    source_url: 'https://market.dam.gov.bd/',
+    observation_date: '2026-11-28',
+    mappings: snap.commodity_mappings,
+  });
+  const afterFail = applySyncResultsToSnapshot(snap, emptyHtml);
+  assert.equal(afterFail.snapshot.observations.length, snap.observations.length);
+  assert.equal(validatePriceObservation({ food_id: 'f_01_0012', division: 'Dhaka', price_type: 'retail', reference_price: -5 }).valid, false);
+});
+
+check('R9-E1..E3: Nutrient affordability ranking & missing/zero nutrient unavailability', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const ranked = rankFoodsByNutrientAffordability({
+    nutrient_key: 'protein',
+    target_amount: 10,
+    target_unit: 'g',
+    division: 'Dhaka',
+    snapshot: snap,
+    patient: basePatient,
+    only_clinically_eligible: true,
+  });
+  assert.ok(ranked.some(r => r.is_available && (r.cost_for_target_bdt || 0) > 0));
+
+  // Food with 0 protein -> unavailable rather than divide by zero
+  const zeroProtFood: FoodItem = {
+    ...(R8_BASELINE_FOODS[0] as any),
+    id: 'f_zero_prot',
+    name_en: 'Zero Protein Oil',
+    per_100g: { kcal: 900, protein_g: 0, carbs_g: 0, fat_g: 100, fiber_g: 0 },
+  };
+  const zeroRes = computeNutrientAffordabilityForFood({
+    food: zeroProtFood,
+    nutrient_key: 'protein',
+    target_amount: 10,
+    target_unit: 'g',
+    division: 'Dhaka',
+    snapshot: snap,
+  });
+  assert.equal(zeroRes.is_available, false);
+  assert.equal(zeroRes.cost_for_target_bdt, null);
+});
+
+check('R9-F1..F6: U09 Budget optimizer enforces clinical safety, locked foods, infeasible budget & qualitative mode', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const duckEgg = R8_BASELINE_FOODS.find(f => f.id === 'f_11_0004')!;
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const plan: WeeklyDietPlan = {
+    plan_id: 'plan_r9_opt',
+    patient_id: basePatient.id,
+    visit_id: 'vis_r9_01',
+    version: 1,
+    schema_version: 2,
+    status: 'approved',
+    is_approved: true,
+    overall_safety_status: 'SAFE',
+    target_macros: { calories: 1600, protein_g: 60, carbs_g: 200, fat_g: 45 },
+    created_at: '2026-11-28T00:00:00Z',
+    updated_at: '2026-11-28T00:00:00Z',
+    days: [
+      {
+        day_number: 1,
+        day_name_bn: '১ম দিন',
+        day_name_en: 'Day 1',
+        safety_decision: 'SAFE',
+        summary: { total_kcal: 1500, total_protein_g: 55, total_carbs_g: 200, total_fat_g: 45, total_fiber_g: 20 } as any,
+        meals: [
+          {
+            id: 'm1',
+            meal_type: 'breakfast',
+            title_bn: 'নাস্তা',
+            title_en: 'Breakfast',
+            target_time: '08:00',
+            meal_calories: 400,
+            meal_protein_g: 15,
+            meal_carbs_g: 50,
+            meal_fat_g: 12,
+            items: [
+              { id: 'i_egg', food_id: duckEgg.id, food_name_bn: duckEgg.name_bn, food_name_en: duckEgg.name_en, category: 'protein', raw_weight_g: 65, cooked_weight_g: 65, cooked_display_bn: '১টি', cooked_display_en: '1 egg', kcal: 120, protein_g: 8, carbs_g: 1, fat_g: 9, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', alternatives: [] },
+              { id: 'i_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '১ বাটি', cooked_display_en: '1 bati', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: true, alternatives: [] },
+            ] as any,
+          } as any,
+        ],
+      },
+    ],
+  };
+
+  const dayCost = calculateDayPlanMarketCost({ day: plan.days[0], division: 'Dhaka', snapshot: snap });
+  assert.ok(dayCost.known_cost_bdt > 0);
+
+  // Relative economy mode works qualitatively without fabricated BDT savings
+  const relRes = optimizeDietAffordability({
+    request: { plan, mode: 'relative_economy', division: 'Dhaka' },
+    patient: basePatient,
+    snapshot: snap,
+  });
+  assert.equal(relRes.is_qualitative_only, true);
+  assert.equal(relRes.estimated_daily_savings_bdt, null);
+  // Locked rice item must never be swapped
+  assert.equal(relRes.proposed_swaps.some(s => s.item_id === 'i_rice'), false);
+
+  // Infeasible 1 BDT budget reported honestly
+  const infRes = optimizeDietAffordability({
+    request: { plan, mode: 'exact_budget', daily_budget_bdt: 1, division: 'Dhaka' },
+    patient: basePatient,
+    snapshot: snap,
+  });
+  assert.equal(infRes.strict_budget_satisfied, false);
+  assert.ok(Boolean(infRes.conflict_message_en));
+});
+
+check('R9-G1..G5: U10 Family Kitchen allergy cross-contact & U12 Smart Grocery single-count recipes + pantry deduction', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const sesameRecipe = R8_REPRESENTATIVE_RECIPES.find(r => r.recipe_id === 'rec_bd_cauliflower_sesame_steam')!;
+  const hhAlloc = planHouseholdSharedRecipe({
+    household: {
+      household_id: 'hh1',
+      household_name: 'Rahman Family',
+      division: 'Dhaka',
+      members: [
+        { member_id: 'm1', name: 'Allergic Member', relationship: 'Mother', is_pediatric: false, confirmed_allergies: ['sesame'], disallowed_foods: [], portion_servings: 1, is_clinically_authorized: true },
+        { member_id: 'm2', name: 'Child', relationship: 'Son', is_pediatric: true, age_years: 7, clinical_needs_unknown: true, confirmed_allergies: [], disallowed_foods: [], portion_servings: 0.75, is_clinically_authorized: false },
+      ],
+    },
+    recipe: sesameRecipe,
+    snapshot: snap,
+  });
+  assert.equal(hhAlloc.prep_mode, 'separate_meal');
+  assert.ok(Boolean(hhAlloc.cross_contact_warning_en));
+  assert.equal(hhAlloc.member_allocations[1].clinical_status, 'review_required');
+
+  const dalRecipe = R8_REPRESENTATIVE_RECIPES.find(r => r.recipe_id === 'rec_bd_masoor_dal')!;
+  const planWithRecipe: WeeklyDietPlan = {
+    plan_id: 'plan_groc',
+    patient_id: basePatient.id,
+    visit_id: 'vis_r9_01',
+    version: 1,
+    schema_version: 2,
+    status: 'draft',
+    is_approved: false,
+    overall_safety_status: 'SAFE',
+    target_macros: { calories: 1600, protein_g: 60, carbs_g: 200, fat_g: 45 },
+    created_at: '2026-11-28T00:00:00Z',
+    updated_at: '2026-11-28T00:00:00Z',
+    days: [
+      {
+        day_number: 1,
+        day_name_bn: '১ম দিন',
+        day_name_en: 'Day 1',
+        safety_decision: 'SAFE',
+        summary: {} as any,
+        meals: [
+          {
+            id: 'm1',
+            meal_type: 'lunch',
+            title_bn: 'দুপুর',
+            title_en: 'Lunch',
+            target_time: '13:00',
+            meal_calories: 300,
+            meal_protein_g: 15,
+            meal_carbs_g: 40,
+            meal_fat_g: 5,
+            items: [
+              {
+                id: 'rec_1',
+                food_id: dalRecipe.recipe_id,
+                food_name_bn: dalRecipe.name_bn,
+                food_name_en: dalRecipe.name_en,
+                category: 'protein',
+                raw_weight_g: 150,
+                cooked_weight_g: 300,
+                cooked_display_bn: '১ বাটি',
+                cooked_display_en: '1 bati',
+                kcal: 200,
+                protein_g: 12,
+                carbs_g: 30,
+                fat_g: 3,
+                fiber_g: 4,
+                prep_note_bn: '',
+                prep_note_en: '',
+                traffic_status: 'GREEN',
+                is_recipe_item: true,
+                recipe_reference: {
+                  recipe_id: dalRecipe.recipe_id,
+                  version: dalRecipe.version,
+                  recipe_servings_base: dalRecipe.servings,
+                  prescribed_servings: 1,
+                  ingredients_snapshot: dalRecipe.ingredients.map(i => ({ food_id: i.food_id, raw_weight_g: i.raw_weight_g })),
+                },
+                // Hypothetical alternative MUST NOT be included in mandatory grocery list!
+                alternatives: [{ food_id: 'f_09_0005', name_bn: 'সরপুঁটি', name_en: 'Olive barb', raw_weight_g: 200, cooked_display_bn: '২০০g', cooked_display_en: '200g', kcal: 200, protein_g: 30, traffic_status: 'GREEN' }],
+              },
+            ],
+          } as any,
+        ],
+      },
+    ],
+  };
+
+  const groc = buildSmartGroceryPlan({
+    plans: [planWithRecipe],
+    division: 'Dhaka',
+    snapshot: snap,
+    pantry_stock_g: { f_02_0008: 10 },
+  });
+  assert.equal(groc.is_draft_derived, true);
+  assert.equal(groc.items.some(i => i.food_id === 'f_09_0005'), false);
+  const lentilItem = groc.items.find(i => i.food_id === 'f_02_0008')!;
+  assert.ok(lentilItem.remaining_to_purchase_g < lentilItem.as_purchased_required_g);
+  assert.ok(exportGroceryPlanCsv(groc).includes('DRAFT_DERIVED'));
+});
+
+check('R9-H1..H5: U13 What-If isolation/inflation & Addendum Flexible/Hybrid Modes + U21 Privacy', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const plan: WeeklyDietPlan = {
+    plan_id: 'plan_sim',
+    patient_id: basePatient.id,
+    visit_id: 'vis_r9_01',
+    version: 2,
+    schema_version: 2,
+    status: 'approved',
+    is_approved: true,
+    overall_safety_status: 'SAFE',
+    target_macros: { calories: 1600, protein_g: 60, carbs_g: 200, fat_g: 45 },
+    created_at: '2026-11-28T00:00:00Z',
+    updated_at: '2026-11-28T00:00:00Z',
+    days: [
+      {
+        day_number: 1,
+        day_name_bn: '১ম দিন',
+        day_name_en: 'Day 1',
+        safety_decision: 'SAFE',
+        summary: {} as any,
+        meals: [
+          {
+            id: 'm1',
+            meal_type: 'lunch',
+            title_bn: 'দুপুর',
+            title_en: 'Lunch',
+            target_time: '13:00',
+            meal_calories: 344,
+            meal_protein_g: 6.5,
+            meal_carbs_g: 76,
+            meal_fat_g: 0.4,
+            items: [
+              { id: 'i1', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '১ বাটি', cooked_display_en: '1 bati', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', alternatives: [] },
+            ],
+          } as any,
+        ],
+      },
+    ],
+  };
+
+  // +10% inflation scenario does not mutate real snapshot
+  const sim = simulateWhatIfScenario({
+    scenario: {
+      scenario_id: 's1',
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      plan_id: 'plan_sim',
+      plan_version: 2,
+      price_snapshot_version: snap.snapshot_version,
+      label_en: '+10% Inflation',
+      created_at: '2026-11-28T00:00:00Z',
+      price_inflation_pct: 10,
+    },
+    plan,
+    patient: basePatient,
+    visitId: 'vis_r9_01',
+    snapshot: snap,
+    division: 'Dhaka',
+  });
+  assert.equal(sim.is_valid_context, true);
+  assert.ok((sim.simulated_cost_bdt || 0) > (sim.baseline_cost_bdt || 0));
+  assert.equal(snap.observations.find(o => o.food_id === rice.id && o.division === 'Dhaka')?.normalized_price, 65);
+
+  // Stale plan_version scenario rejected
+  const staleSim = simulateWhatIfScenario({
+    scenario: {
+      scenario_id: 's2',
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      plan_id: 'plan_sim',
+      plan_version: 1, // stale!
+      price_snapshot_version: snap.snapshot_version,
+      label_en: 'Stale',
+      created_at: '2026-11-28T00:00:00Z',
+    },
+    plan,
+    patient: basePatient,
+    visitId: 'vis_r9_01',
+    snapshot: snap,
+    division: 'Dhaka',
+  });
+  assert.equal(staleSim.is_valid_context, false);
+
+  // Flexible Meal Guide respects confirmed allergies & U21 privacy
+  const flex = buildFlexibleMealConstructionGuide({
+    patient: basePatient,
+    snapshot: snap,
+    division: 'Dhaka',
+    include_affordability_labels: true,
+    r5_contract: buildR5NutritionAdjustmentContract({ patient: basePatient }),
+  });
+  assert.equal(flex.length, 3);
+  assert.equal(flex.some(s => s.authorized_options.some(o => o.name_en.toLowerCase().includes('shrimp'))), false);
+
+  const reportFlex = buildPatientReportProjection({
+    patient: basePatient,
+    dietChart: plan.days[0].meals,
+    weeklyDietPlan: plan,
+    trafficLight: { green: [rice], yellow: [], red: [] },
+    r9Config: {
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      config_version: 1,
+      prescription_mode: 'flexible',
+      enable_r9_intelligence: true,
+      show_affordability_classification: true,
+      use_regional_market_prices: true,
+      enable_nutrient_cost_intelligence: true,
+      enable_budget_optimization: true,
+      enable_family_kitchen: false,
+      generate_grocery_list: false,
+      enable_meal_prep_planning: false,
+      enable_what_if_simulator: false,
+      include_affordability_in_patient_report: true,
+      clinician_only_analysis_mode: false,
+      selected_division: 'Dhaka',
+      report_sections: {
+        structured_diet_chart: false,
+        flexible_food_selection_guide: true,
+        food_sensitivity_tolerance_guide: true,
+        traffic_light_guide: true,
+        food_exchange_guide: true,
+        individual_portion_guide: true,
+        affordability_labels: true,
+        budget_guidance: false,
+        family_kitchen_instructions: false,
+        grocery_list: false,
+        meal_preparation_instructions: false,
+      },
+      created_at: '2026-11-28T00:00:00Z',
+      updated_at: '2026-11-28T00:00:00Z',
+    },
+    r9PriceSnapshot: snap,
+  });
+  assert.equal(reportFlex.r9_prescription_mode, 'flexible');
+  assert.ok((reportFlex.r9_flexible_meal_guide || []).length > 0);
+  const reportJson = JSON.stringify(reportFlex);
+  assert.equal(/\b\d+\s*kcal\b/i.test(reportJson), false);
+  assert.equal(reportJson.includes('"protein_g"'), false);
+});
+
+console.log(`\nALL R9 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);

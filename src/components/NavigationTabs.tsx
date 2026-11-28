@@ -14,7 +14,9 @@ import {
   TrafficCone,
   Pill,
   ChevronDown,
-  BookOpen
+  BookOpen,
+  Sparkles,
+  ShieldCheck
 } from 'lucide-react';
 
 export const NavigationTabs: React.FC = () => {
@@ -100,6 +102,22 @@ export const NavigationTabs: React.FC = () => {
       label_en: '8. Food & Mechanism KB',
       badge: 'R8 KB',
       badgeColor: 'bg-emerald-500/15 text-emerald-500'
+    },
+    {
+      id: 'precision_affordability' as const,
+      icon: Sparkles,
+      label_bn: '৯. ক্রয়ক্ষমতা ও ফ্যামিলি কিচেন (R9)',
+      label_en: '9. Affordability & Kitchen',
+      badge: 'R9',
+      badgeColor: 'bg-sky-500/15 text-sky-500'
+    },
+    {
+      id: 'price_admin' as const,
+      icon: ShieldCheck,
+      label_bn: '১০. মূল্য প্রশাসন (R9)',
+      label_en: '10. Price Admin',
+      badge: 'ADMIN',
+      badgeColor: 'bg-amber-500/15 text-amber-500'
     }
   ];
 

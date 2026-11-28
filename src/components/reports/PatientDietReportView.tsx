@@ -657,6 +657,36 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         )}
 
+        {/* Optional R9 Flexible Meal Construction Guide (Mode B / Mode C only when R9 enabled) */}
+        {(payload as any).r9_flexible_meal_guide && (payload as any).r9_flexible_meal_guide.length > 0 && (
+          <div data-testid="r9-flexible-selection-guide" className="relative z-10 border border-sky-300 dark:border-sky-800 rounded-2xl p-4 space-y-3 bg-sky-50/40 dark:bg-sky-950/20 print:bg-white avoid-break">
+            <div className="flex items-center justify-between border-b border-sky-200 dark:border-sky-800 pb-2">
+              <h3 className="font-bold text-xs text-slate-800 dark:text-slate-200 print:text-black">
+                {bn ? 'নমনীয় খাদ্য নির্বাচন নির্দেশিকা (Flexible Food Selection Guide)' : 'Flexible Meal Construction Guide (Authorized Options)'}
+              </h3>
+              <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                {(payload as any).r9_prescription_mode === 'hybrid' ? 'Hybrid Mode' : 'Flexible Mode'}
+              </span>
+            </div>
+            <div className="space-y-2 text-xs">
+              {(payload as any).r9_flexible_meal_guide.map((slot: any) => (
+                <div key={slot.meal_slot} className="p-2.5 rounded-xl border border-border bg-white/80 dark:bg-slate-900/40 space-y-1">
+                  <div className="font-bold">{bn ? slot.title_bn : slot.title_en}</div>
+                  <div className="text-[11px] text-muted-foreground">{bn ? slot.portion_guidance_bn : slot.portion_guidance_en} · {bn ? slot.preparation_rule_bn : slot.preparation_rule_en}</div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {slot.authorized_options.map((opt: any) => (
+                      <span key={opt.food_id} className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-[10px] font-medium">
+                        {bn ? opt.name_bn : opt.name_en} ({opt.raw_weight_g}g)
+                        {opt.bangla_affordability_label ? ` · ${bn ? opt.bangla_affordability_label : opt.english_affordability_label}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Page Break for Multi-Page Clean Print */}
         <div className="page-break" />
 

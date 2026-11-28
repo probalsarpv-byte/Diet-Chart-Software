@@ -1,0 +1,112 @@
+[
+  {
+    "mapping_id": "map_dam_coarse_rice",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "মোটা চাল (স্বর্ণা/চায়না ইরি)",
+    "source_commodity_label_en": "Coarse Rice (Swarna/BR-11)",
+    "variety": "coarse",
+    "processing_state": "parboiled_milled",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": ["f_01_0012"],
+    "mapping_confidence": "high",
+    "admin_confirmed": true,
+    "notes": "Mapped to BR-28/medium-coarse milled parboiled rice; do not map fine aromatic rice here."
+  },
+  {
+    "mapping_id": "map_dam_flaked_rice",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "চিড়া",
+    "source_commodity_label_en": "Flaked Rice (Chira)",
+    "processing_state": "flaked",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": ["f_01_0010"],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_tcb_masoor_dal_small",
+    "source_name": "TCB",
+    "source_commodity_label_bn": "মসুর ডাল (ছোট দানা)",
+    "source_commodity_label_en": "Lentil / Masoor Dal (Small grain)",
+    "variety": "small_grain_deshi",
+    "processing_state": "split_dried",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": ["f_02_0008"],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_dam_rohu_fish",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "রুই মাছ (মাঝারি, আস্ত)",
+    "source_commodity_label_en": "Rohu Fish (Medium whole)",
+    "processing_state": "whole_raw",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": ["f_09_0005"],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_dam_farm_egg",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "ফার্মের ডিম (লাল)",
+    "source_commodity_label_en": "Farm Hen Egg (Brown)",
+    "variety": "commercial_layer",
+    "purchase_basis": "as_purchased",
+    "default_unit": "piece",
+    "canonical_food_ids": ["f_11_0001"],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_dam_duck_egg",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "হাঁসের ডিম",
+    "source_commodity_label_en": "Duck Egg",
+    "purchase_basis": "as_purchased",
+    "default_unit": "piece",
+    "canonical_food_ids": ["f_11_0004"],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_dam_broiler_chicken",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "ব্রয়লার মুরগি",
+    "source_commodity_label_en": "Broiler Chicken",
+    "variety": "broiler",
+    "processing_state": "whole_dressed",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": ["f_10_0006"],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_dam_palong_shak",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "পালং শাক",
+    "source_commodity_label_en": "Spinach (Palong Shak)",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": ["f_04_0025"],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_dam_ambiguous_fish",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "দেশি ছোট মাছ (মিশ্র)",
+    "source_commodity_label_en": "Mixed Small Indigenous Fish",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [],
+    "mapping_confidence": "ambiguous",
+    "admin_confirmed": false,
+    "notes": "Staged for admin resolution — multiple FCTB small fish species exist."
+  }
+]

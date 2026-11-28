@@ -130,6 +130,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
       label_en: '10. Food & Mechanism KB (R8)',
       badge: 'R8 KB',
       badgeColor: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+    },
+    {
+      id: 'precision_affordability' as const,
+      icon: Sparkles,
+      label_bn: '১১. ক্রয়ক্ষমতা ও ফ্যামিলি কিচেন (R9)',
+      label_en: '11. Affordability & Kitchen (R9)',
+      badge: 'R9 OPT',
+      badgeColor: 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+    },
+    {
+      id: 'price_admin' as const,
+      icon: ShieldCheck,
+      label_bn: '১২. খাদ্য মূল্য প্রশাসন (R9)',
+      label_en: '12. Price Admin (R9)',
+      badge: 'ADMIN',
+      badgeColor: 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
     }
   ];
 

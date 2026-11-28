@@ -1,0 +1,41 @@
+name: Sync Bangladesh Market Prices (R9)
+
+on:
+  schedule:
+    # Once daily at 10:00 UTC (16:00 BDT, after usual market publication window)
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-market-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run public Bangladesh market price sync (best-effort with offline fallback)
+        run: npx tsx scripts/market-prices/sync-bangladesh-market-prices.ts
+
+      - name: Commit updated price snapshot if changed
+        run: |
+          git config user.name "shuddho-market-sync-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add src/data/r9/priceSnapshot.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(r9): sync Bangladesh public market price snapshot"
+            git push
+          else
+            echo "No snapshot changes to commit."
+          fi

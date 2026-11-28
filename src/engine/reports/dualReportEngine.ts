@@ -26,6 +26,10 @@ import {
   evaluateDailyPlanConstraints,
   filterAuthorizedPatientAlternatives
 } from '@/engine/r8/substitutionEngine';
+import { R9FlexibleMealRule, R9PatientVisitConfig, R9PriceSnapshot } from '@/types/r9Affordability';
+import { buildFlexibleMealConstructionGuide } from '@/engine/r9/affordabilityOptimizer';
+import { BANGLA_AFFORDABILITY_LABELS } from '@/engine/r9/affordabilityClassification';
+import { resolveFoodMarketPrice } from '@/engine/r9/priceResolution';
 import {
   SevenFoodGroupCategory,
   FoodGuideEntry,
@@ -1172,7 +1176,13 @@ export function buildPatientReportProjection(options: {
   r4Protocol?: R4ProtocolStudioData | null;
   supplements?: any[];
   candidateSupplements?: any[];
-}): PatientReportPayload {
+  r9Config?: R9PatientVisitConfig | null;
+  r9PriceSnapshot?: R9PriceSnapshot | null;
+}): PatientReportPayload & {
+  r9_prescription_mode?: 'structured' | 'flexible' | 'hybrid';
+  r9_flexible_meal_guide?: R9FlexibleMealRule[];
+  r9_affordability_labels?: Record<string, { bn: string; en: string }>;
+} {
   const { 
     patient, 
     dietChart, 
@@ -1339,6 +1349,44 @@ export function buildPatientReportProjection(options: {
     (explicitEligibility ? explicitEligibility.isEligible : true) &&
     mergedBlockingEn.length === 0;
 
+  const r9ActiveForPatient = Boolean(
+    options.r9Config?.enable_r9_intelligence && !options.r9Config?.clinician_only_analysis_mode
+  );
+  const r9Mode = r9ActiveForPatient ? options.r9Config?.prescription_mode : undefined;
+  const showAffordabilityLabels = Boolean(
+    r9ActiveForPatient &&
+      options.r9Config?.include_affordability_in_patient_report &&
+      options.r9Config?.report_sections?.affordability_labels &&
+      options.r9PriceSnapshot
+  );
+
+  let r9AffordabilityLabels: Record<string, { bn: string; en: string }> | undefined;
+  if (showAffordabilityLabels && options.r9PriceSnapshot) {
+    r9AffordabilityLabels = {};
+    const allTlFoods = [...(trafficLight?.green || []), ...(trafficLight?.yellow || [])];
+    for (const f of allTlFoods) {
+      const res = resolveFoodMarketPrice({
+        food_id: f.id,
+        comparison_group: f.exchange_group || f.category,
+        division: options.r9Config?.selected_division || 'Dhaka',
+        snapshot: options.r9PriceSnapshot,
+      });
+      r9AffordabilityLabels[f.id] = BANGLA_AFFORDABILITY_LABELS[res.baseline_tier];
+    }
+  }
+
+  const r9FlexibleGuide =
+    r9ActiveForPatient && (r9Mode === 'flexible' || r9Mode === 'hybrid')
+      ? buildFlexibleMealConstructionGuide({
+          patient,
+          trafficLight,
+          r5_contract: r5NutritionContract,
+          snapshot: options.r9PriceSnapshot || undefined,
+          division: options.r9Config?.selected_division || 'Dhaka',
+          include_affordability_labels: showAffordabilityLabels,
+        })
+      : undefined;
+
   return {
     report_type: 'PATIENT_LIFESTYLE_PRESCRIPTION',
     schema_version: 1,
@@ -1408,6 +1456,9 @@ export function buildPatientReportProjection(options: {
     patient_specific_exchanges: masterPrescription.patient_specific_exchanges,
     fasting_evaluation: masterPrescription.fasting_evaluation,
     lifestyle_support: masterPrescription.lifestyle_support,
+    ...(r9Mode ? { r9_prescription_mode: r9Mode } : {}),
+    ...(r9FlexibleGuide ? { r9_flexible_meal_guide: r9FlexibleGuide } : {}),
+    ...(r9AffordabilityLabels ? { r9_affordability_labels: r9AffordabilityLabels } : {}),
     disclaimers: {
       en: 'PERSONALIZED PATIENT DIET PRESCRIPTION. This plan details specific foods, meal hours, and household portions tailored to your clinical consultation. Follow meal timings and household measures as prescribed.',
       bn: 'রোগীর ব্যক্তিগতকৃত ডায়েট প্রেসক্রিপশন। এতে আপনার চিকিৎসার জন্য উপযোগী খাবার, সময়সূচি এবং পারিবারিক পাত্রের পরিমাপ উল্লেখ করা হয়েছে। নির্দেশিত পরিমাপে খাবার গ্রহণ করুন।'
