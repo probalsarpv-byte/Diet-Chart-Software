@@ -49,6 +49,7 @@ import {
 } from '../src/engine/r8/recipeEngine';
 import { buildR5NutritionAdjustmentContract } from '../src/engine/r5NutritionContract';
 import {
+  authorizeDayAlternativesWithScope,
   evaluateDailyPlanConstraints,
   evaluateFoodSubstitutions,
   filterAuthorizedPatientAlternatives,
@@ -450,6 +451,8 @@ check('F02: buildPatientSpecificFoodExchanges does NOT fabricate unapproved alte
     requires_clinician_review: false,
     authorization_status: 'authorized' as const,
     authorized_for_patient_id: basePatient.id,
+    authorized_for_visit_id: 'vis_r8_1',
+    authorized_for_plan_id: 'plan_r8_f02',
     authorized_for_plan_version: 2,
   }));
 
@@ -692,6 +695,7 @@ check('CP-F1..F11: Unified authorization filter enforces status+is_approved+vers
     requires_clinician_review: false,
     authorized_for_patient_id: patientF.id,
     authorized_for_visit_id: 'vis_f1',
+    authorized_for_plan_id: 'plan_f1',
     authorized_for_plan_version: 2,
     authorization_status: 'authorized' as const,
   };
@@ -909,6 +913,221 @@ check('CP-H1..H11: Recipe nutrient resolution uses snapshot * prescribed_serving
   const brokenAgg = aggregateMealItemsNutrients([brokenRecipeItem]);
   assert.equal(brokenAgg['energy'].is_incomplete, true);
   assert.equal(brokenAgg['energy'].known_total, 0);
+});
+
+// ── CHECKPOINT J–K FINAL SAFETY CLOSURE TESTS ─────────────────────────────────
+console.log('\nCheckpoint J–K Final Safety Closure Tests:');
+
+check('CP-J1..J8: Alternative authorization reconstructs daily plan, enforces strict provenance/scope & preserves prep notes', () => {
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const flakedRice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0010')!;
+  const spinach = R8_BASELINE_FOODS.find(f => f.id === 'f_04_0025')!; // higher potassium (558 mg/100g)
+  const cucumber = R8_BASELINE_FOODS.find(f => f.id === 'f_04_0007')!; // lower potassium
+
+  const restrictedPatient = {
+    ...basePatient,
+    id: 'p_cp_j',
+    current_visit_id: 'vis_j1',
+    prescriptions: { potassium: { limit_mg: 1000 } },
+  } as unknown as PatientProfile;
+  const r5Contract = buildR5NutritionAdjustmentContract({ patient: restrictedPatient });
+
+  const dayInput: any = {
+    day_number: 1,
+    day_name_bn: '১ম দিন',
+    day_name_en: 'Day 1',
+    safety_decision: 'SAFE',
+    meals: [
+      {
+        id: 'm1',
+        meal_type: 'breakfast',
+        title_bn: 'নাস্তা',
+        title_en: 'Breakfast',
+        target_time: '08:00',
+        items: [
+          {
+            id: 'item_grain',
+            food_id: rice.id,
+            food_name_bn: rice.name_bn,
+            food_name_en: rice.name_en,
+            raw_weight_g: 80,
+            cooked_display_bn: '১ বাটি',
+            cooked_display_en: '1 bati',
+            traffic_status: 'GREEN',
+            alternatives: [
+              {
+                food_id: flakedRice.id,
+                name_bn: flakedRice.name_bn,
+                name_en: flakedRice.name_en,
+                raw_weight_g: 80,
+                cooked_display_bn: '৮০ গ্রাম',
+                cooked_display_en: '80g',
+                kcal: 280,
+                protein_g: 5,
+                traffic_status: 'GREEN',
+                requires_clinician_review: false,
+                authorization_status: 'draft_candidate',
+              },
+              {
+                food_id: spinach.id,
+                name_bn: spinach.name_bn,
+                name_en: spinach.name_en,
+                raw_weight_g: 200, // ~1116 mg K -> violates 700 mg daily ceiling!
+                cooked_display_bn: '২০০ গ্রাম',
+                cooked_display_en: '200g',
+                kcal: 50,
+                protein_g: 5,
+                traffic_status: 'GREEN',
+                requires_clinician_review: false,
+                authorization_status: 'draft_candidate',
+              },
+            ],
+          },
+          {
+            id: 'item_veg',
+            food_id: cucumber.id,
+            food_name_bn: cucumber.name_bn,
+            food_name_en: cucumber.name_en,
+            raw_weight_g: 100,
+            cooked_display_bn: '১০০ গ্রাম',
+            cooked_display_en: '100g',
+            traffic_status: 'GREEN',
+            alternatives: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const authorizedDay = authorizeDayAlternativesWithScope({
+    day: dayInput,
+    planId: 'plan_j1',
+    nextPlanVersion: 2,
+    patient: restrictedPatient,
+    visitId: 'vis_j1',
+    r5NutritionContract: r5Contract,
+  });
+
+  const grainAlts = authorizedDay.meals[0].items[0].alternatives!;
+  const safeAlt = grainAlts.find(a => a.food_id === flakedRice.id)!;
+  const unsafeKAlt = grainAlts.find(a => a.food_id === spinach.id)!;
+
+  assert.equal(safeAlt.authorization_status, 'authorized');
+  assert.equal(safeAlt.authorized_for_plan_id, 'plan_j1');
+  assert.equal(safeAlt.authorized_for_plan_version, 2);
+  assert.equal(safeAlt.authorized_for_day_number, 1);
+  assert.equal(safeAlt.authorized_for_meal_id, 'm1');
+  assert.equal(safeAlt.authorized_for_item_id, 'item_grain');
+  assert.ok(Boolean(safeAlt.replacement_scope_en));
+  // High-K spinach swap exceeds 700mg daily limit -> MUST NOT be authorized!
+  assert.equal(unsafeKAlt.authorization_status, 'draft_candidate');
+
+  // Strict provenance rejection if plan_id is missing or stale
+  const planObj: any = {
+    plan_id: 'plan_j1',
+    patient_id: restrictedPatient.id,
+    visit_id: 'vis_j1',
+    version: 2,
+    status: 'approved',
+    is_approved: true,
+    approval_metadata: { clinician_id: 'DR_1', clinician_name: 'Dr. J', approval_timestamp: '2026-11-28T00:00:00Z', plan_version: 2 },
+    days: [authorizedDay],
+  };
+  assert.equal(
+    filterAuthorizedPatientAlternatives({
+      alternatives: [{ ...safeAlt, authorized_for_plan_id: undefined }],
+      plan: planObj,
+      patient: restrictedPatient,
+      visitId: 'vis_j1',
+    }).length,
+    0
+  );
+  assert.equal(
+    filterAuthorizedPatientAlternatives({
+      alternatives: [safeAlt],
+      plan: planObj,
+      patient: restrictedPatient,
+      visitId: 'vis_j1',
+      dayNumber: 1,
+      mealId: 'm1',
+      itemId: 'item_grain',
+      r5NutritionContract: r5Contract,
+    }).length,
+    1
+  );
+});
+
+check('CP-K1..K6: Indeterminate safety-critical hard constraint blocks WeeklyPlan approval & R6 release, while unrelated missing nutrient does not', () => {
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const kPatient = {
+    ...basePatient,
+    id: 'p_cp_k',
+    current_visit_id: 'vis_k1',
+    prescriptions: { potassium: { limit_mg: 2000 } },
+  } as unknown as PatientProfile;
+  const kContract = buildR5NutritionAdjustmentContract({ patient: kPatient });
+  const noLimitContract = buildR5NutritionAdjustmentContract({ patient: basePatient });
+
+  // Plan with an unknown/unmapped food_id -> potassium subtotal is within limit (0 <= 2000) BUT incomplete!
+  const planWithUnknownFood: any = {
+    plan_id: 'plan_k1',
+    patient_id: kPatient.id,
+    visit_id: 'vis_k1',
+    version: 1,
+    schema_version: 2,
+    status: 'approved',
+    is_approved: true,
+    overall_safety_status: 'SAFE',
+    approval_metadata: { clinician_id: 'DR_1', clinician_name: 'Dr. K', approval_timestamp: '2026-11-28T00:00:00Z', plan_version: 1 },
+    days: [
+      {
+        day_number: 1,
+        day_name_bn: '১ম দিন',
+        day_name_en: 'Day 1',
+        safety_decision: 'SAFE',
+        summary: { total_kcal: 1500, total_protein_g: 55, total_carbs_g: 200, total_fat_g: 45, total_fiber_g: 20 },
+        meals: [
+          {
+            id: 'm1',
+            meal_type: 'breakfast',
+            title_bn: 'নাস্তা',
+            title_en: 'Breakfast',
+            target_time: '08:00',
+            items: [
+              { id: 'i1', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, raw_weight_g: 100, cooked_display_bn: '১ বাটি', cooked_display_en: '1 bati', traffic_status: 'GREEN' },
+              { id: 'i_unk', food_id: 'f_unknown_missing_k', food_name_bn: 'অজানা', food_name_en: 'Unknown Food', raw_weight_g: 100, cooked_display_bn: '১০০ গ্রাম', cooked_display_en: '100g', traffic_status: 'GREEN' },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  // 1) Active K+ hard limit + incomplete K+ composition => HARD_STOP & NOT eligible for approval & release blocked!
+  const safetyWithKLimit = evaluateWeeklyPlanClinicalSafety(kPatient, planWithUnknownFood, R8_BASELINE_FOODS, undefined, kContract);
+  assert.equal(safetyWithKLimit.overall_decision, 'HARD_STOP');
+  assert.equal(safetyWithKLimit.is_eligible_for_approval, false);
+  assert.ok(safetyWithKLimit.unresolved_hard_stops.some(s => s.includes('Indeterminate')));
+
+  const releaseGateK = validateReportReleaseEligibility({
+    patient: kPatient,
+    plan: planWithUnknownFood,
+    weeklyDietPlan: planWithUnknownFood,
+    medications: [],
+    r5NutritionContract: kContract,
+    r4Protocol: { is_approved: true, status: 'approved', patient_id: kPatient.id, visit_id: 'vis_k1', version: 1, safety_evaluation: { hard_stops: [] } } as any,
+  });
+  assert.equal(releaseGateK.isEligible, false);
+  assert.ok(releaseGateK.blockingReasons.some(r => r.includes('Indeterminate')));
+
+  // 2) Missing nutrient UNRELATED to any active hard constraint does NOT trigger indeterminate block!
+  const evalNoLimit = evaluateDailyPlanConstraints({
+    daily_items: [{ item_id: 'i_unk', meal_id: 'm1', food_id: 'f_unknown_missing_k', raw_weight_g: 100 }],
+    patient: basePatient,
+    r5_nutrition_contract: noLimitContract,
+  });
+  assert.equal(evalNoLimit.compliance_status, 'compliant');
+  assert.equal(evalNoLimit.indeterminate_reasons_en.length, 0);
 });
 
 console.log(`\nALL R8 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);

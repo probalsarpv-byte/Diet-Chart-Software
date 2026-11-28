@@ -174,6 +174,11 @@ export interface R6PrescriptionMasterPayload {
             name_en: string;
             portion_bn: string;
             portion_en: string;
+            raw_weight_g?: number;
+            prep_note_bn?: string;
+            prep_note_en?: string;
+            replacement_scope_bn?: string;
+            replacement_scope_en?: string;
           }>;
         }>;
       }>;

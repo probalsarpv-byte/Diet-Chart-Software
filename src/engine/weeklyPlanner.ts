@@ -1787,7 +1787,11 @@ export function evaluateWeeklyPlanClinicalSafety(
       }
     }
     for (const ind of r8DailyEval.indeterminate_reasons_en) {
-      dayNotes.push(`Day ${day.day_number} Indeterminate Composition: ${ind}`);
+      const msg = `Day ${day.day_number} Indeterminate Clinical Constraint: ${ind}`;
+      dayNotes.push(msg);
+      if (!unresolvedHardStops.includes(msg)) {
+        unresolvedHardStops.push(msg);
+      }
     }
 
     let dayDecision: 'SAFE' | 'CLINICAL_REVIEW_REQUIRED' | 'HARD_STOP' = 'SAFE';

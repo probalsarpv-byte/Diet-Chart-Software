@@ -1095,19 +1095,27 @@ export function buildPatientSpecificFoodExchanges(
         nutritional_comparability_bn: objectiveLabelBn,
         nutritional_comparability_en: objectiveLabelEn,
         clinical_caution_bn:
-          (Array.isArray(altSnap.conditional_instructions_bn) && altSnap.conditional_instructions_bn.length > 0
-            ? altSnap.conditional_instructions_bn.join(' ')
-            : undefined) ||
-          (altFood.tags?.includes('contains_gluten')
-            ? 'গ্লুটেন সংবেদনশীল রোগীদের জন্য বর্জনীয়।'
-            : undefined),
+          [
+            Array.isArray(altSnap.conditional_instructions_bn) && altSnap.conditional_instructions_bn.length > 0
+              ? altSnap.conditional_instructions_bn.join(' ')
+              : '',
+            altSnap.prep_note_bn || altFood.prep_note_bn || '',
+            altSnap.replacement_scope_bn || '',
+            altFood.tags?.includes('contains_gluten') ? 'গ্লুটেন সংবেদনশীল রোগীদের জন্য বর্জনীয়।' : '',
+          ]
+            .filter(Boolean)
+            .join(' • ') || undefined,
         clinical_caution_en:
-          (Array.isArray(altSnap.conditional_instructions_en) && altSnap.conditional_instructions_en.length > 0
-            ? altSnap.conditional_instructions_en.join(' ')
-            : undefined) ||
-          (altFood.tags?.includes('contains_gluten')
-            ? 'Contains gluten; avoid in celiac or gluten sensitivity.'
-            : undefined),
+          [
+            Array.isArray(altSnap.conditional_instructions_en) && altSnap.conditional_instructions_en.length > 0
+              ? altSnap.conditional_instructions_en.join(' ')
+              : '',
+            altSnap.prep_note_en || altFood.prep_note_en || '',
+            altSnap.replacement_scope_en || '',
+            altFood.tags?.includes('contains_gluten') ? 'Contains gluten; avoid in celiac or gluten sensitivity.' : '',
+          ]
+            .filter(Boolean)
+            .join(' • ') || undefined,
         prep_guidance_bn: altFood.prep_note_bn || 'স্বাভাবিক স্বাস্থ্যকর পদ্ধতিতে রান্না করুন।',
         prep_guidance_en: altFood.prep_note_en || 'Prepare using standard wholesome culinary method.'
       });
@@ -1453,13 +1461,21 @@ export function composeR6Prescription(options: {
             plan: weeklyDietPlan,
             patient,
             visitId,
+            dayNumber: day.day_number,
+            mealId: meal.id,
+            itemId: item.id,
             trafficLight,
             r5NutritionContract,
           }).slice(0, 3).map(alt => ({
             name_bn: alt.name_bn,
             name_en: alt.name_en,
             portion_bn: alt.cooked_display_bn,
-            portion_en: alt.cooked_display_en
+            portion_en: alt.cooked_display_en,
+            raw_weight_g: alt.raw_weight_g,
+            prep_note_bn: alt.prep_note_bn || alt.conditional_instructions_bn?.join(' '),
+            prep_note_en: alt.prep_note_en || alt.conditional_instructions_en?.join(' '),
+            replacement_scope_bn: alt.replacement_scope_bn,
+            replacement_scope_en: alt.replacement_scope_en,
           }))
         }))
       }))

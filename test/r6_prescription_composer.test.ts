@@ -621,6 +621,7 @@ describe('Phase R6 — Master Prescription Composer Engine', () => {
     };
 
     const mockDietPlan: Partial<WeeklyDietPlan> = {
+      plan_id: 'plan_r6_exch_01',
       patient_id: 'p_exchange_01',
       status: 'approved',
       is_approved: true,
@@ -669,6 +670,7 @@ describe('Phase R6 — Master Prescription Composer Engine', () => {
                       match_status: 'equivalent_within_tolerance',
                       authorization_status: 'authorized',
                       authorized_for_patient_id: 'p_exchange_01',
+                      authorized_for_plan_id: 'plan_r6_exch_01',
                       authorized_for_plan_version: 2
                     }
                   ]
@@ -828,6 +830,7 @@ describe('Phase R6 — Master Prescription Composer Engine', () => {
 
     const mockDietPlan: any = {
       id: 'plan_01',
+      plan_id: 'plan_01',
       patient_id: 'p_presc_01',
       visit_id: 'vis_01',
       version: 1,
@@ -874,6 +877,7 @@ describe('Phase R6 — Master Prescription Composer Engine', () => {
                       match_status: 'equivalent_within_tolerance',
                       authorization_status: 'authorized',
                       authorized_for_patient_id: 'p_exchange_01',
+                      authorized_for_plan_id: 'plan_r6_exch_01',
                       authorized_for_plan_version: 2
                     }
                   ]

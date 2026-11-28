@@ -533,7 +533,15 @@ export interface FoodExchangeItem {
   conditional_instructions_bn?: string[];
   authorized_for_patient_id?: string;
   authorized_for_visit_id?: string;
+  authorized_for_plan_id?: string;
   authorized_for_plan_version?: number;
+  authorized_for_day_number?: number;
+  authorized_for_meal_id?: string;
+  authorized_for_item_id?: string;
+  prep_note_en?: string;
+  prep_note_bn?: string;
+  replacement_scope_en?: string;
+  replacement_scope_bn?: string;
   clinician_review_confirmed?: boolean;
   authorization_status?: 'authorized' | 'draft_candidate' | 'invalidated';
 }

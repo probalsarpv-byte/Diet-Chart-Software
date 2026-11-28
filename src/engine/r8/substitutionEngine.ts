@@ -10,7 +10,7 @@
  * - Full meal & daily nutrient impact preview + constraint violation detection
  */
 
-import { FoodExchangeItem, FoodItem, PatientProfile, WeeklyDietPlan } from '../../types';
+import { DayPlan, FoodExchangeItem, FoodItem, PatientProfile, WeeklyDietPlan } from '../../types';
 import { R5NutritionAdjustmentContract } from '../../types/r5Systems';
 import { R7LabIntelligenceSummary } from '../../types/r7Laboratory';
 import {
@@ -216,6 +216,9 @@ export function filterAuthorizedPatientAlternatives(options: {
   plan?: WeeklyDietPlan | null;
   patient: Partial<PatientProfile>;
   visitId?: string;
+  dayNumber?: number;
+  mealId?: string;
+  itemId?: string;
   trafficLight?: {
     green?: Array<{ id: string }>;
     yellow?: Array<{ id: string; reasons?: any[] }>;
@@ -224,7 +227,7 @@ export function filterAuthorizedPatientAlternatives(options: {
   r5NutritionContract?: R5NutritionAdjustmentContract;
   foodPool?: FoodItem[];
 }): FoodExchangeItem[] {
-  const { alternatives, plan, patient, visitId, trafficLight, r5NutritionContract, foodPool } = options;
+  const { alternatives, plan, patient, visitId, dayNumber, mealId, itemId, trafficLight, r5NutritionContract, foodPool } = options;
   if (!Array.isArray(alternatives) || alternatives.length === 0) return [];
 
   const planAuth = isWeeklyPlanCurrentlyAuthorized(plan, patient, visitId);
@@ -241,16 +244,22 @@ export function filterAuthorizedPatientAlternatives(options: {
   const activeHardLimits = Boolean(
     r5NutritionContract?.nutrient_constraints?.potassium_mg_max ||
       r5NutritionContract?.nutrient_constraints?.sodium_mg_max ||
-      r5NutritionContract?.nutrient_constraints?.phosphorus_mg_max
+      r5NutritionContract?.nutrient_constraints?.phosphorus_mg_max ||
+      (patient as any).prescriptions?.protein?.limit_g ||
+      (patient as any).prescriptions?.protein?.is_hard_ceiling
   );
 
   return alternatives.filter(alt => {
     if (!alt || !alt.food_id) return false;
-    // Never implicitly promote absent/draft/invalidated authorization metadata
+    // Checkpoint J: Strict provenance — never silently accept missing or stale authorization metadata
     if (alt.authorization_status !== 'authorized') return false;
     if (!alt.authorized_for_patient_id || alt.authorized_for_patient_id !== patient.id) return false;
-    if (alt.authorized_for_visit_id && effectiveVisitId && alt.authorized_for_visit_id !== effectiveVisitId) return false;
-    if (alt.authorized_for_plan_version !== undefined && alt.authorized_for_plan_version !== plan.version) return false;
+    if (effectiveVisitId && alt.authorized_for_visit_id !== effectiveVisitId) return false;
+    if (!alt.authorized_for_plan_id || alt.authorized_for_plan_id !== plan.plan_id) return false;
+    if (alt.authorized_for_plan_version === undefined || alt.authorized_for_plan_version !== plan.version) return false;
+    if (dayNumber !== undefined && alt.authorized_for_day_number !== undefined && alt.authorized_for_day_number !== dayNumber) return false;
+    if (mealId !== undefined && alt.authorized_for_meal_id !== undefined && alt.authorized_for_meal_id !== mealId) return false;
+    if (itemId !== undefined && alt.authorized_for_item_id !== undefined && alt.authorized_for_item_id !== itemId) return false;
     if (alt.match_status === 'clinically_contraindicated') return false;
     if ((alt.traffic_status as string) === 'RED' || (alt.traffic_status as string) === 'UNCLASSIFIED') return false;
     if (redFoodIds.has(alt.food_id)) return false;
@@ -273,6 +282,187 @@ export function filterAuthorizedPatientAlternatives(options: {
 
     return true;
   });
+}
+
+/**
+ * Checkpoint J: Authorizes alternatives for every meal item on a DayPlan by:
+ * 1) Reconstructing the proposed daily plan with each candidate portion,
+ * 2) Evaluating all authorized clinical nutrient constraints & safety-critical completeness,
+ * 3) Enforcing clinician review + strict patient/visit/plan/version/day/meal/item provenance,
+ * 4) Preserving conditional preparation/portion instructions and communicating collective multi-swap scope.
+ */
+export function authorizeDayAlternativesWithScope(options: {
+  day: DayPlan;
+  planId: string;
+  nextPlanVersion: number;
+  patient: Partial<PatientProfile>;
+  visitId: string;
+  trafficLight?: {
+    green?: Array<{ id: string }>;
+    yellow?: Array<{ id: string; reasons?: any[] }>;
+    red?: Array<{ id: string; reasons?: any[] }>;
+  };
+  r5NutritionContract?: R5NutritionAdjustmentContract;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  foodPool?: FoodItem[];
+}): DayPlan {
+  const { day, planId, nextPlanVersion, patient, visitId, trafficLight, r5NutritionContract, r7LabSummary, foodPool } = options;
+  const foods = foodPool || R8_BASELINE_FOODS;
+  const foodMap = new Map(foods.map(f => [f.id, f]));
+
+  const baseDailyItems = (day.meals || []).flatMap(m =>
+    (m.items || []).map(it => ({
+      item_id: it.id,
+      meal_id: m.id,
+      food_id: it.food_id,
+      raw_weight_g: it.raw_weight_g,
+      is_recipe_item: it.is_recipe_item,
+      recipe_reference: it.recipe_reference,
+    }))
+  );
+
+  // Step 1: Individually evaluate each alternative against full reconstructed daily plan constraints
+  const mealsWithAuth = (day.meals || []).map(meal => ({
+    ...meal,
+    items: (meal.items || []).map(item => {
+      if (item.is_recipe_item || item.recipe_reference) {
+        return {
+          ...item,
+          alternatives: (item.alternatives || []).map(alt => ({
+            ...alt,
+            authorized_for_patient_id: patient.id,
+            authorized_for_visit_id: visitId,
+            authorized_for_plan_id: planId,
+            authorized_for_plan_version: nextPlanVersion,
+            authorized_for_day_number: day.day_number,
+            authorized_for_meal_id: meal.id,
+            authorized_for_item_id: item.id,
+            authorization_status: 'draft_candidate' as const,
+          })),
+        };
+      }
+
+      return {
+        ...item,
+        alternatives: (item.alternatives || []).map(alt => {
+          const candFood = foodMap.get(alt.food_id);
+          const proposedRawG = Number(alt.raw_weight_g) || 0;
+          const elig = candFood
+            ? evaluatePatientFoodEligibility(candFood, patient, { trafficLight, r5NutritionContract })
+            : null;
+          const isSafe = Boolean(elig?.is_safe_for_patient && proposedRawG > 0);
+          const hasUnresolvedReview = Boolean(alt.requires_clinician_review && !alt.clinician_review_confirmed);
+
+          let dailySafe = false;
+          if (isSafe && candFood && !hasUnresolvedReview && alt.authorization_status !== 'invalidated' && alt.match_status !== 'clinically_contraindicated') {
+            const proposedDailyItems = baseDailyItems.map(di =>
+              di.item_id === item.id && di.meal_id === meal.id
+                ? {
+                    ...di,
+                    food_id: alt.food_id,
+                    raw_weight_g: proposedRawG,
+                    is_recipe_item: false,
+                    recipe_reference: undefined,
+                  }
+                : di
+            );
+            const dailyEval = evaluateDailyPlanConstraints({
+              daily_items: proposedDailyItems,
+              patient,
+              r5_nutrition_contract: r5NutritionContract,
+              r7_lab_summary: r7LabSummary,
+              foodPool: foods,
+            });
+            dailySafe =
+              dailyEval.hard_limit_violations_en.length === 0 &&
+              dailyEval.indeterminate_reasons_en.length === 0 &&
+              !dailyEval.acute_release_blocked;
+          }
+
+          const eligibleToAuthorize =
+            isSafe &&
+            dailySafe &&
+            alt.authorization_status !== 'invalidated' &&
+            alt.match_status !== 'clinically_contraindicated' &&
+            !hasUnresolvedReview;
+
+          return {
+            ...alt,
+            prep_note_en: alt.prep_note_en || candFood?.prep_note_en,
+            prep_note_bn: alt.prep_note_bn || candFood?.prep_note_bn,
+            authorized_for_patient_id: patient.id,
+            authorized_for_visit_id: visitId,
+            authorized_for_plan_id: planId,
+            authorized_for_plan_version: nextPlanVersion,
+            authorized_for_day_number: day.day_number,
+            authorized_for_meal_id: meal.id,
+            authorized_for_item_id: item.id,
+            authorization_status: eligibleToAuthorize ? ('authorized' as const) : ('draft_candidate' as const),
+          };
+        }),
+      };
+    }),
+  }));
+
+  // Step 2: Collective multi-swap check across all meals on the day
+  const combinedItems = mealsWithAuth.flatMap(meal =>
+    (meal.items || []).map(item => {
+      const firstAuthorized = (item.alternatives || []).find(a => a.authorization_status === 'authorized');
+      if (firstAuthorized && !item.is_recipe_item && !item.recipe_reference) {
+        return {
+          item_id: item.id,
+          meal_id: meal.id,
+          food_id: firstAuthorized.food_id,
+          raw_weight_g: firstAuthorized.raw_weight_g,
+          is_recipe_item: false,
+        };
+      }
+      return {
+        item_id: item.id,
+        meal_id: meal.id,
+        food_id: item.food_id,
+        raw_weight_g: item.raw_weight_g,
+        is_recipe_item: item.is_recipe_item,
+        recipe_reference: item.recipe_reference,
+      };
+    })
+  );
+
+  const combinedEval = evaluateDailyPlanConstraints({
+    daily_items: combinedItems,
+    patient,
+    r5_nutrition_contract: r5NutritionContract,
+    r7_lab_summary: r7LabSummary,
+    foodPool: foods,
+  });
+
+  const hasCollectiveRisk =
+    combinedEval.hard_limit_violations_en.length > 0 || combinedEval.indeterminate_reasons_en.length > 0;
+  const scopeEn = hasCollectiveRisk
+    ? 'Single replacement per day only; do not combine multiple food swaps on this day without clinician review.'
+    : 'Safe within authorized daily replacement scope.';
+  const scopeBn = hasCollectiveRisk
+    ? 'দিনে কেবল একটি বিকল্প হিসেবে ব্যবহারযোগ্য; ক্লিনিশিয়ানের পরামর্শ ছাড়া একই দিনে একাধিক বদল একসাথে করবেন না।'
+    : 'দৈনিক অনুমোদিত পরিমাপের মধ্যে নিরাপদ।';
+
+  return {
+    ...day,
+    meals: mealsWithAuth.map(meal => ({
+      ...meal,
+      items: meal.items.map(item => ({
+        ...item,
+        alternatives: (item.alternatives || []).map(alt =>
+          alt.authorization_status === 'authorized'
+            ? {
+                ...alt,
+                replacement_scope_en: alt.replacement_scope_en || scopeEn,
+                replacement_scope_bn: alt.replacement_scope_bn || scopeBn,
+              }
+            : alt
+        ),
+      })),
+    })),
+  };
 }
 
 export interface DailyConstraintEvalResult {

@@ -504,6 +504,13 @@ export function validateReportReleaseEligibility(options: {
           blockingReasons_bn.push(`দিন ${d.day_number} অনুমোদিত পুষ্টি সীমা লঙ্ঘন: ${r8DayCheck.hard_limit_violations_en.join('; ')}`);
         }
       }
+      if (r8DayCheck.indeterminate_reasons_en.length > 0) {
+        const indMsg = `Day ${d.day_number} Indeterminate Clinical Constraint (incomplete safety-critical data): ${r8DayCheck.indeterminate_reasons_en.join('; ')}`;
+        if (!blockingReasons.includes(indMsg)) {
+          blockingReasons.push(indMsg);
+          blockingReasons_bn.push(`দিন ${d.day_number} অসম্পূর্ণ পুষ্টি তথ্যের কারণে নিরাপত্তা অনিশ্চিত: ${r8DayCheck.indeterminate_reasons_en.join('; ')}`);
+        }
+      }
     }
   }
 
@@ -1248,13 +1255,21 @@ export function buildPatientReportProjection(options: {
             plan: weeklyDietPlan,
             patient,
             visitId,
+            dayNumber: day.day_number,
+            mealId: meal.id,
+            itemId: item.id,
             trafficLight,
             r5NutritionContract
           }).slice(0, 3).map(alt => ({
             name_bn: alt.name_bn,
             name_en: alt.name_en,
             portion_bn: alt.cooked_display_bn,
-            portion_en: alt.cooked_display_en
+            portion_en: alt.cooked_display_en,
+            raw_weight_g: alt.raw_weight_g,
+            prep_note_bn: alt.prep_note_bn || alt.conditional_instructions_bn?.join(' '),
+            prep_note_en: alt.prep_note_en || alt.conditional_instructions_en?.join(' '),
+            replacement_scope_bn: alt.replacement_scope_bn,
+            replacement_scope_en: alt.replacement_scope_en,
           }))
         }))
       }))

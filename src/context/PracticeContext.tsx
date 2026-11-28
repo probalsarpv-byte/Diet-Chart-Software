@@ -49,7 +49,7 @@ import { evaluateDNIAndTimeline, DNIEngineResult, checkSupplementOverlaps } from
 import { buildAutoScaledDietChart, getCookedDisplay, generateExchangesForFood } from '@/engine/mealScaler';
 import { evaluatePatientFoodEligibility } from '@/engine/r8/knowledgeNetwork';
 import { computeRecipeAnalysis } from '@/engine/r8/recipeEngine';
-import { evaluateDailyPlanConstraints } from '@/engine/r8/substitutionEngine';
+import { evaluateDailyPlanConstraints, authorizeDayAlternativesWithScope } from '@/engine/r8/substitutionEngine';
 import { R8Recipe } from '@/types/r8FoodKnowledge';
 import { 
   generateWeeklyDietPlan, 
@@ -2590,46 +2590,25 @@ function createTypedPlanningContextFallback(
     const targetVisitId = weeklyDietPlan.visit_id || activeVisitId;
     const planKey = `shuddho_weekly_plan_${weeklyDietPlan.patient_id}_${targetVisitId}`;
     const nextApprovedVersion = weeklyDietPlan.status === 'approved' ? weeklyDietPlan.version : weeklyDietPlan.version + 1;
-    const activeHardLimits = Boolean(
-      r5NutritionContract?.nutrient_constraints?.potassium_mg_max ||
-        r5NutritionContract?.nutrient_constraints?.sodium_mg_max ||
-        r5NutritionContract?.nutrient_constraints?.phosphorus_mg_max
-    );
 
     const planWithAuthorizedAlts: WeeklyDietPlan = {
       ...weeklyDietPlan,
-      days: weeklyDietPlan.days.map(day => ({
-        ...day,
-        meals: day.meals.map(meal => ({
-          ...meal,
-          items: meal.items.map(item => ({
-            ...item,
-            alternatives: (item.alternatives || []).map(alt => {
-              const candFood = foodMap.get(alt.food_id);
-              const elig = candFood
-                ? evaluatePatientFoodEligibility(candFood, patient, { trafficLight, r5NutritionContract })
-                : null;
-              const isSafe = Boolean(elig?.is_safe_for_patient);
-              const hasUnresolvedReview = Boolean(alt.requires_clinician_review && !alt.clinician_review_confirmed);
-              const missingCriticalData = Boolean(activeHardLimits && alt.is_nutrient_incomplete);
-              const eligibleToAuthorize =
-                isSafe &&
-                alt.authorization_status !== 'invalidated' &&
-                alt.match_status !== 'clinically_contraindicated' &&
-                !hasUnresolvedReview &&
-                !missingCriticalData;
-
-              return {
-                ...alt,
-                authorized_for_patient_id: patient.id,
-                authorized_for_visit_id: targetVisitId,
-                authorized_for_plan_version: nextApprovedVersion,
-                authorization_status: eligibleToAuthorize ? ('authorized' as const) : ('draft_candidate' as const),
-              };
-            }),
-          })),
-        })),
-      })),
+      days: weeklyDietPlan.days.map(day =>
+        authorizeDayAlternativesWithScope({
+          day,
+          planId: weeklyDietPlan.plan_id,
+          nextPlanVersion: nextApprovedVersion,
+          patient,
+          visitId: targetVisitId,
+          trafficLight,
+          r5NutritionContract,
+          r7LabSummary: evaluateR7LaboratoryIntelligence({
+            patient,
+            visitId: targetVisitId,
+          }),
+          foodPool: allFoods,
+        })
+      ),
     };
 
     const approvedPlan = approveWeeklyDietPlan(planWithAuthorizedAlts, clinicianId, notes);

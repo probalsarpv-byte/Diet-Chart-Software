@@ -721,7 +721,14 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                               {item.approved_substitutes.length > 0 && (
                                 <p className="text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5">
                                   {bn ? 'বিকল্প: ' : 'Alternative: '}
-                                  {item.approved_substitutes.map(s => `${bn ? s.name_bn : s.name_en} (${bn ? s.portion_bn : s.portion_en})`).join(', ')}
+                                  {item.approved_substitutes
+                                    .map((s: any) => {
+                                      const base = `${bn ? s.name_bn : s.name_en} (${bn ? s.portion_bn : s.portion_en})`;
+                                      const prep = bn ? s.prep_note_bn : s.prep_note_en;
+                                      const scope = bn ? s.replacement_scope_bn : s.replacement_scope_en;
+                                      return [base, prep, scope].filter(Boolean).join(' — ');
+                                    })
+                                    .join(', ')}
                                 </p>
                               )}
                             </div>

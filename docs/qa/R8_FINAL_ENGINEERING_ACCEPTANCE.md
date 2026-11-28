@@ -119,3 +119,18 @@
 
 - **Production Database Policy:** Zero live Supabase DDL or production mutations executed.
 - **Definitive R8 Closure Decision:** **GO — R8 DEFINITIVE ENGINEERING CLOSURE ACCEPTED** (R9 has not been started; independent clinical validation and production deployment remain separate).
+
+---
+
+## 6. Final Safety Closure — Checkpoints J–L
+
+**Starting Baseline SHA:** `b2ee65b410e3a993bc14bfe21edb5947579691b6`  
+**Final R8 Safety Decision:** **GO — R8 CHECKPOINTS J–L ACCEPTED**
+
+### Checkpoints J–L Matrix
+
+| Checkpoint | Required Correction | Code / Test Evidence | Verification | Status |
+| --- | --- | --- | --- | --- |
+| **J** | Alternative authorization reconstructs complete proposed daily plan, runs `evaluateDailyPlanConstraints` & `evaluatePatientFoodEligibility`, requires strict `patient` / `visit` / `plan_id` / `plan_version` / `day` / `meal` / `item` provenance, preserves prep & portion notes, and detects collective multi-swap limits (`replacement_scope_en` / `replacement_scope_bn`) | `src/engine/r8/substitutionEngine.ts` (`authorizeDayAlternativesWithScope`, `filterAuthorizedPatientAlternatives`), `src/context/PracticeContext.tsx` (`approveWeeklyPlan`), `src/engine/r6PrescriptionComposer.ts`, `src/engine/reports/dualReportEngine.ts`, `src/components/reports/PatientDietReportView.tsx` | `test:r8` (`CP-J1..J8`), `test:r6`, `test:r8:browser` (**38/38 PASS**) | **PASS** |
+| **K** | Indeterminate safety-critical hard nutrient constraint (`indeterminate_incomplete_data`) blocks `evaluateWeeklyPlanClinicalSafety` (`HARD_STOP`) and `validateReportReleaseEligibility` Check 7b, while missing nutrients unrelated to active hard limits do not block release | `src/engine/weeklyPlanner.ts`, `src/engine/reports/dualReportEngine.ts`, `src/engine/r8/substitutionEngine.ts` | `test:r8` (`CP-K1..K6`), `test:r1` | **PASS** |
+| **L** | Final regression, fresh `out/` build, and Chromium A4 PDF verification | `test/r8_food_nutrition_intelligence.test.ts` (`32/32`), `test/r8_browser_e2e.test.ts` (`38/38`), `test/r6_browser_e2e.test.ts`, `npm test` | `tsc --noEmit` (0), `build` (`7/7`), `test:r8` (**32/32**), `test:r8:browser` (**38/38**; PDF `855,177` bytes, `19` pages, `320` decompressed streams), `npm test` (exit 0) | **PASS** |
