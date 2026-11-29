@@ -4,11 +4,12 @@
  * and strict separation between household logistics and individual clinical authorization.
  */
 
-import { FoodItem } from '../../types';
+import { FoodItem, PatientProfile } from '../../types';
 import { R8Recipe } from '../../types/r8FoodKnowledge';
 import {
   R9Household,
   R9HouseholdMealAllocation,
+  R9HouseholdMember,
   R9HouseholdPrepMode,
   R9PriceSnapshot,
 } from '../../types/r9Affordability';
@@ -16,6 +17,90 @@ import { R8_BASELINE_FOODS } from '../r8/foodFoundation';
 import { computeRecipeAnalysis } from '../r8/recipeEngine';
 import { calculateServingCostFromPrice } from './priceNormalization';
 import { resolveFoodMarketPrice } from './priceResolution';
+
+export function createInitialHouseholdForPatient(
+  patient: Partial<PatientProfile>,
+  division: string = 'Dhaka'
+): R9Household {
+  const pid = patient.id || 'demo_patient';
+  const nowIso = new Date().toISOString();
+  return {
+    household_id: `hh_${pid}`,
+    owner_patient_id: pid,
+    household_name: `${patient.name || 'Patient'} Family Kitchen`,
+    division,
+    weekly_budget_bdt: 2500,
+    selected_recipe_ids: ['rec_bd_masoor_dal'],
+    created_at: nowIso,
+    updated_at: nowIso,
+    members: [
+      {
+        member_id: `m_${pid}`,
+        name: patient.name || 'Primary Patient',
+        relationship: 'Self (Primary Patient)',
+        linked_patient_id: patient.id,
+        is_pediatric: typeof patient.age === 'number' ? patient.age < 18 : false,
+        age_years: patient.age,
+        confirmed_allergies: patient.confirmed_allergies || [],
+        disallowed_foods: patient.clinician_disallowed_foods || [],
+        portion_servings: 1.0,
+        is_clinically_authorized: true,
+      },
+      {
+        member_id: `m_${pid}_child_pending`,
+        name: 'Pediatric Household Member',
+        relationship: 'Child',
+        is_pediatric: true,
+        age_years: 8,
+        clinical_needs_unknown: true,
+        confirmed_allergies: [],
+        disallowed_foods: [],
+        portion_servings: 0.75,
+        is_clinically_authorized: false,
+      },
+    ],
+  };
+}
+
+export function buildHouseholdMemberFromPatient(
+  linkedPatient: PatientProfile,
+  relationship: string = 'Linked Patient',
+  portionServings: number = 1.0
+): R9HouseholdMember {
+  const isPed = typeof linkedPatient.age === 'number' && linkedPatient.age < 18;
+  return {
+    member_id: `m_linked_${linkedPatient.id}`,
+    name: linkedPatient.name,
+    relationship,
+    linked_patient_id: linkedPatient.id,
+    is_pediatric: isPed,
+    age_years: linkedPatient.age,
+    clinical_needs_unknown: isPed, // pediatric requirements must always be verified individually
+    confirmed_allergies: linkedPatient.confirmed_allergies || [],
+    disallowed_foods: linkedPatient.clinician_disallowed_foods || [],
+    portion_servings: portionServings,
+    is_clinically_authorized: !isPed,
+  };
+}
+
+export function aggregateHouseholdRecipeIngredients(options: {
+  household: R9Household;
+  recipes: R8Recipe[];
+  allocations?: R9HouseholdMealAllocation[];
+}): Record<string, number> {
+  const totals: Record<string, number> = {};
+  for (const recipe of options.recipes) {
+    const alloc = options.allocations?.find(a => a.recipe_id === recipe.recipe_id);
+    const servingsTotal = alloc
+      ? alloc.member_allocations.reduce((s, m) => s + (m.servings || 0), 0)
+      : options.household.members.reduce((s, m) => s + (m.portion_servings || 0), 0);
+    const scale = servingsTotal / Math.max(1, recipe.servings || 1);
+    for (const ing of recipe.ingredients) {
+      totals[ing.food_id] = (totals[ing.food_id] || 0) + ing.raw_weight_g * scale;
+    }
+  }
+  return totals;
+}
 
 export function planHouseholdSharedRecipe(options: {
   household: R9Household;

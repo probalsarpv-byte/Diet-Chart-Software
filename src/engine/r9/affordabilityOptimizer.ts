@@ -13,9 +13,12 @@ import {
   R9BudgetOptimizationResult,
   R9FlexibleMealRule,
   R9FlexiblePrescriptionSnapshot,
+  R9OptimizationMode,
   R9OptimizationProposedSwap,
   R9PriceSnapshot,
   R9ProposalSubmission,
+  R9WeeklyOptimizationResult,
+  R9WeeklyPlanCostSummary,
 } from '../../types/r9Affordability';
 import { R8_BASELINE_FOODS } from '../r8/foodFoundation';
 import { buildR5NutritionAdjustmentContract } from '../r5NutritionContract';
@@ -133,6 +136,61 @@ export function calculateDayPlanMarketCost(options: {
     unpriced_food_ids: Array.from(unpriced),
     priced_item_count: pricedCount,
     total_item_count: totalCount,
+  };
+}
+
+/**
+ * Sums actual daily market costs across ALL prescribed days in the weekly plan (no Day 1 * 7 estimation).
+ */
+export function calculateWeeklyPlanMarketCost(options: {
+  plan: WeeklyDietPlan;
+  day_numbers?: number[];
+  division: string;
+  district?: string;
+  snapshot: R9PriceSnapshot;
+  foodPool?: FoodItem[];
+  clinician_local_prices?: Record<string, number>;
+}): R9WeeklyPlanCostSummary {
+  const days = options.day_numbers?.length
+    ? (options.plan.days || []).filter(d => options.day_numbers!.includes(d.day_number))
+    : options.plan.days || [];
+
+  const day_costs: R9WeeklyPlanCostSummary['day_costs'] = [];
+  let totalKnown = 0;
+  let totalMin = 0;
+  let totalMax = 0;
+  let pricedCount = 0;
+  let totalCount = 0;
+  const uniqueUnpriced = new Set<string>();
+
+  for (const day of days) {
+    const dc = calculateDayPlanMarketCost({
+      day,
+      division: options.division,
+      district: options.district,
+      snapshot: options.snapshot,
+      foodPool: options.foodPool,
+      clinician_local_prices: options.clinician_local_prices,
+    });
+    day_costs.push({ day_number: day.day_number, ...dc });
+    totalKnown += dc.known_cost_bdt;
+    totalMin += dc.cost_min_bdt;
+    totalMax += dc.cost_max_bdt;
+    pricedCount += dc.priced_item_count;
+    totalCount += dc.total_item_count;
+    for (const id of dc.unpriced_food_ids) uniqueUnpriced.add(id);
+  }
+
+  return {
+    day_costs,
+    total_weekly_known_cost_bdt: Math.round(totalKnown * 100) / 100,
+    average_daily_known_cost_bdt:
+      days.length > 0 ? Math.round((totalKnown / days.length) * 100) / 100 : 0,
+    total_weekly_cost_min_bdt: Math.round(totalMin * 100) / 100,
+    total_weekly_cost_max_bdt: Math.round(totalMax * 100) / 100,
+    priced_item_count: pricedCount,
+    total_item_count: totalCount,
+    unique_unpriced_food_ids: Array.from(uniqueUnpriced),
   };
 }
 
@@ -280,33 +338,63 @@ export function optimizeDietAffordability(options: {
         pool
       );
 
-      for (const cand of subRes.ranked_candidates.slice(0, 8)) {
-        const candResolved = resolveFoodMarketPrice({
-          food_id: cand.candidate_food.id,
-          comparison_group: cand.candidate_food.exchange_group || cand.candidate_food.category,
-          division: request.division,
-          district: request.district,
-          snapshot,
-          clinician_local_prices: options.clinician_local_prices,
-        });
-        const candServing = calculateServingCostFromPrice({
-          food: cand.candidate_food,
-          prescribed_edible_g: cand.proposed_raw_grams,
-          resolved_price: candResolved,
-        });
+      // Collect & score cheaper candidates distinctly per optimization mode
+      const scoredCandidates = subRes.ranked_candidates
+        .slice(0, 10)
+        .map(cand => {
+          const candResolved = resolveFoodMarketPrice({
+            food_id: cand.candidate_food.id,
+            comparison_group: cand.candidate_food.exchange_group || cand.candidate_food.category,
+            division: request.division,
+            district: request.district,
+            snapshot,
+            clinician_local_prices: options.clinician_local_prices,
+          });
+          const candServing = calculateServingCostFromPrice({
+            food: cand.candidate_food,
+            prescribed_edible_g: cand.proposed_raw_grams,
+            resolved_price: candResolved,
+          });
 
-        const isCheaperNumerically =
-          !isQualitative &&
-          origServing.serving_cost_bdt !== null &&
-          candServing.serving_cost_bdt !== null &&
-          candServing.serving_cost_bdt < origServing.serving_cost_bdt - 0.1;
+          const isCheaperNumerically =
+            !isQualitative &&
+            origServing.serving_cost_bdt !== null &&
+            candServing.serving_cost_bdt !== null &&
+            candServing.serving_cost_bdt < origServing.serving_cost_bdt - 0.1;
 
-        const isCheaperTier =
-          TIER_RANK[candResolved.baseline_tier] < TIER_RANK[origResolved.baseline_tier];
+          const isCheaperTier =
+            TIER_RANK[candResolved.baseline_tier] < TIER_RANK[origResolved.baseline_tier];
 
-        if (!isCheaperNumerically && !(isQualitative && isCheaperTier)) {
-          continue;
-        }
+          const savings =
+            origServing.serving_cost_bdt !== null && candServing.serving_cost_bdt !== null
+              ? origServing.serving_cost_bdt - candServing.serving_cost_bdt
+              : 0;
+          const sameCatBonus = cand.candidate_food.category === origFood.category ? 20 : 0;
+          const nutritionScore = cand.nutritional_similarity_score ?? 50;
+          const spread = Math.max(
+            0,
+            (candServing.cost_max_bdt ?? candServing.serving_cost_bdt ?? 999) -
+              (candServing.cost_min_bdt ?? candServing.serving_cost_bdt ?? 0)
+          );
+          const maxCost = candServing.cost_max_bdt ?? candServing.serving_cost_bdt ?? 999;
+
+          let modeScore = savings;
+          if (request.mode === 'relative_economy') {
+            modeScore = (TIER_RANK[origResolved.baseline_tier] - TIER_RANK[candResolved.baseline_tier]) * 50 + nutritionScore * 0.5;
+          } else if (request.mode === 'balanced') {
+            modeScore = savings * 1.5 + nutritionScore * 0.4 + sameCatBonus;
+          } else if (request.mode === 'minimal_change') {
+            modeScore = sameCatBonus * 2 + nutritionScore + savings * 0.3;
+          } else if (request.mode === 'price_resilience') {
+            modeScore = -maxCost - spread * 1.5 + savings * 0.5;
+          }
+
+          return { cand, candResolved, candServing, isCheaperNumerically, isCheaperTier, modeScore };
+        })
+        .filter(x => x.isCheaperNumerically || (isQualitative && x.isCheaperTier))
+        .sort((a, b) => b.modeScore - a.modeScore);
+
+      for (const { cand, candResolved, candServing } of scoredCandidates) {
 
         // Clinical safety check BEFORE accepting cheaper candidate
         if (
@@ -442,6 +530,120 @@ export function buildProposalSubmissionFromOptResult(
     price_snapshot_version: result.price_snapshot_version,
     created_at: result.created_at,
     label_en: overrideLabel || `R9 ${result.mode} optimization`,
+    changes: result.proposed_swaps.map(s => ({
+      day_number: s.day_number,
+      meal_id: s.meal_id,
+      item_id: s.item_id,
+      original_food_id: s.original_food_id,
+      original_raw_g: s.original_raw_g,
+      proposed_food_id: s.proposed_food_id,
+      proposed_raw_g: s.proposed_raw_g,
+    })),
+  };
+}
+
+/**
+ * Multi-day & 7-day weekly optimization aggregator across all selected days.
+ */
+export function optimizeWeeklyDietAffordability(options: {
+  plan: WeeklyDietPlan;
+  day_numbers?: number[];
+  mode: R9OptimizationMode;
+  daily_budget_bdt?: number;
+  weekly_budget_bdt?: number;
+  division: string;
+  district?: string;
+  locked_item_ids?: string[];
+  patient: Partial<PatientProfile>;
+  snapshot: R9PriceSnapshot;
+  trafficLight?: TrafficLightResult;
+  r5_contract?: R5NutritionAdjustmentContract;
+  r7_lab_summary?: R7LabIntelligenceSummary;
+  foodPool?: FoodItem[];
+  clinician_local_prices?: Record<string, number>;
+}): R9WeeklyOptimizationResult {
+  const { plan } = options;
+  const targetDays = options.day_numbers?.length
+    ? (plan.days || []).filter(d => options.day_numbers!.includes(d.day_number))
+    : plan.days || [];
+
+  const perDayBudget =
+    options.daily_budget_bdt ??
+    (options.weekly_budget_bdt && targetDays.length > 0 ? options.weekly_budget_bdt / targetDays.length : undefined);
+
+  const per_day_results: R9WeeklyOptimizationResult['per_day_results'] = [];
+  const allSwaps: R9OptimizationProposedSwap[] = [];
+  const rejectedAll: Array<{ food_id: string; food_name_en: string; reason: string }> = [];
+
+  let baseTotal = 0;
+  let optTotal = 0;
+  let anySafe = true;
+  let firstConflict: string | undefined;
+
+  for (const day of targetDays) {
+    const res = optimizeDietAffordability({
+      request: {
+        plan,
+        day_number: day.day_number,
+        mode: options.mode,
+        daily_budget_bdt: perDayBudget,
+        division: options.division,
+        district: options.district,
+        locked_item_ids: options.locked_item_ids,
+      },
+      patient: options.patient,
+      snapshot: options.snapshot,
+      trafficLight: options.trafficLight,
+      r5_contract: options.r5_contract,
+      r7_lab_summary: options.r7_lab_summary,
+      foodPool: options.foodPool,
+      clinician_local_prices: options.clinician_local_prices,
+    });
+    per_day_results.push({ day_number: day.day_number, result: res });
+    if (res.baseline_daily_cost_bdt !== null) baseTotal += res.baseline_daily_cost_bdt;
+    if (res.optimized_daily_cost_bdt !== null) optTotal += res.optimized_daily_cost_bdt;
+    allSwaps.push(...res.proposed_swaps);
+    rejectedAll.push(...res.rejected_cheaper_candidates);
+    if (!res.safety_compliant) anySafe = false;
+    if (!firstConflict && res.conflict_message_en) firstConflict = res.conflict_message_en;
+  }
+
+  const isQualitative = options.mode === 'relative_economy';
+  return {
+    proposal_id: `prop_r9_wk_${plan.plan_id}_v${plan.version}_${Date.now()}`,
+    patient_id: options.patient.id || plan.patient_id,
+    visit_id: plan.visit_id || options.patient.current_visit_id || 'default_visit',
+    baseline_plan_id: plan.plan_id,
+    baseline_plan_version: plan.version,
+    price_snapshot_version: options.snapshot.snapshot_version,
+    created_at: new Date().toISOString(),
+    mode: options.mode,
+    is_qualitative_only: isQualitative,
+    evaluated_day_numbers: targetDays.map(d => d.day_number),
+    per_day_results,
+    baseline_weekly_cost_bdt: isQualitative ? null : Math.round(baseTotal * 100) / 100,
+    optimized_weekly_cost_bdt: isQualitative ? null : Math.round(optTotal * 100) / 100,
+    estimated_weekly_savings_bdt: isQualitative ? null : Math.round((baseTotal - optTotal) * 100) / 100,
+    proposed_swaps: allSwaps,
+    rejected_cheaper_candidates: rejectedAll,
+    conflict_message_en: firstConflict,
+    safety_compliant: anySafe,
+  };
+}
+
+export function buildProposalSubmissionFromWeeklyOptResult(
+  result: R9WeeklyOptimizationResult,
+  overrideLabel?: string
+): R9ProposalSubmission {
+  return {
+    proposal_id: result.proposal_id,
+    patient_id: result.patient_id,
+    visit_id: result.visit_id,
+    baseline_plan_id: result.baseline_plan_id,
+    baseline_plan_version: result.baseline_plan_version,
+    price_snapshot_version: result.price_snapshot_version,
+    created_at: result.created_at,
+    label_en: overrideLabel || `R9 ${result.mode} weekly optimization (${result.evaluated_day_numbers.length}d)`,
     changes: result.proposed_swaps.map(s => ({
       day_number: s.day_number,
       meal_id: s.meal_id,

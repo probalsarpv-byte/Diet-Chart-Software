@@ -265,6 +265,46 @@ export interface R9OptimizationProposedSwap {
   rationale_en: string;
 }
 
+export interface R9WeeklyPlanCostSummary {
+  day_costs: Array<{
+    day_number: number;
+    known_cost_bdt: number;
+    cost_min_bdt: number;
+    cost_max_bdt: number;
+    priced_item_count: number;
+    total_item_count: number;
+    unpriced_food_ids: string[];
+  }>;
+  total_weekly_known_cost_bdt: number;
+  average_daily_known_cost_bdt: number;
+  total_weekly_cost_min_bdt: number;
+  total_weekly_cost_max_bdt: number;
+  priced_item_count: number;
+  total_item_count: number;
+  unique_unpriced_food_ids: string[];
+}
+
+export interface R9WeeklyOptimizationResult {
+  proposal_id: string;
+  patient_id: string;
+  visit_id: string;
+  baseline_plan_id: string;
+  baseline_plan_version: number;
+  price_snapshot_version: string;
+  created_at: string;
+  mode: R9OptimizationMode;
+  is_qualitative_only: boolean;
+  evaluated_day_numbers: number[];
+  per_day_results: Array<{ day_number: number; result: R9BudgetOptimizationResult }>;
+  baseline_weekly_cost_bdt: number | null;
+  optimized_weekly_cost_bdt: number | null;
+  estimated_weekly_savings_bdt: number | null;
+  proposed_swaps: R9OptimizationProposedSwap[];
+  rejected_cheaper_candidates: Array<{ food_id: string; food_name_en: string; reason: string }>;
+  conflict_message_en?: string;
+  safety_compliant: boolean;
+}
+
 export interface R9BudgetOptimizationResult {
   proposal_id: string;
   patient_id: string;
@@ -349,10 +389,14 @@ export type R9HouseholdPrepMode =
 
 export interface R9Household {
   household_id: string;
+  owner_patient_id?: string;
   household_name: string;
   division: string;
   district?: string;
   weekly_budget_bdt?: number;
+  selected_recipe_ids?: string[];
+  created_at?: string;
+  updated_at?: string;
   members: R9HouseholdMember[];
 }
 
@@ -396,13 +440,31 @@ export interface R9GroceryItem {
   is_unpriced: boolean;
 }
 
+export interface R9BatchPrepScheduleItem {
+  category_en: string;
+  category_bn: string;
+  prep_task_en: string;
+  prep_task_bn: string;
+  foods: Array<{
+    food_id: string;
+    food_name_en: string;
+    food_name_bn: string;
+    total_raw_g: number;
+    total_as_purchased_g: number;
+  }>;
+  separate_prep_members?: string[];
+}
+
 export interface R9GroceryPlan {
   is_draft_derived: boolean;
   division: string;
+  day_numbers?: number[];
+  included_household_name?: string;
   items: R9GroceryItem[];
   known_subtotal_bdt: number;
   unpriced_count: number;
   unpriced_food_names_en: string[];
+  meal_prep_schedule?: R9BatchPrepScheduleItem[];
 }
 
 export interface R9WhatIfScenario {
@@ -414,8 +476,12 @@ export interface R9WhatIfScenario {
   price_snapshot_version: string;
   label_en: string;
   created_at: string;
+  day_number?: number;
   food_swaps?: Array<{ day_number: number; meal_id: string; item_id: string; new_food_id: string; new_raw_g: number }>;
   portion_changes?: Array<{ day_number: number; meal_id: string; item_id: string; new_raw_g: number }>;
+  item_additions?: Array<{ day_number: number; meal_id: string; food_id: string; raw_weight_g: number }>;
+  item_removals?: Array<{ day_number: number; meal_id: string; item_id: string }>;
+  recipe_swaps?: Array<{ day_number: number; meal_id: string; item_id: string; new_recipe_id: string; servings: number }>;
   price_inflation_pct?: number;
   category_price_adjustments_pct?: Record<string, number>;
   override_division?: string;
@@ -430,11 +496,19 @@ export interface R9WhatIfResult {
   baseline_cost_bdt: number | null;
   simulated_cost_bdt: number | null;
   cost_delta_bdt: number | null;
+  budget_target_bdt?: number | null;
+  budget_variance_bdt?: number | null;
+  pantry_adjusted_grocery_savings_bdt?: number | null;
   nutrient_deltas: Record<string, { baseline: number; simulated: number; delta: number; unit: string; is_incomplete: boolean }>;
   safety_compliant: boolean;
   safety_violations: string[];
   indeterminate_reasons: string[];
   price_coverage_pct: number;
+}
+
+export interface R9SavedWhatIfEntry {
+  scenario: R9WhatIfScenario;
+  result: R9WhatIfResult;
 }
 
 // ── ADDENDUM: THREE PRESCRIPTION MODES & OPTIONAL R9 CONFIGURATION ───────────
@@ -452,6 +526,7 @@ export interface R9ReportInclusionFlags {
   family_kitchen_instructions: boolean;
   grocery_list: boolean;
   meal_preparation_instructions: boolean;
+  recipe_and_prep_guide?: boolean;
 }
 
 export interface R9PatientVisitConfig {

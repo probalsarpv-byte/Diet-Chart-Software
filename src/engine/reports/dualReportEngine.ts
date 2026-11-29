@@ -27,12 +27,17 @@ import {
   filterAuthorizedPatientAlternatives
 } from '@/engine/r8/substitutionEngine';
 import {
+  R9BatchPrepScheduleItem,
   R9FlexibleMealRule,
   R9FlexiblePrescriptionSnapshot,
+  R9GroceryPlan,
+  R9Household,
   R9PatientVisitConfig,
   R9PriceSnapshot
 } from '@/types/r9Affordability';
 import { BANGLA_AFFORDABILITY_LABELS } from '@/engine/r9/affordabilityClassification';
+import { calculateDayPlanMarketCost } from '@/engine/r9/affordabilityOptimizer';
+import { buildMealPrepSchedule, buildSmartGroceryPlan } from '@/engine/r9/groceryPlanner';
 import { resolveFoodMarketPrice } from '@/engine/r9/priceResolution';
 import {
   SevenFoodGroupCategory,
@@ -1214,12 +1219,30 @@ export function buildPatientReportProjection(options: {
   r9Config?: R9PatientVisitConfig | null;
   r9PriceSnapshot?: R9PriceSnapshot | null;
   flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
+  r9Household?: R9Household | null;
 }): PatientReportPayload & {
   r9_prescription_mode?: 'structured' | 'flexible' | 'hybrid';
+  r9_report_section_flags?: R9PatientVisitConfig['report_sections'];
   r9_flexible_meal_guide?: R9FlexibleMealRule[];
   r9_combination_rules_bn?: string[];
   r9_combination_rules_en?: string[];
   r9_affordability_labels?: Record<string, { bn: string; en: string }>;
+  r9_budget_guidance?: {
+    division: string;
+    estimated_daily_cost_bdt: number | null;
+    unpriced_count: number;
+    summary_bn: string;
+    summary_en: string;
+  };
+  r9_family_kitchen_instructions?: {
+    household_name: string;
+    review_required_members: string[];
+    separate_prep_members: string[];
+    guidance_bn: string;
+    guidance_en: string;
+  };
+  r9_grocery_summary?: R9GroceryPlan;
+  r9_meal_prep_instructions?: R9BatchPrepScheduleItem[];
 } {
   const { 
     patient, 
@@ -1426,10 +1449,12 @@ export function buildPatientReportProjection(options: {
     options.r9Config?.enable_r9_intelligence && !options.r9Config?.clinician_only_analysis_mode
   );
   const r9Mode = rxMode !== 'structured' || r9ActiveForPatient ? rxMode : undefined;
+  const r9Sections = options.r9Config?.report_sections;
   const showAffordabilityLabels = Boolean(
     r9ActiveForPatient &&
+      options.r9Config?.show_affordability_classification &&
       options.r9Config?.include_affordability_in_patient_report &&
-      options.r9Config?.report_sections?.affordability_labels &&
+      r9Sections?.affordability_labels &&
       options.r9PriceSnapshot
   );
 
@@ -1444,15 +1469,108 @@ export function buildPatientReportProjection(options: {
         division: options.r9Config?.selected_division || 'Dhaka',
         snapshot: options.r9PriceSnapshot,
       });
-      r9AffordabilityLabels[f.id] = BANGLA_AFFORDABILITY_LABELS[res.baseline_tier];
+      const lbl = BANGLA_AFFORDABILITY_LABELS[res.baseline_tier];
+      r9AffordabilityLabels[f.id] = lbl;
+      r9AffordabilityLabels[f.name_en] = lbl;
     }
   }
 
   // Checkpoint R9-A 5.4: Project ONLY from canonical clinician-authorized flexible prescription (zero render-time generation)
+  const allowFlexibleSection =
+    rxMode === 'flexible' ||
+    (r9Sections ? r9Sections.flexible_food_selection_guide !== false : true);
   const r9FlexibleGuide =
-    isFlexibleAuthorized && (rxMode === 'flexible' || rxMode === 'hybrid') && flexRx
+    isFlexibleAuthorized && (rxMode === 'flexible' || rxMode === 'hybrid') && flexRx && allowFlexibleSection
       ? flexRx.meal_rules
       : undefined;
+
+  // Checkpoint R9-D: Every optional patient report section runs & projects ONLY when explicitly enabled
+  const division = options.r9Config?.selected_division || 'Dhaka';
+  let r9BudgetGuidance:
+    | { division: string; estimated_daily_cost_bdt: number | null; unpriced_count: number; summary_bn: string; summary_en: string }
+    | undefined;
+  if (
+    r9ActiveForPatient &&
+    options.r9Config?.enable_budget_optimization &&
+    r9Sections?.budget_guidance &&
+    options.r9PriceSnapshot &&
+    weeklyDietPlan?.days?.[0]
+  ) {
+    const dc = calculateDayPlanMarketCost({
+      day: weeklyDietPlan.days[0],
+      division,
+      snapshot: options.r9PriceSnapshot,
+    });
+    r9BudgetGuidance = {
+      division,
+      estimated_daily_cost_bdt: dc.known_cost_bdt,
+      unpriced_count: dc.unpriced_food_ids.length,
+      summary_bn: `${division} বাজার দর অনুযায়ী আনুমানিক দৈনিক খাদ্য ব্যয়: ৳${dc.known_cost_bdt.toFixed(0)} (${dc.unpriced_food_ids.length}টি পণ্যের মূল্য অনির্ধারিত)।`,
+      summary_en: `Estimated daily market food cost (${division}): ৳${dc.known_cost_bdt.toFixed(2)} (${dc.unpriced_food_ids.length} item(s) unpriced).`,
+    };
+  }
+
+  let r9FamilyInstructions:
+    | {
+        household_name: string;
+        review_required_members: string[];
+        separate_prep_members: string[];
+        guidance_bn: string;
+        guidance_en: string;
+      }
+    | undefined;
+  if (
+    r9ActiveForPatient &&
+    options.r9Config?.enable_family_kitchen &&
+    r9Sections?.family_kitchen_instructions &&
+    options.r9Household
+  ) {
+    const reviewMembers = options.r9Household.members
+      .filter(m => m.clinical_needs_unknown || !m.is_clinically_authorized)
+      .map(m => m.name);
+    const allergyMembers = options.r9Household.members
+      .filter(m => m.confirmed_allergies.length > 0 || m.potassium_limit_mg !== undefined)
+      .map(m => m.name);
+    r9FamilyInstructions = {
+      household_name: options.r9Household.household_name,
+      review_required_members: reviewMembers,
+      separate_prep_members: allergyMembers,
+      guidance_bn:
+        'পারিবারিক রান্নার ক্ষেত্রে সাধারণ বেস আলাদা করে তারপর অ্যালার্জি বা বিশেষ সীমাবদ্ধতাযুক্ত সদস্যের খাবার পৃথক পাত্রে প্রস্তুত করুন। শিশু বা অতিরিক্ত সদস্যের জন্য চিকিৎসকের পৃথক অনুমোদন ছাড়া অনুপাত অনুমান করবেন না।',
+      guidance_en:
+        'For shared family cooking, portion unseasoned base separately before adding restricted ingredients; keep confirmed allergens in separate cookware and obtain individual clinical verification for pediatric/unverified members.',
+    };
+  }
+
+  let r9GrocerySummary: R9GroceryPlan | undefined;
+  if (
+    r9ActiveForPatient &&
+    options.r9Config?.generate_grocery_list &&
+    r9Sections?.grocery_list &&
+    options.r9PriceSnapshot &&
+    weeklyDietPlan &&
+    weeklyDietPlan.days?.length
+  ) {
+    r9GrocerySummary = buildSmartGroceryPlan({
+      plans: [weeklyDietPlan],
+      division,
+      snapshot: options.r9PriceSnapshot,
+      household: options.r9Household,
+    });
+  }
+
+  let r9MealPrepInstructions: R9BatchPrepScheduleItem[] | undefined;
+  if (
+    r9ActiveForPatient &&
+    options.r9Config?.enable_meal_prep_planning &&
+    r9Sections?.meal_preparation_instructions &&
+    weeklyDietPlan &&
+    weeklyDietPlan.days?.length
+  ) {
+    r9MealPrepInstructions = buildMealPrepSchedule({
+      plans: [weeklyDietPlan],
+    });
+  }
 
   return {
     report_type: 'PATIENT_LIFESTYLE_PRESCRIPTION',
@@ -1524,9 +1642,14 @@ export function buildPatientReportProjection(options: {
     fasting_evaluation: masterPrescription.fasting_evaluation,
     lifestyle_support: masterPrescription.lifestyle_support,
     ...(r9Mode ? { r9_prescription_mode: r9Mode } : {}),
+    ...(r9Sections ? { r9_report_section_flags: r9Sections } : {}),
     ...(r9FlexibleGuide ? { r9_flexible_meal_guide: r9FlexibleGuide } : {}),
     ...(r9FlexibleGuide && flexRx ? { r9_combination_rules_bn: flexRx.combination_rules_bn, r9_combination_rules_en: flexRx.combination_rules_en } : {}),
     ...(r9AffordabilityLabels ? { r9_affordability_labels: r9AffordabilityLabels } : {}),
+    ...(r9BudgetGuidance ? { r9_budget_guidance: r9BudgetGuidance } : {}),
+    ...(r9FamilyInstructions ? { r9_family_kitchen_instructions: r9FamilyInstructions } : {}),
+    ...(r9GrocerySummary ? { r9_grocery_summary: r9GrocerySummary } : {}),
+    ...(r9MealPrepInstructions ? { r9_meal_prep_instructions: r9MealPrepInstructions } : {}),
     disclaimers: {
       en: 'PERSONALIZED PATIENT DIET PRESCRIPTION. This plan details specific foods, meal hours, and household portions tailored to your clinical consultation. Follow meal timings and household measures as prescribed.',
       bn: 'রোগীর ব্যক্তিগতকৃত ডায়েট প্রেসক্রিপশন। এতে আপনার চিকিৎসার জন্য উপযোগী খাবার, সময়সূচি এবং পারিবারিক পাত্রের পরিমাপ উল্লেখ করা হয়েছে। নির্দেশিত পরিমাপে খাবার গ্রহণ করুন।'

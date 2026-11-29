@@ -8,18 +8,137 @@
  */
 
 import { FoodItem, WeeklyDietPlan } from '../../types';
-import { R9GroceryItem, R9GroceryPlan, R9PriceSnapshot } from '../../types/r9Affordability';
+import { R8Recipe } from '../../types/r8FoodKnowledge';
+import {
+  R9BatchPrepScheduleItem,
+  R9GroceryItem,
+  R9GroceryPlan,
+  R9Household,
+  R9HouseholdMealAllocation,
+  R9PriceSnapshot,
+} from '../../types/r9Affordability';
 import { R8_BASELINE_FOODS } from '../r8/foodFoundation';
 import { getVerifiedEdibleFraction } from './priceNormalization';
 import { resolveFoodMarketPrice } from './priceResolution';
 
+export function buildMealPrepSchedule(options: {
+  plans: WeeklyDietPlan[];
+  day_numbers?: number[];
+  foodPool?: FoodItem[];
+  household_allocations?: R9HouseholdMealAllocation[];
+}): R9BatchPrepScheduleItem[] {
+  const pool = options.foodPool || R8_BASELINE_FOODS;
+  const foodMap = new Map(pool.map(f => [f.id, f]));
+  const rawTotals = new Map<string, number>();
+
+  for (const plan of options.plans) {
+    for (const day of plan.days || []) {
+      if (options.day_numbers?.length && !options.day_numbers.includes(day.day_number)) continue;
+      for (const meal of day.meals || []) {
+        for (const item of meal.items || []) {
+          if (item.is_recipe_item && item.recipe_reference?.ingredients_snapshot) {
+            const scale =
+              (item.recipe_reference.prescribed_servings || 1) /
+              Math.max(1, item.recipe_reference.recipe_servings_base || 1);
+            for (const ing of item.recipe_reference.ingredients_snapshot) {
+              rawTotals.set(ing.food_id, (rawTotals.get(ing.food_id) || 0) + ing.raw_weight_g * scale);
+            }
+          } else {
+            rawTotals.set(item.food_id, (rawTotals.get(item.food_id) || 0) + (Number(item.raw_weight_g) || 0));
+          }
+        }
+      }
+    }
+  }
+
+  const buckets: Record<
+    'staples' | 'protein_dal' | 'vegetables' | 'oils_condiments',
+    Array<{ food_id: string; food_name_en: string; food_name_bn: string; total_raw_g: number; total_as_purchased_g: number }>
+  > = {
+    staples: [],
+    protein_dal: [],
+    vegetables: [],
+    oils_condiments: [],
+  };
+
+  for (const [foodId, rawG] of Array.from(rawTotals.entries())) {
+    const f = foodMap.get(foodId);
+    const ef = getVerifiedEdibleFraction(f);
+    const entry = {
+      food_id: foodId,
+      food_name_en: f?.name_en || foodId,
+      food_name_bn: f?.name_bn || foodId,
+      total_raw_g: Math.round(rawG * 10) / 10,
+      total_as_purchased_g: Math.round((rawG / ef) * 10) / 10,
+    };
+    const cat = (f?.category || f?.exchange_group || '').toLowerCase();
+    if (cat.includes('cereal') || cat.includes('grain') || cat.includes('rice')) {
+      buckets.staples.push(entry);
+    } else if (cat.includes('legume') || cat.includes('dal') || cat.includes('fish') || cat.includes('meat') || cat.includes('egg')) {
+      buckets.protein_dal.push(entry);
+    } else if (cat.includes('oil') || cat.includes('fat') || cat.includes('spice')) {
+      buckets.oils_condiments.push(entry);
+    } else {
+      buckets.vegetables.push(entry);
+    }
+  }
+
+  const separateMembers = (options.household_allocations || [])
+    .flatMap(a => a.member_allocations.filter(m => m.clinical_status === 'separate_prep_required').map(m => m.member_name));
+
+  const schedule: R9BatchPrepScheduleItem[] = [];
+  if (buckets.staples.length > 0) {
+    schedule.push({
+      category_en: 'Grains & Staples Prep',
+      category_bn: 'চাল, আটা ও শস্যদানা প্রস্তুতি',
+      prep_task_en: 'Pre-measure dry staples per meal slot; rinse rice cleanly before cooking without discarding fortified/parboiled excess unnecessarily.',
+      prep_task_bn: 'প্রতি বেলার চাল/আটা শুকনো অবস্থায় মেপে আলাদা করে রাখুন; রান্নার আগে পরিষ্কার পানিতে ধুয়ে নিন।',
+      foods: buckets.staples,
+    });
+  }
+  if (buckets.protein_dal.length > 0) {
+    schedule.push({
+      category_en: 'Dal, Fish & Protein Portioning',
+      category_bn: 'ডাল, মাছ ও প্রোটিন অংশীকরণ',
+      prep_task_en: 'Pre-soak pulses 30–60 min; freeze clean raw fish/meat into individual daily portions to prevent cross-contact and portion drift.',
+      prep_task_bn: 'ডাল ৩০–৬০ মিনিট ভিজিয়ে রাখুন; মাছ/মাংস প্রতিদিনের নির্দিষ্ট ওজনে আলাদা প্যাকেটে ভাগ করে সংরক্ষণ করুন।',
+      foods: buckets.protein_dal,
+      separate_prep_members: separateMembers.length > 0 ? Array.from(new Set(separateMembers)) : undefined,
+    });
+  }
+  if (buckets.vegetables.length > 0) {
+    schedule.push({
+      category_en: 'Vegetables & Produce Batch Prep',
+      category_bn: 'শাকসবজি ধোয়া ও কাটার প্রস্তুতি',
+      prep_task_en: 'Wash whole leaves/vegetables before cutting to reduce micronutrient loss; soak & drain only if potassium leaching is prescribed.',
+      prep_task_bn: 'শাকসবজি কাটার আগে ধুয়ে নিন; শুধুমাত্র চিকিৎসকের পটাশিয়াম কমানোর নির্দেশ থাকলে ভিজিয়ে পানি ফেলে দিন।',
+      foods: buckets.vegetables,
+    });
+  }
+  if (buckets.oils_condiments.length > 0) {
+    schedule.push({
+      category_en: 'Measured Cooking Oil & Condiments',
+      category_bn: 'পরিমিত তেল ও মশলার হিসাব',
+      prep_task_en: 'Measure daily cooking oil allocation with teaspoon/tablespoon upfront to avoid excess hidden calories and fat.',
+      prep_task_bn: 'প্রতিদিন রান্নার তেল চা চামচ দিয়ে মেপে নিন, অতিরিক্ত তেল ব্যবহার এড়িয়ে চলুন।',
+      foods: buckets.oils_condiments,
+    });
+  }
+
+  return schedule;
+}
+
 export function buildSmartGroceryPlan(options: {
   plans: WeeklyDietPlan[];
+  day_numbers?: number[];
   division: string;
   district?: string;
   snapshot: R9PriceSnapshot;
   pantry_stock_g?: Record<string, number>;
   package_sizes_g?: Record<string, number>;
+  household?: R9Household | null;
+  household_recipe_batches?: Array<{ recipe: R8Recipe; total_servings: number }>;
+  household_allocations?: R9HouseholdMealAllocation[];
   foodPool?: FoodItem[];
 }): R9GroceryPlan {
   const pool = options.foodPool || R8_BASELINE_FOODS;
@@ -28,6 +147,7 @@ export function buildSmartGroceryPlan(options: {
 
   for (const plan of options.plans) {
     for (const day of plan.days || []) {
+      if (options.day_numbers?.length && !options.day_numbers.includes(day.day_number)) continue;
       for (const meal of day.meals || []) {
         for (const item of meal.items || []) {
           // NOTE: Do NOT include unselected item.alternatives in mandatory grocery purchases!
@@ -43,6 +163,14 @@ export function buildSmartGroceryPlan(options: {
           }
         }
       }
+    }
+  }
+
+  // Optional household shared recipe batches (counted ONCE per batch, never per-member duplicate!)
+  for (const batch of options.household_recipe_batches || []) {
+    const scale = Math.max(0, batch.total_servings) / Math.max(1, batch.recipe.servings || 1);
+    for (const ing of batch.recipe.ingredients) {
+      rawTotals.set(ing.food_id, (rawTotals.get(ing.food_id) || 0) + ing.raw_weight_g * scale);
     }
   }
 
@@ -105,13 +233,23 @@ export function buildSmartGroceryPlan(options: {
     });
   }
 
+  const meal_prep_schedule = buildMealPrepSchedule({
+    plans: options.plans,
+    day_numbers: options.day_numbers,
+    foodPool: pool,
+    household_allocations: options.household_allocations,
+  });
+
   return {
     is_draft_derived: options.plans.some(p => p.status !== 'approved' || !p.is_approved),
     division: options.division,
+    day_numbers: options.day_numbers,
+    included_household_name: options.household?.household_name,
     items: items.sort((a, b) => a.food_name_en.localeCompare(b.food_name_en)),
     known_subtotal_bdt: Math.round(knownSubtotal * 100) / 100,
     unpriced_count: unpricedNames.length,
     unpriced_food_names_en: unpricedNames,
+    meal_prep_schedule,
   };
 }
 

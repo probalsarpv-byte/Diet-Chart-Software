@@ -51,6 +51,7 @@ import { evaluatePatientFoodEligibility } from '@/engine/r8/knowledgeNetwork';
 import { computeRecipeAnalysis } from '@/engine/r8/recipeEngine';
 import { evaluateDailyPlanConstraints, authorizeDayAlternativesWithScope } from '@/engine/r8/substitutionEngine';
 import { getInitialR9PriceSnapshot } from '@/engine/r9/priceRegistry';
+import { createInitialHouseholdForPatient } from '@/engine/r9/familyKitchenEngine';
 import {
   approveFlexiblePrescriptionSnapshot,
   buildFlexiblePrescriptionDraft,
@@ -58,10 +59,12 @@ import {
 } from '@/engine/r9/affordabilityOptimizer';
 import {
   R9FlexiblePrescriptionSnapshot,
+  R9Household,
   R9PatientVisitConfig,
   R9PriceSnapshot,
   R9ProposalApplyResult,
   R9ProposalSubmission,
+  R9SavedWhatIfEntry,
 } from '@/types/r9Affordability';
 import { R8Recipe } from '@/types/r8FoodKnowledge';
 import { 
@@ -333,6 +336,13 @@ export interface PracticeContextType {
   generateFlexibleRxDraft: () => R9FlexiblePrescriptionSnapshot | null;
   approveFlexibleRx: (clinicianId: string) => { ok: true; approved: R9FlexiblePrescriptionSnapshot } | { ok: false; reason: string };
   invalidateFlexibleRx: (reason: string) => void;
+  r9Households: R9Household[];
+  activeHousehold: R9Household | null;
+  saveHousehold: (household: R9Household) => void;
+  deleteHousehold: (householdId: string) => void;
+  r9SavedScenarios: R9SavedWhatIfEntry[];
+  saveWhatIfScenario: (entry: R9SavedWhatIfEntry) => void;
+  deleteWhatIfScenario: (scenarioId: string) => void;
 
   // R2 Backend & Multi-Tenancy Authentication
   authState: AuthState;
@@ -533,6 +543,22 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [flexibleRxMap, setFlexibleRxMap] = useState<Record<string, R9FlexiblePrescriptionSnapshot>>(() => {
     try {
       const saved = typeof window !== 'undefined' ? safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') : null;
+      if (saved && typeof saved === 'object') return saved;
+    } catch {}
+    return {};
+  });
+
+  const [r9HouseholdsMap, setR9HouseholdsMap] = useState<Record<string, R9Household[]>>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? safeStorage.getItem<Record<string, R9Household[]>>('shuddho_r9_households') : null;
+      if (saved && typeof saved === 'object') return saved;
+    } catch {}
+    return {};
+  });
+
+  const [r9SavedScenariosMap, setR9SavedScenariosMap] = useState<Record<string, R9SavedWhatIfEntry[]>>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? safeStorage.getItem<Record<string, R9SavedWhatIfEntry[]>>('shuddho_r9_scenarios') : null;
       if (saved && typeof saved === 'object') return saved;
     } catch {}
     return {};
@@ -3165,11 +3191,16 @@ function createTypedPlanningContextFallback(
   const updateR9Config = useCallback((patch: Partial<R9PatientVisitConfig>) => {
     const modeChanged =
       patch.prescription_mode !== undefined && patch.prescription_mode !== activeR9Config.prescription_mode;
+    const defaultFlexGuidePatch =
+      modeChanged && patch.report_sections?.flexible_food_selection_guide === undefined
+        ? { flexible_food_selection_guide: patch.prescription_mode !== 'structured' }
+        : {};
     const nextConfig: R9PatientVisitConfig = {
       ...activeR9Config,
       ...patch,
       report_sections: {
         ...activeR9Config.report_sections,
+        ...defaultFlexGuidePatch,
         ...(patch.report_sections || {}),
       },
       config_version: activeR9Config.config_version + 1,
@@ -3214,6 +3245,75 @@ function createTypedPlanningContextFallback(
       message_en: `Applied ${res.applied_count} validated R9 change(s) to draft plan; clinician reapproval required.`,
     };
   }, [currentVisit, patient, weeklyDietPlan, allFoods, trafficLight, r5NutritionContract, invalidateFlexibleRx]);
+
+  const activePatientHouseholdsKey = patient?.id || 'default';
+  const r9Households = useMemo<R9Household[]>(() => {
+    if (!activeR9Config.enable_r9_intelligence || !activeR9Config.enable_family_kitchen) return [];
+    const list = r9HouseholdsMap[activePatientHouseholdsKey];
+    if (list && list.length > 0) return list;
+    return [createInitialHouseholdForPatient(patient, activeR9Config.selected_division || 'Dhaka')];
+  }, [r9HouseholdsMap, activePatientHouseholdsKey, patient, activeR9Config.enable_r9_intelligence, activeR9Config.enable_family_kitchen, activeR9Config.selected_division]);
+
+  const activeHousehold = r9Households[0] || null;
+
+  const saveHousehold = useCallback((hh: R9Household) => {
+    const nowIso = new Date().toISOString();
+    const normalized: R9Household = {
+      ...hh,
+      owner_patient_id: hh.owner_patient_id || activePatientHouseholdsKey,
+      updated_at: nowIso,
+      created_at: hh.created_at || nowIso,
+    };
+    setR9HouseholdsMap(prev => {
+      const existing = prev[activePatientHouseholdsKey] || [];
+      const idx = existing.findIndex(x => x.household_id === normalized.household_id);
+      const nextList =
+        idx >= 0
+          ? existing.map((x, i) => (i === idx ? normalized : x))
+          : [normalized, ...existing];
+      const updated = { ...prev, [activePatientHouseholdsKey]: nextList };
+      safeStorage.setItem('shuddho_r9_households', updated);
+      return updated;
+    });
+  }, [activePatientHouseholdsKey]);
+
+  const deleteHousehold = useCallback((householdId: string) => {
+    setR9HouseholdsMap(prev => {
+      const existing = prev[activePatientHouseholdsKey] || [];
+      const updated = {
+        ...prev,
+        [activePatientHouseholdsKey]: existing.filter(x => x.household_id !== householdId),
+      };
+      safeStorage.setItem('shuddho_r9_households', updated);
+      return updated;
+    });
+  }, [activePatientHouseholdsKey]);
+
+  const r9SavedScenarios = useMemo<R9SavedWhatIfEntry[]>(() => {
+    return r9SavedScenariosMap[activeR9ConfigKey] || [];
+  }, [r9SavedScenariosMap, activeR9ConfigKey]);
+
+  const saveWhatIfScenario = useCallback((entry: R9SavedWhatIfEntry) => {
+    setR9SavedScenariosMap(prev => {
+      const existing = prev[activeR9ConfigKey] || [];
+      const nextList = [entry, ...existing.filter(e => e.scenario.scenario_id !== entry.scenario.scenario_id)].slice(0, 12);
+      const updated = { ...prev, [activeR9ConfigKey]: nextList };
+      safeStorage.setItem('shuddho_r9_scenarios', updated);
+      return updated;
+    });
+  }, [activeR9ConfigKey]);
+
+  const deleteWhatIfScenario = useCallback((scenarioId: string) => {
+    setR9SavedScenariosMap(prev => {
+      const existing = prev[activeR9ConfigKey] || [];
+      const updated = {
+        ...prev,
+        [activeR9ConfigKey]: existing.filter(e => e.scenario.scenario_id !== scenarioId),
+      };
+      safeStorage.setItem('shuddho_r9_scenarios', updated);
+      return updated;
+    });
+  }, [activeR9ConfigKey]);
 
   const swapMealItemAlternative = useCallback((mealId: string, itemId: string, alt: FoodExchangeItem): FoodSwapResult => {
     if (weeklyDietPlan) {
@@ -4956,6 +5056,13 @@ function createTypedPlanningContextFallback(
         generateFlexibleRxDraft,
         approveFlexibleRx,
         invalidateFlexibleRx,
+        r9Households,
+        activeHousehold,
+        saveHousehold,
+        deleteHousehold,
+        r9SavedScenarios,
+        saveWhatIfScenario,
+        deleteWhatIfScenario,
         weeklyPlanApprovalError,
         clearWeeklyPlanApprovalError,
         authState,

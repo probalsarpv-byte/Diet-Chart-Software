@@ -30,13 +30,21 @@ import {
   buildFlexibleMealConstructionGuide,
   buildFlexiblePrescriptionDraft,
   buildProposalSubmissionFromOptResult,
+  buildProposalSubmissionFromWeeklyOptResult,
   calculateDayPlanMarketCost,
+  calculateWeeklyPlanMarketCost,
   optimizeDietAffordability,
+  optimizeWeeklyDietAffordability,
   validateAndApplyProposalToWeeklyPlan,
 } from '../src/engine/r9/affordabilityOptimizer';
-import { planHouseholdSharedRecipe } from '../src/engine/r9/familyKitchenEngine';
-import { buildSmartGroceryPlan, exportGroceryPlanCsv } from '../src/engine/r9/groceryPlanner';
-import { simulateWhatIfScenario } from '../src/engine/r9/scenarioSimulator';
+import {
+  aggregateHouseholdRecipeIngredients,
+  buildHouseholdMemberFromPatient,
+  createInitialHouseholdForPatient,
+  planHouseholdSharedRecipe,
+} from '../src/engine/r9/familyKitchenEngine';
+import { buildMealPrepSchedule, buildSmartGroceryPlan, exportGroceryPlanCsv } from '../src/engine/r9/groceryPlanner';
+import { buildProposalSubmissionFromWhatIf, simulateWhatIfScenario } from '../src/engine/r9/scenarioSimulator';
 import { applySyncResultsToSnapshot, parseHtmlTableToObservations, parseMarketPriceCsv } from '../scripts/market-prices/adapters';
 
 let passed = 0;
@@ -724,6 +732,226 @@ check('R9-H1..H5: U13 What-If isolation/inflation & Addendum Flexible/Hybrid Mod
     assert.equal(validApply.updatedPlan.status, 'requires_review');
     assert.equal(validApply.updatedPlan.is_approved, false);
   }
+});
+
+check('R9-C, R9-D, R9-E: Family Kitchen CRUD, Report Section Toggles, True Weekly Cost/Optimizer & Extended What-If', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const fish = R8_BASELINE_FOODS.find(f => f.id === 'f_10_0006')!;
+  const potato = R8_BASELINE_FOODS.find(f => f.id === 'f_03_0001') || R8_BASELINE_FOODS[2];
+
+  // R9-C: Family Kitchen initial household + linked patient + ingredient batch aggregation
+  const hh = createInitialHouseholdForPatient(basePatient, 'Dhaka');
+  assert.equal(hh.members[0].linked_patient_id, basePatient.id);
+  assert.equal(hh.members[1].clinical_needs_unknown, true);
+  const childLinked: PatientProfile = { ...basePatient, id: 'child_99', name: 'Ayan', age: 6 };
+  const linkedMem = buildHouseholdMemberFromPatient(childLinked, 'Child', 0.5);
+  assert.equal(linkedMem.clinical_needs_unknown, true);
+  assert.equal(linkedMem.is_clinically_authorized, false);
+  const batchIng = aggregateHouseholdRecipeIngredients({
+    household: hh,
+    recipes: [R8_REPRESENTATIVE_RECIPES[0]],
+  });
+  assert.ok(Object.keys(batchIng).length > 0);
+
+  // R9-E: Multi-day distinct plan cost sums actual days (not Day 1 * 2)
+  const twoDayPlan: WeeklyDietPlan = {
+    plan_id: 'plan_2d',
+    patient_id: basePatient.id,
+    visit_id: 'vis_r9_01',
+    version: 1,
+    schema_version: 2,
+    status: 'approved',
+    is_approved: true,
+    overall_safety_status: 'SAFE',
+    target_macros: { calories: 1600, protein_g: 60, carbs_g: 200, fat_g: 45 },
+    created_at: '2026-11-29T00:00:00Z',
+    updated_at: '2026-11-29T00:00:00Z',
+    days: [
+      {
+        day_number: 1,
+        day_name_bn: '১ম দিন',
+        day_name_en: 'Day 1',
+        safety_decision: 'SAFE',
+        summary: {} as any,
+        meals: [{
+          id: 'm1', meal_type: 'lunch', title_bn: 'দুপুর', title_en: 'Lunch', target_time: '13:00',
+          meal_calories: 300, meal_protein_g: 10, meal_carbs_g: 60, meal_fat_g: 1, meal_gl: 20, meal_gl_is_estimated: false, meal_pral: 1, incompatible_warnings: [],
+          items: [{ id: 'd1_i1', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'cereal', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 300, protein_g: 7, carbs_g: 60, fat_g: 1, fiber_g: 1, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any],
+        }],
+      },
+      {
+        day_number: 2,
+        day_name_bn: '২য় দিন',
+        day_name_en: 'Day 2',
+        safety_decision: 'SAFE',
+        summary: {} as any,
+        meals: [{
+          id: 'm1', meal_type: 'lunch', title_bn: 'দুপুর', title_en: 'Lunch', target_time: '13:00',
+          meal_calories: 400, meal_protein_g: 25, meal_carbs_g: 60, meal_fat_g: 4, meal_gl: 20, meal_gl_is_estimated: false, meal_pral: 3, incompatible_warnings: [],
+          items: [
+            { id: 'd2_i1', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'cereal', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 300, protein_g: 7, carbs_g: 60, fat_g: 1, fiber_g: 1, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'd2_i2', food_id: fish.id, food_name_bn: fish.name_bn, food_name_en: fish.name_en, category: 'protein', raw_weight_g: 150, cooked_weight_g: 120, cooked_display_bn: '', cooked_display_en: '', kcal: 150, protein_g: 25, carbs_g: 0, fat_g: 4, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          ],
+        }],
+      },
+    ],
+  };
+
+  const d1Cost = calculateDayPlanMarketCost({ day: twoDayPlan.days[0], division: 'Dhaka', snapshot: snap });
+  const d2Cost = calculateDayPlanMarketCost({ day: twoDayPlan.days[1], division: 'Dhaka', snapshot: snap });
+  const wkCost = calculateWeeklyPlanMarketCost({ plan: twoDayPlan, division: 'Dhaka', snapshot: snap });
+  assert.ok(Math.abs(wkCost.total_weekly_known_cost_bdt - (d1Cost.known_cost_bdt + d2Cost.known_cost_bdt)) < 0.05);
+  assert.ok(Math.abs(wkCost.total_weekly_known_cost_bdt - d1Cost.known_cost_bdt * 2) > 5); // distinct Day 2!
+
+  const wkOpt = optimizeWeeklyDietAffordability({
+    plan: twoDayPlan,
+    mode: 'balanced',
+    division: 'Dhaka',
+    patient: basePatient,
+    snapshot: snap,
+  });
+  assert.equal(wkOpt.evaluated_day_numbers.length, 2);
+  const wkSub = buildProposalSubmissionFromWeeklyOptResult(wkOpt);
+  assert.equal(wkSub.baseline_plan_id, 'plan_2d');
+
+  // R9-E: Meal prep schedule + day-range grocery
+  const grocDay1 = buildSmartGroceryPlan({ plans: [twoDayPlan], day_numbers: [1], division: 'Dhaka', snapshot: snap });
+  assert.ok(grocDay1.items.every(i => i.food_id !== fish.id));
+  const prepSched = buildMealPrepSchedule({ plans: [twoDayPlan] });
+  assert.ok(prepSched.length >= 1);
+
+  // R9-E: Extended What-If (item addition, removal, recipe swap, budget variance, proposal builder)
+  const simExt = simulateWhatIfScenario({
+    scenario: {
+      scenario_id: 'sim_ext_1',
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      plan_id: 'plan_2d',
+      plan_version: 1,
+      price_snapshot_version: snap.snapshot_version,
+      label_en: 'Add potato + check budget',
+      created_at: '2026-11-29T00:00:00Z',
+      day_number: 1,
+      item_additions: [{ day_number: 1, meal_id: 'm1', food_id: potato.id, raw_weight_g: 80 }],
+      portion_changes: [{ day_number: 1, meal_id: 'm1', item_id: 'd1_i1', new_raw_g: 90 }],
+      new_budget_bdt: 50,
+    },
+    plan: twoDayPlan,
+    patient: basePatient,
+    visitId: 'vis_r9_01',
+    snapshot: snap,
+    division: 'Dhaka',
+  });
+  assert.equal(simExt.is_valid_context, true);
+  assert.equal(simExt.budget_target_bdt, 50);
+  const simSub = buildProposalSubmissionFromWhatIf(
+    {
+      scenario_id: 'sim_ext_2',
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      plan_id: 'plan_2d',
+      plan_version: 1,
+      price_snapshot_version: snap.snapshot_version,
+      label_en: 'Portion trim',
+      created_at: '2026-11-29T00:00:00Z',
+      day_number: 1,
+      portion_changes: [{ day_number: 1, meal_id: 'm1', item_id: 'd1_i1', new_raw_g: 85 }],
+    },
+    twoDayPlan
+  );
+  assert.ok(simSub && simSub.changes.length === 1);
+
+  // R9-D: Patient Report section toggles gate optional R9 outputs cleanly
+  const r9OffReport = buildPatientReportProjection({
+    patient: basePatient,
+    dietChart: [],
+    weeklyDietPlan: twoDayPlan,
+    r9PriceSnapshot: snap,
+    r9Household: hh,
+    r9Config: {
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      config_version: 1,
+      prescription_mode: 'structured',
+      enable_r9_intelligence: false,
+      show_affordability_classification: false,
+      use_regional_market_prices: false,
+      enable_nutrient_cost_intelligence: false,
+      enable_budget_optimization: true,
+      enable_family_kitchen: true,
+      generate_grocery_list: true,
+      enable_meal_prep_planning: true,
+      enable_what_if_simulator: false,
+      include_affordability_in_patient_report: false,
+      clinician_only_analysis_mode: false,
+      selected_division: 'Dhaka',
+      report_sections: {
+        structured_diet_chart: true,
+        flexible_food_selection_guide: false,
+        food_sensitivity_tolerance_guide: true,
+        traffic_light_guide: true,
+        food_exchange_guide: true,
+        individual_portion_guide: true,
+        affordability_labels: false,
+        budget_guidance: true,
+        family_kitchen_instructions: true,
+        grocery_list: true,
+        meal_preparation_instructions: true,
+      },
+      created_at: '2026-11-29T00:00:00Z',
+      updated_at: '2026-11-29T00:00:00Z',
+    },
+  });
+  assert.equal(r9OffReport.r9_budget_guidance, undefined);
+  assert.equal(r9OffReport.r9_family_kitchen_instructions, undefined);
+  assert.equal(r9OffReport.r9_grocery_summary, undefined);
+  assert.equal(r9OffReport.r9_meal_prep_instructions, undefined);
+
+  const r9OnReport = buildPatientReportProjection({
+    patient: basePatient,
+    dietChart: [],
+    weeklyDietPlan: twoDayPlan,
+    r9PriceSnapshot: snap,
+    r9Household: hh,
+    r9Config: {
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      config_version: 2,
+      prescription_mode: 'structured',
+      enable_r9_intelligence: true,
+      show_affordability_classification: true,
+      use_regional_market_prices: true,
+      enable_nutrient_cost_intelligence: true,
+      enable_budget_optimization: true,
+      enable_family_kitchen: true,
+      generate_grocery_list: true,
+      enable_meal_prep_planning: true,
+      enable_what_if_simulator: true,
+      include_affordability_in_patient_report: true,
+      clinician_only_analysis_mode: false,
+      selected_division: 'Dhaka',
+      report_sections: {
+        structured_diet_chart: true,
+        flexible_food_selection_guide: false,
+        food_sensitivity_tolerance_guide: true,
+        traffic_light_guide: true,
+        food_exchange_guide: true,
+        individual_portion_guide: true,
+        affordability_labels: true,
+        budget_guidance: true,
+        family_kitchen_instructions: true,
+        grocery_list: true,
+        meal_preparation_instructions: true,
+      },
+      created_at: '2026-11-29T00:00:00Z',
+      updated_at: '2026-11-29T00:00:00Z',
+    },
+  });
+  assert.ok(Boolean(r9OnReport.r9_budget_guidance));
+  assert.ok(Boolean(r9OnReport.r9_family_kitchen_instructions));
+  assert.ok(Boolean(r9OnReport.r9_grocery_summary));
+  assert.ok((r9OnReport.r9_meal_prep_instructions?.length || 0) > 0);
 });
 
 console.log(`\nALL R9 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);
