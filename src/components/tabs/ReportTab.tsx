@@ -73,6 +73,7 @@ export const ReportTab: React.FC = () => {
     r5Medications,
     r4Protocol,
     activeHousehold,
+    patientRecipeHistory,
     reportStudioMode,
     setReportStudioMode,
     setReportReleaseGate
@@ -201,9 +202,10 @@ export const ReportTab: React.FC = () => {
       r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
       r9PriceSnapshot: isCurrentActiveVisit ? r9PriceSnapshot : undefined,
       flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : undefined,
-      r9Household: isCurrentActiveVisit ? activeHousehold : undefined
+      r9Household: isCurrentActiveVisit ? activeHousehold : undefined,
+      patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : undefined
     });
-  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, activeR9Config, r9PriceSnapshot, activeFlexibleRx, activeHousehold]);
+  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, activeR9Config, r9PriceSnapshot, activeFlexibleRx, activeHousehold, patientRecipeHistory]);
 
   // Authoritative Release Eligibility derived directly from Master Prescription Composer
   const releaseEligibility = useMemo(() => ({

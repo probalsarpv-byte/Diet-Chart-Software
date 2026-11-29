@@ -16,7 +16,9 @@ import {
   evaluatePatientFoodEligibility,
   queryR8KnowledgeNetwork,
 } from '@/engine/r8/knowledgeNetwork';
-import { R8_PREPARATION_GUIDANCE, R8_REPRESENTATIVE_RECIPES } from '@/data/r8RecipesData';
+import { ALL_REVIEWED_BD_RECIPES, R8_PREPARATION_GUIDANCE, R8_REPRESENTATIVE_RECIPES } from '@/data/r8RecipesData';
+import { recommendPersonalizedRecipes } from '@/engine/r9/personalizedRecipeIntelligence';
+import { R9DietChartRecipeCandidate } from '@/types/r9RecipeIntelligence';
 import {
   addRecipeIngredient,
   adjustRecipeServings,
@@ -71,6 +73,17 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
     r8RecipeDrafts,
     saveR8RecipeDraft,
     includeRecipeInDietPlan,
+    r9PriceSnapshot,
+    activeR9Config,
+    updateR9Config,
+    activeFlexibleRx,
+    patientRecipeHistory,
+    customRecipes,
+    saveCustomRecipe,
+    derivePatientRecipesFromDiet,
+    applyDerivedRecipeToDietPlan,
+    approvePatientRecipeHistory,
+    togglePatientRecipeReportInclusion,
   } = usePractice();
   const bn = language === 'bn';
 
@@ -105,6 +118,33 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
   const [recipeActionMsg, setRecipeActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [includeMealId, setIncludeMealId] = useState<string>('lunch');
   const [prescribedServings, setPrescribedServings] = useState<number>(1);
+  const [recipeSectionMode, setRecipeSectionMode] = useState<'builder' | 'diet_derived' | 'recommended' | 'history'>('builder');
+  const [derivedCandidates, setDerivedCandidates] = useState<R9DietChartRecipeCandidate[]>([]);
+
+  const libraryRecipes = useMemo(() => {
+    const merged = [...customRecipes, ...ALL_REVIEWED_BD_RECIPES];
+    const seen = new Set<string>();
+    return merged.filter(r => {
+      if (seen.has(r.recipe_id)) return false;
+      seen.add(r.recipe_id);
+      return true;
+    });
+  }, [customRecipes]);
+
+  const personalizedRecs = useMemo(
+    () =>
+      recommendPersonalizedRecipes({
+        patient,
+        weeklyDietPlan,
+        flexibleRx: activeFlexibleRx,
+        config: activeR9Config,
+        r5Contract: r5NutritionContract,
+        trafficLight,
+        snapshot: r9PriceSnapshot,
+        templateLibrary: libraryRecipes,
+      }).slice(0, 6),
+    [patient, weeklyDietPlan, activeFlexibleRx, activeR9Config, r5NutritionContract, trafficLight, r9PriceSnapshot, libraryRecipes]
+  );
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -579,9 +619,345 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
 
       {/* SUBTAB 3: RECIPE & PREP STUDIO */}
       {subTab === 'recipes' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6" data-testid="r8-recipe-studio">
-          <div className="lg:col-span-4 space-y-2">
-            {R8_REPRESENTATIVE_RECIPES.map(r => (
+        <div className="space-y-4" data-testid="r8-recipe-studio">
+          {/* Sub-navigation across 5 Recipe Studio workflows */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-3">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-testid="r9-recipe-subtab-builder"
+                onClick={() => setRecipeSectionMode('builder')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                  recipeSectionMode === 'builder' ? 'bg-primary text-primary-foreground' : 'bg-secondary/60 text-foreground'
+                }`}
+              >
+                Library & Custom Builder ({libraryRecipes.length})
+              </button>
+              <button
+                type="button"
+                data-testid="r9-recipe-subtab-diet-derived"
+                onClick={() => {
+                  setRecipeSectionMode('diet_derived');
+                  setDerivedCandidates(derivePatientRecipesFromDiet(activeDayNumber));
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                  recipeSectionMode === 'diet_derived' ? 'bg-primary text-primary-foreground' : 'bg-secondary/60 text-foreground'
+                }`}
+              >
+                Recipes from Patient Diet Chart
+              </button>
+              <button
+                type="button"
+                data-testid="r9-recipe-subtab-recommended"
+                onClick={() => setRecipeSectionMode('recommended')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                  recipeSectionMode === 'recommended' ? 'bg-primary text-primary-foreground' : 'bg-secondary/60 text-foreground'
+                }`}
+              >
+                Personalized Recommendations ({personalizedRecs.length})
+              </button>
+              <button
+                type="button"
+                data-testid="r9-recipe-subtab-history"
+                onClick={() => setRecipeSectionMode('history')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                  recipeSectionMode === 'history' ? 'bg-primary text-primary-foreground' : 'bg-secondary/60 text-foreground'
+                }`}
+              >
+                Patient Recipe History ({patientRecipeHistory.length})
+              </button>
+            </div>
+            <button
+              type="button"
+              data-testid="r9-create-custom-recipe-btn"
+              onClick={() => {
+                const newId = `rec_custom_${Date.now()}`;
+                const customDraft: R8Recipe = {
+                  ...createRecipeDraftFromReference(activeRecipe, {
+                    patientId: patient?.id,
+                    visitId: currentVisit?.visit_id || currentVisit?.id,
+                  }),
+                  recipe_id: newId,
+                  name_en: `Custom: ${activeRecipe.name_en}`,
+                  name_bn: `কাস্টম: ${activeRecipe.name_bn}`,
+                  provenance: 'Clinician Custom Recipe Builder',
+                };
+                saveCustomRecipe(customDraft);
+                setSelectedRecipeId(newId);
+                setEditableRecipe(customDraft);
+                setRecipeSectionMode('builder');
+                setRecipeActionMsg({ ok: true, text: `Created custom recipe copy "${customDraft.name_en}".` });
+              }}
+              className="px-3 py-1.5 rounded-xl border border-primary/40 text-primary hover:bg-primary/10 text-xs font-bold"
+            >
+              + Duplicate / Create Custom Recipe
+            </button>
+          </div>
+
+          {recipeActionMsg && (
+            <div
+              data-testid="r8-recipe-action-msg"
+              className={`p-2.5 rounded-xl text-xs font-semibold ${
+                recipeActionMsg.ok
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+              }`}
+            >
+              {recipeActionMsg.text}
+            </div>
+          )}
+
+          {recipeSectionMode === 'diet_derived' && (
+            <div className="rounded-2xl border border-border bg-card p-5 space-y-4" data-testid="r9-diet-derived-recipes-panel">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">
+                    Recipes Derived from Patient Diet Chart (Day {activeDayNumber})
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Ingredient Allocation Ledger ensures oil, salt, and food quantities are NEVER double counted. Choose Preparation-Only OR explicit replacement.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="r9-derive-from-diet-btn"
+                  onClick={() => setDerivedCandidates(derivePatientRecipesFromDiet(activeDayNumber))}
+                  className="px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold"
+                >
+                  Generate / Refresh from Diet Chart
+                </button>
+              </div>
+              {derivedCandidates.length === 0 ? (
+                <div className="p-4 text-xs text-muted-foreground text-center border border-dashed border-border rounded-xl">
+                  No combinable meal items found on Day {activeDayNumber} or Weekly Diet Plan is not generated yet.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {derivedCandidates.map(cand => (
+                    <div key={cand.candidate_id} className="p-3.5 rounded-xl border border-border bg-background space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-foreground">{cand.recipe.name_en}</div>
+                          <div className="text-[11px] text-muted-foreground">{cand.recipe.name_bn} · {cand.match_reason_en}</div>
+                        </div>
+                        <div className="text-right">
+                          <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${cand.safety.is_safe_for_patient ? 'bg-emerald-500/15 text-emerald-700' : 'bg-rose-500/15 text-rose-700'}`}>
+                            {cand.safety.is_safe_for_patient ? 'CLINICALLY SAFE' : 'CONTRAINDICATED'}
+                          </span>
+                          {cand.estimated_cost_bdt !== null && (
+                            <div className="text-[11px] font-bold text-emerald-600 mt-0.5">Est. ৳{cand.estimated_cost_bdt.toFixed(2)}</div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg bg-secondary/30 p-2 space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-muted-foreground">Ingredient Allocation Ledger (Zero Double Counting)</div>
+                        {cand.allocation_ledger.map(entry => (
+                          <div key={entry.source_item_id} className="flex justify-between text-[11px]">
+                            <span>{entry.food_name_en} (prescribed {entry.prescribed_raw_g}g)</span>
+                            <span className="font-mono">Allocated: {entry.allocated_to_recipe_raw_g}g</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          data-testid={`r9-derive-prep-only-${cand.candidate_id}`}
+                          disabled={!cand.safety.is_safe_for_patient}
+                          onClick={() => {
+                            const res = applyDerivedRecipeToDietPlan({
+                              candidateOrRecipe: cand.recipe,
+                              dayNumber: cand.day_number,
+                              mealId: cand.meal_id,
+                              prescribedServings: 1,
+                              mode: 'preparation_only',
+                              allocationLedger: cand.allocation_ledger,
+                              origin: 'diet_chart_derived',
+                            });
+                            setRecipeActionMsg({
+                              ok: res.ok,
+                              text: res.ok ? `Recorded "${cand.recipe.name_en}" to Patient Recipe History (Cooking Instructions Only; 0 plan mutation).` : (res.error || 'Failed'),
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300 font-semibold"
+                        >
+                          Use as Cooking Instructions (Prep Only)
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`r9-derive-replace-${cand.candidate_id}`}
+                          disabled={!cand.safety.is_safe_for_patient}
+                          onClick={() => {
+                            const res = applyDerivedRecipeToDietPlan({
+                              candidateOrRecipe: cand.recipe,
+                              dayNumber: cand.day_number,
+                              mealId: cand.meal_id,
+                              prescribedServings: 1,
+                              mode: 'replace_meal_items',
+                              sourceItemIdsToReplace: cand.matched_item_ids,
+                              allocationLedger: cand.allocation_ledger,
+                              origin: 'diet_chart_derived',
+                            });
+                            setRecipeActionMsg({
+                              ok: res.ok,
+                              text: res.ok ? `Replaced matched items on Day ${cand.day_number} ${cand.meal_title_en} with recipe (prior Diet Plan approval invalidated).` : (res.error || 'Blocked'),
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold"
+                        >
+                          Replace Matched Meal Items
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`r9-derive-add-${cand.candidate_id}`}
+                          disabled={!cand.safety.is_safe_for_patient}
+                          onClick={() => {
+                            const res = applyDerivedRecipeToDietPlan({
+                              candidateOrRecipe: cand.recipe,
+                              dayNumber: cand.day_number,
+                              mealId: cand.meal_id,
+                              prescribedServings: 1,
+                              mode: 'add_additional_recipe',
+                              allocationLedger: cand.allocation_ledger,
+                              origin: 'diet_chart_derived',
+                            });
+                            setRecipeActionMsg({
+                              ok: res.ok,
+                              text: res.ok ? `Added "${cand.recipe.name_en}" as additional recipe item.` : (res.error || 'Blocked'),
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-border bg-card font-semibold"
+                        >
+                          Add as Additional Recipe
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {recipeSectionMode === 'recommended' && (
+            <div className="rounded-2xl border border-border bg-card p-5 space-y-3" data-testid="r9-recipe-recommendations-panel">
+              <div className="text-sm font-bold">
+                Personalized Safe Recipes ({activeR9Config.prescription_mode.toUpperCase()} Mode)
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {personalizedRecs.map(entry => (
+                  <div key={entry.recipe.recipe_id} className="p-3 rounded-xl border border-border bg-background space-y-1.5">
+                    <div className="flex justify-between font-bold">
+                      <span>{entry.recipe.name_en}</span>
+                      <span className="text-emerald-600">Score {entry.match_score}</span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">{entry.rationale_en}</div>
+                    {entry.cost_per_serving_bdt !== null && (
+                      <div className="text-[11px] font-semibold">Cost/serving: ৳{entry.cost_per_serving_bdt.toFixed(2)}</div>
+                    )}
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRecipeId(entry.recipe.recipe_id);
+                          setEditableRecipe(createRecipeDraftFromReference(entry.recipe, { patientId: patient?.id, visitId: currentVisit?.visit_id || currentVisit?.id }));
+                          setRecipeSectionMode('builder');
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-border bg-card font-semibold"
+                      >
+                        Open in Studio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const firstMealId = weeklyDietPlan?.days?.[0]?.meals?.[1]?.id || weeklyDietPlan?.days?.[0]?.meals?.[0]?.id || 'lunch';
+                          const res = applyDerivedRecipeToDietPlan({
+                            candidateOrRecipe: entry.recipe,
+                            dayNumber: activeDayNumber,
+                            mealId: firstMealId,
+                            prescribedServings: 1,
+                            mode: 'preparation_only',
+                            origin: 'personalized_recommendation',
+                          });
+                          setRecipeActionMsg({ ok: res.ok, text: res.ok ? `Saved recommendation "${entry.recipe.name_en}" to Patient Recipe History.` : (res.error || 'Blocked') });
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground font-semibold"
+                      >
+                        Save to History
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {recipeSectionMode === 'history' && (
+            <div className="rounded-2xl border border-border bg-card p-5 space-y-3" data-testid="r9-recipe-history-panel">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold">Patient & Visit Recipe History ({patient.name})</h2>
+                <span className="text-[11px] text-muted-foreground">Preserved per patient & visit; auto-flags stale if Diet Chart changes</span>
+              </div>
+              {patientRecipeHistory.length === 0 ? (
+                <div className="p-4 text-xs text-muted-foreground text-center border border-dashed border-border rounded-xl">
+                  No recipe history saved yet for this patient.
+                </div>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  {patientRecipeHistory.map(rec => (
+                    <div key={rec.history_id} className="p-3 rounded-xl border border-border bg-background flex flex-wrap justify-between items-center gap-2">
+                      <div>
+                        <div className="font-bold">
+                          {rec.recipe.name_en} (v{rec.recipe_version})
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-secondary text-[10px]">{rec.status}</span>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          Origin: {rec.origin} · Mode: {rec.allocation_mode} {rec.linked_day_number ? `· Day ${rec.linked_day_number}` : ''}
+                        </div>
+                        {rec.stale_reason && (
+                          <div className="text-[11px] text-amber-600 font-semibold">{rec.stale_reason}</div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label className="flex items-center gap-1 text-[11px]">
+                          <input
+                            type="checkbox"
+                            checked={rec.include_in_patient_report}
+                            onChange={e => togglePatientRecipeReportInclusion(rec.history_id, e.target.checked)}
+                          />
+                          <span>Report</span>
+                        </label>
+                        {!rec.is_approved && (
+                          <button
+                            type="button"
+                            data-testid="r9-approve-recipe-history-btn"
+                            onClick={() => {
+                              approvePatientRecipeHistory(rec.history_id, 'DR_RECIPE_MD');
+                              updateR9Config({
+                                report_sections: {
+                                  ...activeR9Config.report_sections,
+                                  recipe_and_prep_guide: true,
+                                },
+                              });
+                              setRecipeActionMsg({ ok: true, text: `Approved "${rec.recipe.name_en}" v${rec.recipe_version} for Patient Report.` });
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
+                          >
+                            Approve for Patient Report
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {recipeSectionMode === 'builder' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-4 space-y-2 max-h-[680px] overflow-y-auto pr-1">
+            {libraryRecipes.map(r => (
               <button
                 key={r.recipe_id}
                 type="button"
@@ -904,23 +1280,12 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
               </div>
             </div>
 
-            {recipeActionMsg && (
-              <div
-                data-testid="r8-recipe-action-msg"
-                className={`p-2.5 rounded-xl text-xs font-semibold ${
-                  recipeActionMsg.ok
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                }`}
-              >
-                {recipeActionMsg.text}
-              </div>
-            )}
-
             <div className="text-[11px] text-muted-foreground border-t border-border pt-3">
               {recipeAnalysis.provenance_note_en}
             </div>
           </div>
+        </div>
+          )}
         </div>
       )}
     </div>

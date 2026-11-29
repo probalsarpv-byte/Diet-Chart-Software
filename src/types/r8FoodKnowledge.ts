@@ -260,6 +260,8 @@ export interface R8Recipe {
   guidance_en: string;
   guidance_bn: string;
   provenance: string;
+  patient_id?: string;
+  visit_id?: string;
 }
 
 export interface R8ComputedNutrientSubtotal {

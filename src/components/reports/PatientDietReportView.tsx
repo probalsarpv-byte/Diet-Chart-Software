@@ -762,6 +762,33 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         )}
 
+        {(payload as any).r9_patient_recipes_guide && (payload as any).r9_patient_recipes_guide.length > 0 && (
+          <div data-testid="r9-patient-recipes-section" className="relative z-10 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 space-y-3 bg-emerald-50/30 dark:bg-emerald-950/20 print:bg-white avoid-break">
+            <h3 className="font-bold text-xs text-slate-800 dark:text-slate-200 print:text-black">
+              {bn ? 'রোগীর উপযোগী রেসিপি ও রান্নার নির্দেশিকা' : 'Patient-Specific Approved Recipes & Cooking Guide'}
+            </h3>
+            <div className="space-y-2 text-[11px]">
+              {(payload as any).r9_patient_recipes_guide.map((rec: any) => (
+                <div key={rec.history_id} className="p-2.5 rounded-xl border border-border bg-white/80 dark:bg-slate-900/50 space-y-1">
+                  <div className="flex flex-wrap justify-between gap-2 font-bold text-slate-900 dark:text-white print:text-black">
+                    <span>{bn ? rec.name_bn : rec.name_en}</span>
+                    <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      {bn ? rec.household_serving_bn : rec.household_serving_en}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                    {bn ? 'উপকরণ: ' : 'Ingredients: '}
+                    {rec.ingredients_display.map((i: any) => `${bn ? i.name_bn : i.name_en} (${i.raw_g}g)`).join(', ')}
+                  </div>
+                  <div className="text-slate-700 dark:text-slate-300 print:text-black">
+                    {bn ? rec.guidance_bn : rec.guidance_en}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Page Break for Multi-Page Clean Print */}
         <div className="page-break" />
 

@@ -35,7 +35,9 @@ import {
   R9PatientVisitConfig,
   R9PriceSnapshot
 } from '@/types/r9Affordability';
+import { R9PatientRecipeRecord } from '@/types/r9RecipeIntelligence';
 import { BANGLA_AFFORDABILITY_LABELS } from '@/engine/r9/affordabilityClassification';
+import { R8_BASELINE_FOODS } from '@/engine/r8/foodFoundation';
 import { calculateDayPlanMarketCost } from '@/engine/r9/affordabilityOptimizer';
 import { buildMealPrepSchedule, buildSmartGroceryPlan } from '@/engine/r9/groceryPlanner';
 import { resolveFoodMarketPrice } from '@/engine/r9/priceResolution';
@@ -1220,6 +1222,7 @@ export function buildPatientReportProjection(options: {
   r9PriceSnapshot?: R9PriceSnapshot | null;
   flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
   r9Household?: R9Household | null;
+  patientRecipeHistory?: R9PatientRecipeRecord[] | null;
 }): PatientReportPayload & {
   r9_prescription_mode?: 'structured' | 'flexible' | 'hybrid';
   r9_report_section_flags?: R9PatientVisitConfig['report_sections'];
@@ -1243,6 +1246,18 @@ export function buildPatientReportProjection(options: {
   };
   r9_grocery_summary?: R9GroceryPlan;
   r9_meal_prep_instructions?: R9BatchPrepScheduleItem[];
+  r9_patient_recipes_guide?: Array<{
+    history_id: string;
+    recipe_id: string;
+    name_bn: string;
+    name_en: string;
+    household_serving_bn: string;
+    household_serving_en: string;
+    allocation_mode: string;
+    ingredients_display: Array<{ name_bn: string; name_en: string; raw_g: number }>;
+    guidance_bn: string;
+    guidance_en: string;
+  }>;
 } {
   const { 
     patient, 
@@ -1572,6 +1587,43 @@ export function buildPatientReportProjection(options: {
     });
   }
 
+  // R9-G: Patient-specific approved recipes (zero kcal / macro / biomarker leakage; excludes stale/draft)
+  const allowRecipeGuide = Boolean(
+    !options.r9Config?.clinician_only_analysis_mode &&
+      (r9Sections?.recipe_and_prep_guide ?? false)
+  );
+  const foodNameMap = new Map<string, FoodItem>(R8_BASELINE_FOODS.map(f => [f.id, f]));
+  const r9PatientRecipesGuide = allowRecipeGuide && options.patientRecipeHistory?.length
+    ? options.patientRecipeHistory
+        .filter(
+          rec =>
+            rec.patient_id === patient.id &&
+            (!rec.visit_id || !visitId || rec.visit_id === visitId) &&
+            rec.is_approved &&
+            rec.status === 'approved' &&
+            rec.include_in_patient_report
+        )
+        .map(rec => ({
+          history_id: rec.history_id,
+          recipe_id: rec.recipe.recipe_id,
+          name_bn: rec.recipe.name_bn,
+          name_en: rec.recipe.name_en,
+          household_serving_bn: rec.recipe.household_serving_bn,
+          household_serving_en: rec.recipe.household_serving_en,
+          allocation_mode: rec.allocation_mode,
+          ingredients_display: rec.recipe.ingredients.map(ing => {
+            const f = foodNameMap.get(ing.food_id);
+            return {
+              name_bn: f?.name_bn || ing.food_id,
+              name_en: f?.name_en || ing.food_id,
+              raw_g: ing.raw_weight_g,
+            };
+          }),
+          guidance_bn: rec.recipe.guidance_bn,
+          guidance_en: rec.recipe.guidance_en,
+        }))
+    : undefined;
+
   return {
     report_type: 'PATIENT_LIFESTYLE_PRESCRIPTION',
     schema_version: 1,
@@ -1650,6 +1702,7 @@ export function buildPatientReportProjection(options: {
     ...(r9FamilyInstructions ? { r9_family_kitchen_instructions: r9FamilyInstructions } : {}),
     ...(r9GrocerySummary ? { r9_grocery_summary: r9GrocerySummary } : {}),
     ...(r9MealPrepInstructions ? { r9_meal_prep_instructions: r9MealPrepInstructions } : {}),
+    ...(r9PatientRecipesGuide && r9PatientRecipesGuide.length > 0 ? { r9_patient_recipes_guide: r9PatientRecipesGuide } : {}),
     disclaimers: {
       en: 'PERSONALIZED PATIENT DIET PRESCRIPTION. This plan details specific foods, meal hours, and household portions tailored to your clinical consultation. Follow meal timings and household measures as prescribed.',
       bn: 'রোগীর ব্যক্তিগতকৃত ডায়েট প্রেসক্রিপশন। এতে আপনার চিকিৎসার জন্য উপযোগী খাবার, সময়সূচি এবং পারিবারিক পাত্রের পরিমাপ উল্লেখ করা হয়েছে। নির্দেশিত পরিমাপে খাবার গ্রহণ করুন।'

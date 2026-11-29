@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { usePractice } from '@/context/PracticeContext';
 import { R8_BASELINE_FOODS } from '@/engine/r8/foodFoundation';
-import { R8_REPRESENTATIVE_RECIPES } from '@/data/r8RecipesData';
+import { ALL_REVIEWED_BD_RECIPES } from '@/data/r8RecipesData';
 import {
   buildProposalSubmissionFromOptResult,
   buildProposalSubmissionFromWeeklyOptResult,
@@ -82,7 +82,7 @@ export function PrecisionNutritionR9Workspace() {
 
   // U10 Family Kitchen local draft controls
   const [selectedHouseholdRecipeId, setSelectedHouseholdRecipeId] = useState<string>(
-    activeHousehold?.selected_recipe_ids?.[0] || R8_REPRESENTATIVE_RECIPES[0].recipe_id
+    activeHousehold?.selected_recipe_ids?.[0] || ALL_REVIEWED_BD_RECIPES[0].recipe_id
   );
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberRel, setNewMemberRel] = useState('Family Member');
@@ -111,7 +111,7 @@ export function PrecisionNutritionR9Workspace() {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const availableRecipes = useMemo(() => {
-    const merged = [...Object.values(r8RecipeDrafts || {}), ...R8_REPRESENTATIVE_RECIPES];
+    const merged = [...Object.values(r8RecipeDrafts || {}), ...ALL_REVIEWED_BD_RECIPES];
     const seen = new Set<string>();
     return merged.filter(r => {
       if (seen.has(r.recipe_id)) return false;
@@ -569,6 +569,7 @@ export function PrecisionNutritionR9Workspace() {
                   { k: 'family_kitchen_instructions', label: 'Family Prep Rules' },
                   { k: 'grocery_list', label: 'Grocery List' },
                   { k: 'meal_preparation_instructions', label: 'Batch Meal Prep' },
+                  { k: 'recipe_and_prep_guide', label: 'Approved Patient Recipes' },
                 ] as Array<{ k: keyof R9PatientVisitConfig['report_sections']; label: string }>
               ).map(sec => (
                 <label key={sec.k} className="flex items-center gap-1 cursor-pointer">

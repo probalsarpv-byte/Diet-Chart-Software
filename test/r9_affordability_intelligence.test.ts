@@ -6,7 +6,16 @@
 import assert from 'node:assert/strict';
 import { FoodItem, PatientProfile, WeeklyDietPlan } from '../src/types';
 import { R8_BASELINE_FOODS } from '../src/engine/r8/foodFoundation';
-import { R8_REPRESENTATIVE_RECIPES } from '../src/data/r8RecipesData';
+import { ALL_REVIEWED_BD_RECIPES, R8_REPRESENTATIVE_RECIPES } from '../src/data/r8RecipesData';
+import {
+  applyRecipeToMealSafely,
+  approvePatientRecipeSnapshot,
+  computeDietChartSignature,
+  deriveRecipesFromDietChart,
+  markStalePatientRecipesForDietChange,
+  recommendPersonalizedRecipes,
+  upsertPatientRecipeRecord,
+} from '../src/engine/r9/personalizedRecipeIntelligence';
 import { buildR5NutritionAdjustmentContract } from '../src/engine/r5NutritionContract';
 import { buildPatientReportProjection } from '../src/engine/reports/dualReportEngine';
 import { calculateServingCostFromPrice, normalizePricePerUnit } from '../src/engine/r9/priceNormalization';
@@ -1016,6 +1025,252 @@ check('R9-F: Multi-Source Adapters (BazarDor RSC, Agora HTML, market_profile iso
   const csvOut = exportPriceSnapshotCsv(snap);
   assert.ok(csvOut.includes('market_profile'));
   assert.ok(csvOut.includes('f_01_0012'));
+});
+
+check('R9-G: Personalized Clinical Recipe Intelligence, Diet Chart Derivation, Ledger, History & Report U21 Privacy', () => {
+  const snap = getInitialR9PriceSnapshot();
+  // 1) All 18 reviewed BD recipes reference real FCTB food IDs
+  assert.equal(ALL_REVIEWED_BD_RECIPES.length, 18);
+  const foodIdSet = new Set(R8_BASELINE_FOODS.map(f => f.id));
+  for (const r of ALL_REVIEWED_BD_RECIPES) {
+    for (const ing of r.ingredients) {
+      assert.ok(foodIdSet.has(ing.food_id), `Missing FCTB food_id ${ing.food_id} in ${r.recipe_id}`);
+    }
+  }
+
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const dal = R8_BASELINE_FOODS.find(f => f.id === 'f_02_0008')!;
+  const pumpkin = R8_BASELINE_FOODS.find(f => f.id === 'f_03_0028')!;
+
+  const dietPlan: WeeklyDietPlan = {
+    plan_id: 'plan_r9g',
+    patient_id: basePatient.id,
+    visit_id: 'vis_r9_01',
+    version: 1,
+    schema_version: 2,
+    status: 'approved',
+    is_approved: true,
+    overall_safety_status: 'SAFE',
+    target_macros: { calories: 1600, protein_g: 60, carbs_g: 200, fat_g: 45 },
+    created_at: '2026-11-29T00:00:00Z',
+    updated_at: '2026-11-29T00:00:00Z',
+    days: [
+      {
+        day_number: 1,
+        day_name_bn: '১ম দিন',
+        day_name_en: 'Day 1',
+        safety_decision: 'SAFE',
+        summary: {} as any,
+        meals: [
+          {
+            id: 'breakfast',
+            meal_type: 'breakfast',
+            title_bn: 'সকাল',
+            title_en: 'Breakfast',
+            target_time: '08:00',
+            meal_calories: 850,
+            meal_protein_g: 25,
+            meal_carbs_g: 165,
+            meal_fat_g: 8,
+            meal_gl: 30,
+            meal_gl_is_estimated: false,
+            meal_pral: 2,
+            incompatible_warnings: [],
+            items: [
+              { id: 'it_bk_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 220, cooked_weight_g: 550, cooked_display_bn: '', cooked_display_en: '', kcal: 750, protein_g: 15, carbs_g: 165, fat_g: 2, fiber_g: 2, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+              { id: 'it_bk_egg', food_id: 'f_11_0001', food_name_bn: 'মুরগির ডিম', food_name_en: 'Eggs, chicken, farmed, raw', category: 'protein', raw_weight_g: 100, cooked_weight_g: 100, cooked_display_bn: '', cooked_display_en: '', kcal: 145, protein_g: 12, carbs_g: 1, fat_g: 10, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            ],
+          },
+          {
+            id: 'lunch',
+            meal_type: 'lunch',
+            title_bn: 'দুপুর',
+            title_en: 'Lunch',
+            target_time: '13:00',
+            meal_calories: 500,
+            meal_protein_g: 22,
+            meal_carbs_g: 95,
+            meal_fat_g: 2,
+            meal_gl: 25,
+            meal_gl_is_estimated: false,
+            meal_pral: 2,
+            incompatible_warnings: [],
+            items: [
+              { id: 'it_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 340, protein_g: 7, carbs_g: 75, fat_g: 1, fiber_g: 1, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+              { id: 'it_dal', food_id: dal.id, food_name_bn: dal.name_bn, food_name_en: dal.name_en, category: 'protein', raw_weight_g: 40, cooked_weight_g: 140, cooked_display_bn: '', cooked_display_en: '', kcal: 135, protein_g: 10, carbs_g: 20, fat_g: 1, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+              { id: 'it_pump', food_id: pumpkin.id, food_name_bn: pumpkin.name_bn, food_name_en: pumpkin.name_en, category: 'vegetable', raw_weight_g: 80, cooked_weight_g: 75, cooked_display_bn: '', cooked_display_en: '', kcal: 25, protein_g: 1, carbs_g: 5, fat_g: 0, fiber_g: 1, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  // 2) Derive recipes cleanly from Diet Chart with exact allocation ledger (no double counting!)
+  const candidates = deriveRecipesFromDietChart({
+    weeklyDietPlan: dietPlan,
+    dayNumber: 1,
+    patient: basePatient,
+    snapshot: snap,
+    division: 'Dhaka',
+  });
+  assert.ok(candidates.length >= 1);
+  const c0 = candidates.find(c => c.meal_id === 'lunch')!;
+  assert.ok(Boolean(c0));
+  assert.equal(c0.safety.is_safe_for_patient, true);
+  assert.ok(c0.allocation_ledger.length >= 2);
+
+  // 3) Preparation-only mode NEVER mutates Diet Plan or duplicates calories
+  const prepRes = applyRecipeToMealSafely({
+    weeklyDietPlan: dietPlan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: c0.recipe,
+    prescribedServings: 1,
+    mode: 'preparation_only',
+    patient: basePatient,
+  });
+  assert.equal(prepRes.ok, true);
+  if (prepRes.ok) assert.equal(prepRes.updatedPlan, null);
+
+  // 4) Replace-meal-items mode swaps matched items into 1 composite recipe & invalidates approval
+  const repRes = applyRecipeToMealSafely({
+    weeklyDietPlan: dietPlan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: c0.recipe,
+    prescribedServings: 1,
+    mode: 'replace_meal_items',
+    sourceItemIdsToReplace: c0.matched_item_ids,
+    patient: basePatient,
+  });
+  assert.equal(repRes.ok, true);
+  if (repRes.ok && repRes.updatedPlan) {
+    assert.equal(repRes.updatedPlan.status, 'requires_review');
+    assert.equal(repRes.updatedPlan.is_approved, false);
+    const lunchMeal = repRes.updatedPlan.days[0].meals.find(m => m.id === 'lunch')!;
+    assert.ok(lunchMeal.items.some(i => i.is_recipe_item && i.food_id === c0.recipe.recipe_id));
+  }
+
+  // 5) Locked meal item rejection
+  const lockedPlan: WeeklyDietPlan = {
+    ...dietPlan,
+    days: [{
+      ...dietPlan.days[0],
+      meals: dietPlan.days[0].meals.map(m => ({ ...m, items: m.items.map(it => ({ ...it, is_locked: true })) })),
+    }],
+  };
+  const lockReject = applyRecipeToMealSafely({
+    weeklyDietPlan: lockedPlan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: c0.recipe,
+    prescribedServings: 1,
+    mode: 'replace_meal_items',
+    sourceItemIdsToReplace: ['it_rice'],
+    patient: basePatient,
+  });
+  assert.equal(lockReject.ok, false);
+
+  // 6) Patient Recipe History deduplication, approval immutability & automatic staleness detection
+  const sig1 = computeDietChartSignature(dietPlan);
+  const up1 = upsertPatientRecipeRecord([], {
+    patient_id: basePatient.id,
+    visit_id: 'vis_r9_01',
+    plan_id: dietPlan.plan_id,
+    plan_version: dietPlan.version,
+    source_diet_signature: sig1,
+    recipe: c0.recipe,
+    origin: 'diet_chart_derived',
+    allocation_mode: 'preparation_only',
+    linked_day_number: 1,
+    linked_meal_id: 'lunch',
+    status: 'draft',
+    is_approved: false,
+    include_in_patient_report: false,
+  });
+  assert.equal(up1.deduplicated, false);
+  const upDup = upsertPatientRecipeRecord(up1.list, {
+    patient_id: basePatient.id,
+    visit_id: 'vis_r9_01',
+    plan_id: dietPlan.plan_id,
+    plan_version: dietPlan.version,
+    source_diet_signature: sig1,
+    recipe: c0.recipe,
+    origin: 'diet_chart_derived',
+    allocation_mode: 'preparation_only',
+    linked_day_number: 1,
+    linked_meal_id: 'lunch',
+    status: 'draft',
+    is_approved: false,
+    include_in_patient_report: false,
+  });
+  assert.equal(upDup.deduplicated, true);
+  assert.equal(upDup.list.length, 1);
+
+  const approvedRec = approvePatientRecipeSnapshot(up1.record, 'DR_R9G_MD');
+  assert.equal(approvedRec.is_approved, true);
+  assert.equal(approvedRec.include_in_patient_report, true);
+
+  // Personalized recommendations exclude allergen-containing sesame recipe for sesame-allergic patient
+  const sesameAllergic: PatientProfile = { ...basePatient, confirmed_allergies: ['sesame'] };
+  const recs = recommendPersonalizedRecipes({ patient: sesameAllergic, weeklyDietPlan: dietPlan, snapshot: snap });
+  assert.ok(recs.every(r => r.recipe.recipe_id !== 'rec_bd_cauliflower_sesame_steam'));
+
+  // Patient Report projects approved recipe WITHOUT leaking kcal/protein_g, and hides when stale
+  const patRep = buildPatientReportProjection({
+    patient: basePatient,
+    dietChart: [],
+    weeklyDietPlan: dietPlan,
+    r9PriceSnapshot: snap,
+    patientRecipeHistory: [approvedRec],
+    r9Config: {
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      config_version: 1,
+      prescription_mode: 'structured',
+      enable_r9_intelligence: true,
+      show_affordability_classification: false,
+      use_regional_market_prices: false,
+      enable_nutrient_cost_intelligence: false,
+      enable_budget_optimization: false,
+      enable_family_kitchen: false,
+      generate_grocery_list: false,
+      enable_meal_prep_planning: false,
+      enable_what_if_simulator: false,
+      include_affordability_in_patient_report: false,
+      clinician_only_analysis_mode: false,
+      selected_division: 'Dhaka',
+      report_sections: {
+        structured_diet_chart: true,
+        flexible_food_selection_guide: false,
+        food_sensitivity_tolerance_guide: true,
+        traffic_light_guide: true,
+        food_exchange_guide: true,
+        individual_portion_guide: true,
+        affordability_labels: false,
+        budget_guidance: false,
+        family_kitchen_instructions: false,
+        grocery_list: false,
+        meal_preparation_instructions: false,
+        recipe_and_prep_guide: true,
+      },
+      created_at: '2026-11-29T00:00:00Z',
+      updated_at: '2026-11-29T00:00:00Z',
+    },
+  });
+  assert.equal(patRep.r9_patient_recipes_guide?.length, 1);
+  const serializedRep = JSON.stringify(patRep.r9_patient_recipes_guide);
+  assert.ok(!serializedRep.includes('kcal') && !serializedRep.includes('protein_g'));
+
+  // Diet modification marks approved derived recipe stale & excludes it from patient report
+  const modifiedPlan: WeeklyDietPlan = {
+    ...dietPlan,
+    days: [{ ...dietPlan.days[0], meals: [{ ...dietPlan.days[0].meals[0], items: dietPlan.days[0].meals[0].items.map(it => it.id === 'it_rice' ? { ...it, raw_weight_g: 130 } : it) }] }],
+  };
+  const staleList = markStalePatientRecipesForDietChange([approvedRec], basePatient.id, computeDietChartSignature(modifiedPlan), 'Portion changed');
+  assert.equal(staleList[0].status, 'stale_needs_review');
+  assert.equal(staleList[0].is_approved, false);
 });
 
 console.log(`\nALL R9 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);
