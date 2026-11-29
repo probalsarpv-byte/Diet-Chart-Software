@@ -1,6 +1,6 @@
 {
   "snapshot_version": "r9-sync-2026-11-29",
-  "published_at": "2026-11-29T12:48:26.224Z",
+  "published_at": "2026-11-29T18:28:01.424Z",
   "published_by": "shuddho-market-sync",
   "observations": [
     {
@@ -1043,7 +1043,7 @@
       "source_name": "BazarDor Super Shop Aggregator",
       "source_url": "https://bazardor.sourov.tech/",
       "source_observation_date": "2026-11-29",
-      "retrieved_at": "2026-11-29T12:48:05.713Z",
+      "retrieved_at": "2026-11-29T18:27:33.589Z",
       "effective_from": "2026-11-29",
       "division": "Dhaka",
       "district": "Dhaka",

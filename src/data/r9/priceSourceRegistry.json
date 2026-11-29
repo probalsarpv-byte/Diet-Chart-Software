@@ -6,13 +6,13 @@
     "market_profile": "govt_retail_reference",
     "rate_limit_ms": 1500,
     "access_mode": "live_if_available",
-    "status": "portal_js_only",
+    "status": "offline_fallback",
     "status_note": "HTTP 200 HTML shell with form/JS-backed interface (?L=E); no documented public JSON/CSV REST endpoint exposed in static response. Use DAM CSV/XLSX/report import or fixture adapter.",
     "imported_count": 0,
     "mapped_count": 0,
     "rejected_count": 1,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-29T12:48:05.713Z"
+    "last_attempt_at": "2026-11-29T18:27:33.589Z"
   },
   {
     "source_id": "DAM_DIVISION_REPORT",
@@ -27,7 +27,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-29T12:48:05.713Z"
+    "last_attempt_at": "2026-11-29T18:27:33.589Z"
   },
   {
     "source_id": "TCB_DAILY",
@@ -42,7 +42,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-29T12:48:05.713Z"
+    "last_attempt_at": "2026-11-29T18:27:33.589Z"
   },
   {
     "source_id": "TCB_30DAY",
@@ -57,7 +57,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-29T12:48:05.713Z"
+    "last_attempt_at": "2026-11-29T18:27:33.589Z"
   },
   {
     "source_id": "BAZARDOR_AGGREGATOR",
@@ -72,8 +72,8 @@
     "mapped_count": 28,
     "rejected_count": 0,
     "unresolved_count": 10,
-    "last_attempt_at": "2026-11-29T12:48:05.713Z",
-    "last_successful_sync_at": "2026-11-29T12:48:05.713Z",
+    "last_attempt_at": "2026-11-29T18:27:33.589Z",
+    "last_successful_sync_at": "2026-11-29T18:27:33.589Z",
     "latest_observation_date": "2026-11-29"
   },
   {
@@ -89,7 +89,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 80,
-    "last_attempt_at": "2026-11-29T12:48:05.713Z"
+    "last_attempt_at": "2026-11-29T18:27:33.589Z"
   },
   {
     "source_id": "SHWAPNO_ONLINE",
@@ -104,7 +104,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-29T12:48:05.713Z"
+    "last_attempt_at": "2026-11-29T18:27:33.589Z"
   },
   {
     "source_id": "DAAM_KEMON_AGGREGATOR",
@@ -119,6 +119,6 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-29T12:48:05.713Z"
+    "last_attempt_at": "2026-11-29T18:27:33.589Z"
   }
 ]
