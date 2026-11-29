@@ -209,6 +209,12 @@ async function runR9BrowserE2E() {
 
     const baselineCostText = await page.locator('[data-testid="r9-baseline-day-cost"]').innerText();
     assert(baselineCostText.includes('৳'), `Baseline Day 1 cost computed (${baselineCostText})`);
+    assert((await page.locator('[data-testid="r9-baseline-weekly-cost"]').innerText()).includes('Summed Weekly Cost'), 'Full 7-day summed weekly cost displayed (no Day 1 x7 fabrication)');
+
+    await page.locator('[data-testid="r9-opt-scope-select"]').selectOption('weekly');
+    await page.waitForTimeout(200);
+    await page.locator('[data-testid="r9-opt-scope-select"]').selectOption('day1');
+    await page.waitForTimeout(200);
 
     await page.locator('[data-testid="r9-tab-nutrient_cost"]').click();
     await page.waitForTimeout(250);
@@ -217,36 +223,48 @@ async function runR9BrowserE2E() {
     await page.locator('[data-testid="r9-tab-family"]').click();
     await page.waitForTimeout(250);
     assert((await page.locator('[data-testid="r9-family-kitchen-panel"]').innerText()).includes('review_required'), 'U10 Family Kitchen flags pediatric unknown clinical needs as review_required');
+    await page.locator('[data-testid="r9-member-name-input"]').fill('Sister Fatima');
+    await page.locator('[data-testid="r9-member-allergy-input"]').fill('sesame');
+    await page.locator('[data-testid="r9-add-member-btn"]').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('[data-testid="r9-family-kitchen-panel"]').innerText()).includes('Sister Fatima'), 'U10 Family Kitchen added persistent member Sister Fatima');
 
     await page.locator('[data-testid="r9-tab-grocery"]').click();
     await page.waitForTimeout(250);
     assert((await page.locator('[data-testid="r9-grocery-panel"]').innerText()).includes('৳'), 'U12 Smart Grocery computes regional subtotal & pantry deduction');
+    assert((await page.locator('[data-testid="r9-batch-prep-panel"]').count()) > 0, 'U12 Batch Meal Prep schedule rendered cleanly');
 
     await page.locator('[data-testid="r9-tab-whatif"]').click();
     await page.waitForTimeout(250);
     assert((await page.locator('[data-testid="r9-whatif-panel"]').innerText()).includes('+10%'), 'U13 What-If Simulator renders hypothetical +10% inflation comparison');
+    await page.locator('[data-testid="r9-save-scenario-btn"]').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('[data-testid="r9-saved-scenarios-list"]').count()) > 0, 'U13 Multi-Scenario saved comparison list rendered');
 
-    // Apply R9 optimizer proposal as draft -> invalidates prior approval
+    // Apply R9 optimizer proposal as draft -> invalidates prior approval (non-bypassable)
     await page.locator('[data-testid="r9-tab-optimizer"]').click();
     await page.waitForTimeout(250);
+    // Exact Budget mode discloses incomplete pricing honestly when some Day 1 items lack BDT prices
+    assert((await page.locator('[data-testid="r9-optimizer-panel"]').innerText()).length > 20, 'U09 Exact Budget panel rendered');
+    // Switch to Relative Economy (Qualitative) mode using the 381-food structural tiers -> produces validated draft swaps
+    await page.locator('[data-testid="r9-opt-mode-select"]').selectOption('relative_economy');
+    await page.waitForTimeout(300);
     const applyOptBtn = page.locator('[data-testid="r9-apply-opt-draft-btn"]');
-    if ((await applyOptBtn.count()) > 0) {
-      await applyOptBtn.click();
-      await page.waitForTimeout(500);
-      assert((await page.locator('[data-testid="r9-clinician-action-notice"]').innerText()).toLowerCase().includes('draft'), 'Applied R9 optimization as draft and invalidated prior approval');
-    }
+    assert((await applyOptBtn.count()) > 0, 'U09 Optimizer (Relative Economy) produced at least 1 valid clinical swap button');
+    await applyOptBtn.click();
+    await page.waitForTimeout(500);
+    assert((await page.locator('[data-testid="r9-clinician-action-notice"]').innerText()).toLowerCase().includes('draft'), 'Applied R9 optimization as draft and invalidated prior approval');
 
-    // Re-approve Weekly Plan in Diet Chart Tab
+    // Re-approve Weekly Plan in Diet Chart Tab (non-bypassable)
     await page.locator('[data-testid="nav-tab-diet"]').first().click();
     await page.waitForTimeout(600);
     const approveBtn2 = page.locator('[data-testid="btn-approve-weekly-plan"]');
-    if ((await approveBtn2.count()) > 0) {
-      await approveBtn2.first().click();
-      await page.waitForTimeout(250);
-      await page.locator('[data-testid="input-clinician-id"]').fill('DR_R9_E2E_MD');
-      await page.locator('[data-testid="btn-submit-approval"]').click();
-      await page.waitForTimeout(800);
-    }
+    assert((await approveBtn2.count()) > 0, 'Approve Weekly Plan button enabled after R9 draft mutation');
+    await approveBtn2.first().click();
+    await page.waitForTimeout(250);
+    await page.locator('[data-testid="input-clinician-id"]').fill('DR_R9_E2E_MD');
+    await page.locator('[data-testid="btn-submit-approval"]').click();
+    await page.waitForTimeout(800);
     assert((await page.locator('[data-testid="badge-approved-plan"]').count()) > 0, 'Plan reauthorized cleanly after R9 draft application');
 
     // Reauthorize Hybrid Flexible Prescription after clinical plan mutation (R9-A 5.4 invalidation proof)
@@ -256,7 +274,28 @@ async function runR9BrowserE2E() {
     await page.waitForTimeout(300);
     assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Approved'), 'Hybrid Flexible Prescription reauthorized after draft mutation');
 
-    // Verify Hybrid Patient Report + U21 Privacy + Chromium A4 PDF
+    // 4. R9-G Diet Chart-Derived Recipe Generation & Patient Recipe History Approval
+    await page.locator('[data-testid="nav-tab-food_knowledge"]').first().click();
+    await page.waitForTimeout(450);
+    await page.locator('[data-testid="r8-tab-recipes"]').click();
+    await page.waitForTimeout(300);
+    await page.locator('[data-testid="r9-recipe-subtab-diet-derived"]').click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('[data-testid="r9-diet-derived-recipes-panel"]').count()) > 0, 'R9-G Diet Chart-Derived Recipes panel mounted');
+    const prepOnlyBtn = page.locator('[data-testid^="r9-derive-prep-only-"]').first();
+    assert((await prepOnlyBtn.count()) > 0, 'R9-G Diet Chart derived at least one safe recipe candidate');
+    await prepOnlyBtn.click();
+    await page.waitForTimeout(300);
+    await page.locator('[data-testid="r9-recipe-subtab-history"]').click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('[data-testid="r9-recipe-history-panel"]').count()) > 0, 'R9-G Patient Recipe History panel mounted');
+    const approveRecBtn = page.locator('[data-testid="r9-approve-recipe-history-btn"]').first();
+    assert((await approveRecBtn.count()) > 0, 'R9-G Approve Recipe for Patient Report button ready');
+    await approveRecBtn.click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('[data-testid="r9-recipe-history-panel"]').innerText()).includes('approved'), 'Patient Recipe History approved for report inclusion');
+
+    // Verify Hybrid Patient Report + Approved Recipes + U21 Privacy + Chromium A4 PDF
     await page.locator('[data-testid="nav-tab-report"]').first().click();
     await page.waitForTimeout(450);
     await page.locator('[data-testid="btn-mode-patient"]').first().click();
@@ -264,6 +303,7 @@ async function runR9BrowserE2E() {
     const patientView = page.locator('[data-testid="patient-projection-view"]');
     assert((await patientView.locator('[data-testid="patient-release-approved-banner"]').count()) > 0, 'Patient report reaches RELEASED state');
     assert((await patientView.locator('[data-testid="r9-flexible-selection-guide"]').count()) > 0, 'Hybrid mode renders Flexible Food Selection Guide on Patient Report');
+    assert((await patientView.locator('[data-testid="r9-patient-recipes-section"]').count()) > 0, 'Hybrid Patient Report renders Approved Patient Recipes section');
 
     const patientText = await patientView.innerText();
     assert(!/\b\d+\s*kcal\b/i.test(patientText), 'U21 Privacy: Hybrid Patient Report leaks 0 kcal');
@@ -276,12 +316,22 @@ async function runR9BrowserE2E() {
     const pdfInfo = inspectPdfDocument(fs.readFileSync(pdfPath));
     assert(pdfInfo.validHeader && pdfInfo.byteLength > 10000 && pdfInfo.pageCount >= 1 && pdfInfo.decompressedStreamCount >= 1, `R9 Hybrid Chromium A4 PDF verified (${pdfInfo.byteLength} bytes, ${pdfInfo.pageCount} pages)`);
 
-    // Reload persistence of R9 opt-in configuration
+    // Reload persistence of R9 opt-in configuration, Family Kitchen CRUD & Patient Recipe History
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(900);
     await page.locator('[data-testid="nav-tab-precision_affordability"]').first().click();
     await page.waitForTimeout(450);
     assert(await page.locator('[data-testid="r9-master-enable-toggle"]').isChecked(), 'R9 patient/visit opt-in config persists across reload');
+    await page.locator('[data-testid="r9-tab-family"]').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('[data-testid="r9-family-kitchen-panel"]').innerText()).includes('Sister Fatima'), 'Family Kitchen member Sister Fatima persists across reload');
+    await page.locator('[data-testid="nav-tab-food_knowledge"]').first().click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-testid="r8-tab-recipes"]').click();
+    await page.waitForTimeout(250);
+    await page.locator('[data-testid="r9-recipe-subtab-history"]').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('[data-testid="r9-recipe-history-panel"]').innerText()).includes('approved'), 'Approved Patient Recipe History persists across reload');
 
     // 390px Mobile overflow check
     await page.setViewportSize({ width: 390, height: 844 });
