@@ -676,13 +676,21 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {slot.authorized_options.map((opt: any) => (
                       <span key={opt.food_id} className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-[10px] font-medium">
-                        {bn ? opt.name_bn : opt.name_en} ({opt.raw_weight_g}g)
+                        {bn ? opt.name_bn : opt.name_en} ({bn ? (opt.household_portion_bn || `${opt.raw_weight_g}g`) : (opt.household_portion_en || `${opt.raw_weight_g}g`)})
+                        {opt.traffic_status === 'YELLOW' && opt.conditional_note_bn ? ` [${bn ? opt.conditional_note_bn : opt.conditional_note_en}]` : ''}
                         {opt.bangla_affordability_label ? ` · ${bn ? opt.bangla_affordability_label : opt.english_affordability_label}` : ''}
                       </span>
                     ))}
                   </div>
                 </div>
               ))}
+              {(payload as any).r9_combination_rules_bn && (
+                <ul className="list-disc pl-4 text-[11px] text-slate-700 dark:text-slate-300 space-y-0.5">
+                  {(bn ? (payload as any).r9_combination_rules_bn : (payload as any).r9_combination_rules_en).map((rule: string, idx: number) => (
+                    <li key={idx}>{rule}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         )}

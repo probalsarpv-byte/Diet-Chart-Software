@@ -257,9 +257,10 @@ export function filterAuthorizedPatientAlternatives(options: {
     if (effectiveVisitId && alt.authorized_for_visit_id !== effectiveVisitId) return false;
     if (!alt.authorized_for_plan_id || alt.authorized_for_plan_id !== plan.plan_id) return false;
     if (alt.authorized_for_plan_version === undefined || alt.authorized_for_plan_version !== plan.version) return false;
-    if (dayNumber !== undefined && alt.authorized_for_day_number !== undefined && alt.authorized_for_day_number !== dayNumber) return false;
-    if (mealId !== undefined && alt.authorized_for_meal_id !== undefined && alt.authorized_for_meal_id !== mealId) return false;
-    if (itemId !== undefined && alt.authorized_for_item_id !== undefined && alt.authorized_for_item_id !== itemId) return false;
+    if (dayNumber !== undefined && alt.authorized_for_day_number !== dayNumber) return false;
+    if (mealId !== undefined && alt.authorized_for_meal_id !== mealId) return false;
+    if (itemId !== undefined && alt.authorized_for_item_id !== itemId) return false;
+    if (alt.authorized_raw_weight_g !== undefined && alt.raw_weight_g !== alt.authorized_raw_weight_g) return false;
     if (alt.match_status === 'clinically_contraindicated') return false;
     if ((alt.traffic_status as string) === 'RED' || (alt.traffic_status as string) === 'UNCLASSIFIED') return false;
     if (redFoodIds.has(alt.food_id)) return false;
@@ -337,6 +338,7 @@ export function authorizeDayAlternativesWithScope(options: {
             authorized_for_day_number: day.day_number,
             authorized_for_meal_id: meal.id,
             authorized_for_item_id: item.id,
+            authorized_raw_weight_g: alt.raw_weight_g,
             authorization_status: 'draft_candidate' as const,
           })),
         };
@@ -397,6 +399,7 @@ export function authorizeDayAlternativesWithScope(options: {
             authorized_for_day_number: day.day_number,
             authorized_for_meal_id: meal.id,
             authorized_for_item_id: item.id,
+            authorized_raw_weight_g: proposedRawG,
             authorization_status: eligibleToAuthorize ? ('authorized' as const) : ('draft_candidate' as const),
           };
         }),

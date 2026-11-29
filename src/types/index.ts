@@ -538,6 +538,7 @@ export interface FoodExchangeItem {
   authorized_for_day_number?: number;
   authorized_for_meal_id?: string;
   authorized_for_item_id?: string;
+  authorized_raw_weight_g?: number;
   prep_note_en?: string;
   prep_note_bn?: string;
   replacement_scope_en?: string;

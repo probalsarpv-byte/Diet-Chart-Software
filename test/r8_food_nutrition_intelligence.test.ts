@@ -697,6 +697,10 @@ check('CP-F1..F11: Unified authorization filter enforces status+is_approved+vers
     authorized_for_visit_id: 'vis_f1',
     authorized_for_plan_id: 'plan_f1',
     authorized_for_plan_version: 2,
+    authorized_for_day_number: 1,
+    authorized_for_meal_id: 'm1',
+    authorized_for_item_id: 'it1',
+    authorized_raw_weight_g: 98,
     authorization_status: 'authorized' as const,
   };
 
@@ -1128,6 +1132,117 @@ check('CP-K1..K6: Indeterminate safety-critical hard constraint blocks WeeklyPla
   });
   assert.equal(evalNoLimit.compliance_status, 'compliant');
   assert.equal(evalNoLimit.indeterminate_reasons_en.length, 0);
+});
+
+check('CP-L1..L8: Exact preview vs committed meal/daily totals, exact recipe scaling & tampered authorized_raw_weight_g rejection', () => {
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const flakedRice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0010')!;
+  const lentil = R8_BASELINE_FOODS.find(f => f.id === 'f_02_0008')!;
+  const masoorRecipe = R8_REPRESENTATIVE_RECIPES.find(r => r.recipe_id === 'rec_bd_masoor_dal')!;
+  const scaledDal = adjustRecipeServings(masoorRecipe, 4, 'scale_batch');
+  assert.equal(scaledDal.ok, true);
+
+  const dinnerItems = [
+    { item_id: 'd_rice', meal_id: 'dinner', food_id: rice.id, raw_weight_g: 80 },
+    {
+      item_id: 'd_dal',
+      meal_id: 'dinner',
+      food_id: masoorRecipe.recipe_id,
+      raw_weight_g: 100,
+      is_recipe_item: true,
+      recipe_reference: {
+        recipe_id: masoorRecipe.recipe_id,
+        version: masoorRecipe.version,
+        recipe_servings_base: masoorRecipe.servings,
+        prescribed_servings: 1,
+        ingredients_snapshot: masoorRecipe.ingredients.map(i => ({ food_id: i.food_id, raw_weight_g: i.raw_weight_g })),
+      },
+    },
+  ];
+  const dailyItems = [
+    { item_id: 'b_lentil', meal_id: 'breakfast', food_id: lentil.id, raw_weight_g: 30 },
+    ...dinnerItems,
+  ];
+
+  const preview = previewSubstitutionImpact({
+    original_food: rice,
+    original_raw_grams: 80,
+    candidate_food: flakedRice,
+    proposed_raw_grams: 78,
+    patient: basePatient,
+    target_item_id: 'd_rice',
+    meal_id: 'dinner',
+    current_meal_items: dinnerItems,
+    current_daily_items: dailyItems,
+  });
+
+  const committedDinnerTotals = aggregateMealItemsNutrients(
+    dinnerItems.map(it => (it.item_id === 'd_rice' ? { ...it, food_id: flakedRice.id, raw_weight_g: 78 } : it))
+  );
+  const committedDailyTotals = aggregateMealItemsNutrients(
+    dailyItems.map(it => (it.item_id === 'd_rice' ? { ...it, food_id: flakedRice.id, raw_weight_g: 78 } : it))
+  );
+
+  assert.equal(preview.proposed_meal_totals['energy'].known_total, committedDinnerTotals['energy'].known_total);
+  assert.equal(preview.proposed_meal_totals['protein'].known_total, committedDinnerTotals['protein'].known_total);
+  assert.equal(preview.proposed_daily_totals['energy'].known_total, committedDailyTotals['energy'].known_total);
+  assert.equal(preview.proposed_daily_totals['potassium'].known_total, committedDailyTotals['potassium'].known_total);
+
+  // Tampered raw_weight_g after authorization must be rejected by filterAuthorizedPatientAlternatives
+  const planObj: any = {
+    plan_id: 'plan_l1',
+    patient_id: basePatient.id,
+    visit_id: 'vis_l1',
+    version: 2,
+    status: 'approved',
+    is_approved: true,
+    approval_metadata: { clinician_id: 'DR_1', clinician_name: 'Dr. L', approval_timestamp: '2026-11-29T00:00:00Z', plan_version: 2 },
+    days: [],
+  };
+  const validAuthAlt: any = {
+    food_id: flakedRice.id,
+    name_bn: flakedRice.name_bn,
+    name_en: flakedRice.name_en,
+    raw_weight_g: 78,
+    authorized_raw_weight_g: 78,
+    cooked_display_bn: '৭৮ গ্রাম',
+    cooked_display_en: '78g',
+    kcal: 270,
+    protein_g: 5,
+    traffic_status: 'GREEN',
+    authorization_status: 'authorized',
+    authorized_for_patient_id: basePatient.id,
+    authorized_for_visit_id: 'vis_l1',
+    authorized_for_plan_id: 'plan_l1',
+    authorized_for_plan_version: 2,
+    authorized_for_day_number: 1,
+    authorized_for_meal_id: 'dinner',
+    authorized_for_item_id: 'd_rice',
+  };
+  assert.equal(
+    filterAuthorizedPatientAlternatives({
+      alternatives: [{ ...validAuthAlt, raw_weight_g: 250 }], // tampered quantity!
+      plan: planObj,
+      patient: basePatient,
+      visitId: 'vis_l1',
+      dayNumber: 1,
+      mealId: 'dinner',
+      itemId: 'd_rice',
+    }).length,
+    0
+  );
+  assert.equal(
+    filterAuthorizedPatientAlternatives({
+      alternatives: [validAuthAlt],
+      plan: planObj,
+      patient: basePatient,
+      visitId: 'vis_l1',
+      dayNumber: 1,
+      mealId: 'dinner',
+      itemId: 'd_rice',
+    }).length,
+    1
+  );
 });
 
 console.log(`\nALL R8 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);

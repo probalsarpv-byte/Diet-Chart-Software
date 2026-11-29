@@ -51,7 +51,18 @@ import { evaluatePatientFoodEligibility } from '@/engine/r8/knowledgeNetwork';
 import { computeRecipeAnalysis } from '@/engine/r8/recipeEngine';
 import { evaluateDailyPlanConstraints, authorizeDayAlternativesWithScope } from '@/engine/r8/substitutionEngine';
 import { getInitialR9PriceSnapshot } from '@/engine/r9/priceRegistry';
-import { R9PatientVisitConfig, R9PriceSnapshot } from '@/types/r9Affordability';
+import {
+  approveFlexiblePrescriptionSnapshot,
+  buildFlexiblePrescriptionDraft,
+  validateAndApplyProposalToWeeklyPlan,
+} from '@/engine/r9/affordabilityOptimizer';
+import {
+  R9FlexiblePrescriptionSnapshot,
+  R9PatientVisitConfig,
+  R9PriceSnapshot,
+  R9ProposalApplyResult,
+  R9ProposalSubmission,
+} from '@/types/r9Affordability';
 import { R8Recipe } from '@/types/r8FoodKnowledge';
 import { 
   generateWeeklyDietPlan, 
@@ -317,7 +328,11 @@ export interface PracticeContextType {
   setR9PriceSnapshot: (snapshot: R9PriceSnapshot) => void;
   activeR9Config: R9PatientVisitConfig;
   updateR9Config: (patch: Partial<R9PatientVisitConfig>) => void;
-  applyR9ProposalAsDraft: (swaps: Array<{ day_number: number; meal_id: string; item_id: string; new_food_id: string; new_raw_g: number }>) => boolean;
+  applyR9ProposalAsDraft: (proposal: R9ProposalSubmission) => R9ProposalApplyResult;
+  activeFlexibleRx: R9FlexiblePrescriptionSnapshot | null;
+  generateFlexibleRxDraft: () => R9FlexiblePrescriptionSnapshot | null;
+  approveFlexibleRx: (clinicianId: string) => { ok: true; approved: R9FlexiblePrescriptionSnapshot } | { ok: false; reason: string };
+  invalidateFlexibleRx: (reason: string) => void;
 
   // R2 Backend & Multi-Tenancy Authentication
   authState: AuthState;
@@ -510,6 +525,14 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [r9ConfigsMap, setR9ConfigsMap] = useState<Record<string, R9PatientVisitConfig>>(() => {
     try {
       const saved = typeof window !== 'undefined' ? safeStorage.getItem<Record<string, R9PatientVisitConfig>>('shuddho_r9_configs') : null;
+      if (saved && typeof saved === 'object') return saved;
+    } catch {}
+    return {};
+  });
+
+  const [flexibleRxMap, setFlexibleRxMap] = useState<Record<string, R9FlexiblePrescriptionSnapshot>>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') : null;
       if (saved && typeof saved === 'object') return saved;
     } catch {}
     return {};
@@ -3067,7 +3090,81 @@ function createTypedPlanningContextFallback(
     };
   }, [r9ConfigsMap, activeR9ConfigKey, patient?.id, currentVisit?.visit_id, currentVisit?.id, patient?.current_visit_id, weeklyDietPlan?.plan_id, currentClinician?.name]);
 
+  const activeFlexibleRx = useMemo<R9FlexiblePrescriptionSnapshot | null>(() => {
+    return flexibleRxMap[activeR9ConfigKey] || null;
+  }, [flexibleRxMap, activeR9ConfigKey]);
+
+  const invalidateFlexibleRx = useCallback((reason: string) => {
+    setFlexibleRxMap(prev => {
+      const cur = prev[activeR9ConfigKey];
+      if (!cur || !cur.is_approved) return prev;
+      const updated = {
+        ...prev,
+        [activeR9ConfigKey]: {
+          ...cur,
+          status: 'requires_review' as const,
+          is_approved: false,
+          invalidated_at: new Date().toISOString(),
+          invalidation_reason: reason,
+          updated_at: new Date().toISOString(),
+        },
+      };
+      safeStorage.setItem('shuddho_flexible_rx', updated);
+      return updated;
+    });
+  }, [activeR9ConfigKey]);
+
+  const generateFlexibleRxDraft = useCallback((): R9FlexiblePrescriptionSnapshot | null => {
+    if (!patient?.id) return null;
+    const visitId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
+    const r7Summary = evaluateR7LaboratoryIntelligence({ patient, visitId });
+    const draft = buildFlexiblePrescriptionDraft({
+      patient,
+      visitId,
+      mode: activeR9Config.prescription_mode,
+      weeklyDietPlan,
+      trafficLight,
+      r5_contract: r5NutritionContract,
+      r7_lab_summary: r7Summary,
+      snapshot: r9PriceSnapshot,
+      division: activeR9Config.selected_division,
+      include_affordability_labels:
+        activeR9Config.enable_r9_intelligence &&
+        !activeR9Config.clinician_only_analysis_mode &&
+        activeR9Config.include_affordability_in_patient_report &&
+        activeR9Config.report_sections.affordability_labels,
+      existingVersion: activeFlexibleRx?.version || 0,
+      foodPool: allFoods,
+    });
+    setFlexibleRxMap(prev => {
+      const updated = { ...prev, [activeR9ConfigKey]: draft };
+      safeStorage.setItem('shuddho_flexible_rx', updated);
+      return updated;
+    });
+    return draft;
+  }, [patient, currentVisit, activeR9Config, weeklyDietPlan, trafficLight, r5NutritionContract, r9PriceSnapshot, activeFlexibleRx?.version, allFoods, activeR9ConfigKey]);
+
+  const approveFlexibleRx = useCallback((clinicianId: string) => {
+    if (currentClinician?.role === 'ASSISTANT_DIETITIAN') {
+      return { ok: false as const, reason: 'Assistant Dietitians cannot approve clinical flexible prescriptions.' };
+    }
+    const targetDraft = activeFlexibleRx || generateFlexibleRxDraft();
+    if (!targetDraft) {
+      return { ok: false as const, reason: 'No active patient/visit flexible draft available.' };
+    }
+    const res = approveFlexiblePrescriptionSnapshot({ draft: targetDraft, clinicianId });
+    if (!res.ok) return res;
+    setFlexibleRxMap(prev => {
+      const updated = { ...prev, [activeR9ConfigKey]: res.approved };
+      safeStorage.setItem('shuddho_flexible_rx', updated);
+      return updated;
+    });
+    return res;
+  }, [currentClinician?.role, activeFlexibleRx, generateFlexibleRxDraft, activeR9ConfigKey]);
+
   const updateR9Config = useCallback((patch: Partial<R9PatientVisitConfig>) => {
+    const modeChanged =
+      patch.prescription_mode !== undefined && patch.prescription_mode !== activeR9Config.prescription_mode;
     const nextConfig: R9PatientVisitConfig = {
       ...activeR9Config,
       ...patch,
@@ -3083,69 +3180,40 @@ function createTypedPlanningContextFallback(
       safeStorage.setItem('shuddho_r9_configs', updated);
       return updated;
     });
-  }, [activeR9Config, activeR9ConfigKey]);
+    if (modeChanged) {
+      invalidateFlexibleRx('Prescription mode changed; reauthorization required.');
+    }
+  }, [activeR9Config, activeR9ConfigKey, invalidateFlexibleRx]);
 
-  const applyR9ProposalAsDraft = useCallback((
-    swaps: Array<{ day_number: number; meal_id: string; item_id: string; new_food_id: string; new_raw_g: number }>
-  ): boolean => {
-    if (!weeklyDietPlan || swaps.length === 0) return false;
-    const updatedDays = weeklyDietPlan.days.map(day => {
-      const daySwaps = swaps.filter(s => s.day_number === day.day_number);
-      if (daySwaps.length === 0) return day;
-      const greenIds = new Set((trafficLight?.green || []).map((f: any) => f.id));
-      const redIds = new Set((trafficLight?.red || []).map((f: any) => f.id));
-      const yellowIds = new Set((trafficLight?.yellow || []).map((f: any) => f.id));
-      const nextMeals = day.meals.map(meal => ({
-        ...meal,
-        items: meal.items.map(item => {
-          const sw = daySwaps.find(s => s.meal_id === meal.id && s.item_id === item.id);
-          if (!sw) return item;
-          const newFood = foodMap.get(sw.new_food_id);
-          if (!newFood) return item;
-          const tStatus: 'GREEN' | 'YELLOW' = yellowIds.has(newFood.id) ? 'YELLOW' : 'GREEN';
-          return createPlanMealItem(newFood, sw.new_raw_g, allFoods, greenIds, redIds, yellowIds, tStatus);
-        }),
-      }));
-      const dailyEval = evaluateDailyPlanConstraints({
-        daily_items: nextMeals.flatMap(m => m.items.map(it => ({
-          item_id: it.id,
-          meal_id: m.id,
-          food_id: it.food_id,
-          raw_weight_g: it.raw_weight_g,
-          is_recipe_item: it.is_recipe_item,
-          recipe_reference: it.recipe_reference,
-        }))),
-        patient,
-        r5_nutrition_contract: r5NutritionContract,
-        foodPool: allFoods,
-      });
-      if (dailyEval.hard_limit_violations_en.length > 0 || dailyEval.indeterminate_reasons_en.length > 0 || dailyEval.acute_release_blocked) {
-        return null;
-      }
-      return recalculateDayPlan(
-        { ...day, meals: nextMeals },
-        weeklyDietPlan.target_macros || { calories: 1600, protein_g: 60, carbs_g: 200, fat_g: 45 },
-        patient,
-        allFoods
-      );
+  const applyR9ProposalAsDraft = useCallback((proposal: R9ProposalSubmission): R9ProposalApplyResult => {
+    const activeVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';
+    const r7LabSummary = evaluateR7LaboratoryIntelligence({ patient, visitId: activeVisitId });
+    const res = validateAndApplyProposalToWeeklyPlan({
+      proposal,
+      weeklyDietPlan,
+      patient,
+      activeVisitId,
+      allFoods,
+      trafficLight,
+      r5Contract: r5NutritionContract,
+      r7LabSummary,
     });
-    if (updatedDays.some(d => d === null)) return false;
+    if (!res.ok) {
+      return { ok: false, reason: res.reason, failed_checks: res.failed_checks };
+    }
 
-    const nowIso = new Date().toISOString();
-    const invalidatedPlan: WeeklyDietPlan = {
-      ...weeklyDietPlan,
-      days: updatedDays as DayPlan[],
-      status: weeklyDietPlan.status === 'approved' ? 'requires_review' : 'draft',
-      is_approved: false,
-      invalidated_at: weeklyDietPlan.status === 'approved' ? nowIso : weeklyDietPlan.invalidated_at,
-      invalidation_reason: weeklyDietPlan.status === 'approved' ? 'R9 budget optimization applied as draft' : weeklyDietPlan.invalidation_reason,
-      updated_at: nowIso,
-    };
-    setWeeklyDietPlan(invalidatedPlan);
-    if (invalidatedPlan.days[0]) setDietChart(invalidatedPlan.days[0].meals);
+    setWeeklyDietPlan(res.updatedPlan);
+    if (res.updatedPlan.days[0]) setDietChart(res.updatedPlan.days[0].meals);
     setPatient(prev => ({ ...prev, is_diet_plan_dirty: true }));
-    return true;
-  }, [weeklyDietPlan, foodMap, allFoods, trafficLight, r5NutritionContract, patient]);
+    invalidateFlexibleRx('Weekly Diet Plan updated via R9 proposal.');
+    return {
+      ok: true,
+      updated_plan_version: res.updatedPlan.version,
+      applied_count: res.applied_count,
+      draft_plan_id: res.updatedPlan.plan_id,
+      message_en: `Applied ${res.applied_count} validated R9 change(s) to draft plan; clinician reapproval required.`,
+    };
+  }, [currentVisit, patient, weeklyDietPlan, allFoods, trafficLight, r5NutritionContract, invalidateFlexibleRx]);
 
   const swapMealItemAlternative = useCallback((mealId: string, itemId: string, alt: FoodExchangeItem): FoodSwapResult => {
     if (weeklyDietPlan) {
@@ -4884,6 +4952,10 @@ function createTypedPlanningContextFallback(
         activeR9Config,
         updateR9Config,
         applyR9ProposalAsDraft,
+        activeFlexibleRx,
+        generateFlexibleRxDraft,
+        approveFlexibleRx,
+        invalidateFlexibleRx,
         weeklyPlanApprovalError,
         clearWeeklyPlanApprovalError,
         authState,

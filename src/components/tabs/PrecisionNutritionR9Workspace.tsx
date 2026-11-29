@@ -14,7 +14,11 @@ import {
 import { usePractice } from '@/context/PracticeContext';
 import { R8_BASELINE_FOODS } from '@/engine/r8/foodFoundation';
 import { R8_REPRESENTATIVE_RECIPES } from '@/data/r8RecipesData';
-import { calculateDayPlanMarketCost, optimizeDietAffordability } from '@/engine/r9/affordabilityOptimizer';
+import {
+  buildProposalSubmissionFromOptResult,
+  calculateDayPlanMarketCost,
+  optimizeDietAffordability,
+} from '@/engine/r9/affordabilityOptimizer';
 import { planHouseholdSharedRecipe } from '@/engine/r9/familyKitchenEngine';
 import { buildSmartGroceryPlan, exportGroceryPlanCsv } from '@/engine/r9/groceryPlanner';
 import { rankFoodsByNutrientAffordability } from '@/engine/r9/nutrientAffordability';
@@ -42,6 +46,9 @@ export function PrecisionNutritionR9Workspace() {
     activeR9Config,
     updateR9Config,
     applyR9ProposalAsDraft,
+    activeFlexibleRx,
+    generateFlexibleRxDraft,
+    approveFlexibleRx,
     setActiveTab,
   } = usePractice();
   const bn = language === 'bn';
@@ -186,20 +193,27 @@ export function PrecisionNutritionR9Workspace() {
 
   const handleApplyOptimizedDraft = () => {
     if (!optResult || optResult.proposed_swaps.length === 0) return;
-    const ok = applyR9ProposalAsDraft(
-      optResult.proposed_swaps.map(s => ({
-        day_number: s.day_number,
-        meal_id: s.meal_id,
-        item_id: s.item_id,
-        new_food_id: s.proposed_food_id,
-        new_raw_g: s.proposed_raw_g,
-      }))
-    );
+    const submission = buildProposalSubmissionFromOptResult(optResult);
+    const res = applyR9ProposalAsDraft(submission);
     setActionNotice(
-      ok
-        ? 'Applied R9 budget proposal as a new unapproved draft; prior approval invalidated pending clinician sign-off.'
-        : 'Blocked: R9 proposal failed clinical safety revalidation.'
+      res.ok
+        ? res.message_en
+        : `Blocked (${res.failed_checks.join('; ')}): ${res.reason}`
     );
+  };
+
+  const handleAuthorizeFlexibleMode = () => {
+    const draft = generateFlexibleRxDraft();
+    if (!draft) {
+      setActionNotice('Blocked: No active patient or visit context.');
+      return;
+    }
+    const res = approveFlexibleRx('DR_R9_FLEX_MD');
+    if (res.ok) {
+      setActionNotice(`Authorized Flexible Prescription v${res.approved.version} (${res.approved.prescription_mode} mode).`);
+    } else {
+      setActionNotice(`Flexible Prescription authorization blocked: ${res.reason}`);
+    }
   };
 
   return (
@@ -267,33 +281,59 @@ export function PrecisionNutritionR9Workspace() {
           ))}
         </div>
 
-        <div className="flex flex-wrap gap-4 text-xs pt-1">
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              data-testid="r9-toggle-patient-affordability"
-              checked={activeR9Config.include_affordability_in_patient_report}
-              onChange={e =>
-                updateR9Config({
-                  include_affordability_in_patient_report: e.target.checked,
-                  report_sections: {
-                    ...activeR9Config.report_sections,
-                    affordability_labels: e.target.checked,
-                  },
-                })
-              }
-            />
-            <span>Show Affordability Labels in Patient Report</span>
-          </label>
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              data-testid="r9-toggle-clinician-only"
-              checked={activeR9Config.clinician_only_analysis_mode}
-              onChange={e => updateR9Config({ clinician_only_analysis_mode: e.target.checked })}
-            />
-            <span>Clinician-Only Analysis Mode (Hide R9 from Patient Report)</span>
-          </label>
+        <div className="flex flex-wrap items-center justify-between gap-4 text-xs pt-1">
+          <div className="flex flex-wrap gap-4">
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                data-testid="r9-toggle-patient-affordability"
+                checked={activeR9Config.include_affordability_in_patient_report}
+                onChange={e =>
+                  updateR9Config({
+                    include_affordability_in_patient_report: e.target.checked,
+                    report_sections: {
+                      ...activeR9Config.report_sections,
+                      affordability_labels: e.target.checked,
+                    },
+                  })
+                }
+              />
+              <span>Show Affordability Labels in Patient Report</span>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                data-testid="r9-toggle-clinician-only"
+                checked={activeR9Config.clinician_only_analysis_mode}
+                onChange={e => updateR9Config({ clinician_only_analysis_mode: e.target.checked })}
+              />
+              <span>Clinician-Only Analysis Mode (Hide R9 from Patient Report)</span>
+            </label>
+          </div>
+          {activeR9Config.prescription_mode !== 'structured' && (
+            <div className="flex items-center gap-2">
+              <span
+                data-testid="r9-flexible-rx-status-badge"
+                className={`px-2.5 py-1 rounded-lg font-bold ${
+                  activeFlexibleRx?.is_approved && activeFlexibleRx.status === 'approved'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                {activeFlexibleRx?.is_approved && activeFlexibleRx.status === 'approved'
+                  ? `Flexible Rx Approved (v${activeFlexibleRx.version})`
+                  : 'Flexible Rx Pending Clinician Sign-Off'}
+              </span>
+              <button
+                type="button"
+                data-testid="r9-authorize-flexible-btn"
+                onClick={handleAuthorizeFlexibleMode}
+                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs"
+              >
+                Authorize Flexible Prescription
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2 pt-2 border-t border-border">

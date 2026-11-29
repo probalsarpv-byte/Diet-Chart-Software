@@ -203,7 +203,9 @@ async function runR9BrowserE2E() {
     await page.locator('[data-testid="r9-master-enable-toggle"]').check();
     await page.locator('[data-testid="r9-mode-btn-hybrid"]').click();
     await page.locator('[data-testid="r9-toggle-patient-affordability"]').check();
-    await page.waitForTimeout(300);
+    await page.locator('[data-testid="r9-authorize-flexible-btn"]').click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Approved'), 'Hybrid Flexible Prescription formally authorized via UI');
 
     const baselineCostText = await page.locator('[data-testid="r9-baseline-day-cost"]').innerText();
     assert(baselineCostText.includes('৳'), `Baseline Day 1 cost computed (${baselineCostText})`);
@@ -246,6 +248,13 @@ async function runR9BrowserE2E() {
       await page.waitForTimeout(800);
     }
     assert((await page.locator('[data-testid="badge-approved-plan"]').count()) > 0, 'Plan reauthorized cleanly after R9 draft application');
+
+    // Reauthorize Hybrid Flexible Prescription after clinical plan mutation (R9-A 5.4 invalidation proof)
+    await page.locator('[data-testid="nav-tab-precision_affordability"]').first().click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-testid="r9-authorize-flexible-btn"]').click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Approved'), 'Hybrid Flexible Prescription reauthorized after draft mutation');
 
     // Verify Hybrid Patient Report + U21 Privacy + Chromium A4 PDF
     await page.locator('[data-testid="nav-tab-report"]').first().click();

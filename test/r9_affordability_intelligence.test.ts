@@ -25,7 +25,15 @@ import {
 } from '../src/engine/r9/affordabilityClassification';
 import { computeFoodHistoricalSummary, computeGroupPlanningPriceIndices } from '../src/engine/r9/historicalPriceIntelligence';
 import { computeNutrientAffordabilityForFood, rankFoodsByNutrientAffordability } from '../src/engine/r9/nutrientAffordability';
-import { buildFlexibleMealConstructionGuide, calculateDayPlanMarketCost, optimizeDietAffordability } from '../src/engine/r9/affordabilityOptimizer';
+import {
+  approveFlexiblePrescriptionSnapshot,
+  buildFlexibleMealConstructionGuide,
+  buildFlexiblePrescriptionDraft,
+  buildProposalSubmissionFromOptResult,
+  calculateDayPlanMarketCost,
+  optimizeDietAffordability,
+  validateAndApplyProposalToWeeklyPlan,
+} from '../src/engine/r9/affordabilityOptimizer';
 import { planHouseholdSharedRecipe } from '../src/engine/r9/familyKitchenEngine';
 import { buildSmartGroceryPlan, exportGroceryPlanCsv } from '../src/engine/r9/groceryPlanner';
 import { simulateWhatIfScenario } from '../src/engine/r9/scenarioSimulator';
@@ -455,7 +463,7 @@ check('R9-H1..H5: U13 What-If isolation/inflation & Addendum Flexible/Hybrid Mod
     status: 'approved',
     is_approved: true,
     overall_safety_status: 'SAFE',
-    target_macros: { calories: 1600, protein_g: 60, carbs_g: 200, fat_g: 45 },
+    target_macros: { calories: 350, protein_g: 7, carbs_g: 75, fat_g: 2 },
     created_at: '2026-11-28T00:00:00Z',
     updated_at: '2026-11-28T00:00:00Z',
     days: [
@@ -539,11 +547,41 @@ check('R9-H1..H5: U13 What-If isolation/inflation & Addendum Flexible/Hybrid Mod
   assert.equal(flex.length, 3);
   assert.equal(flex.some(s => s.authorized_options.some(o => o.name_en.toLowerCase().includes('shrimp'))), false);
 
-  const reportFlex = buildPatientReportProjection({
-    patient: basePatient,
-    dietChart: plan.days[0].meals,
+  // R9-A Authoritative Flexible Prescription Workflow: authorize canonical draft rather than generating at render time!
+  const r5C = buildR5NutritionAdjustmentContract({ patient: basePatient });
+  const flexDraft = buildFlexiblePrescriptionDraft({
+    patient: { ...basePatient, exploratory_sensitivity_notes: ['Mild IgG papaya screen'] } as any,
+    visitId: 'vis_r9_01',
+    mode: 'flexible',
     weeklyDietPlan: plan,
-    trafficLight: { green: [rice], yellow: [], red: [] },
+    trafficLight: { green: [rice], yellow: [], red: [] } as any,
+    r5_contract: r5C,
+    snapshot: snap,
+    division: 'Dhaka',
+    include_affordability_labels: true,
+  });
+  assert.equal(flexDraft.safety_compliant, true);
+  assert.equal(flexDraft.requires_reconciliation, false);
+  // Missing anthropometrics & no target plan MUST require reconciliation (never fabricate 60/100/50g!)
+  const missingReqDraft = buildFlexiblePrescriptionDraft({
+    patient: { id: 'p_no_wt', name: 'Missing Metrics', confirmed_allergies: [], clinician_disallowed_foods: [] } as any,
+    visitId: 'vis_empty',
+    mode: 'flexible',
+  });
+  assert.equal(missingReqDraft.requires_reconciliation, true);
+  assert.equal(missingReqDraft.safety_compliant, false);
+  assert.equal(approveFlexiblePrescriptionSnapshot({ draft: missingReqDraft, clinicianId: 'DR_1' }).ok, false);
+
+  const approvedFlex = approveFlexiblePrescriptionSnapshot({ draft: flexDraft, clinicianId: 'DR_R9_FLEX' });
+  assert.equal(approvedFlex.ok, true);
+  if (!approvedFlex.ok) throw new Error('Expected flexible rx approval');
+
+  // Unapproved draft flexible Rx must NOT render or release
+  const blockedFlexReport = buildPatientReportProjection({
+    patient: basePatient,
+    dietChart: [],
+    weeklyDietPlan: null,
+    trafficLight: { green: [rice], yellow: [], red: [] } as any,
     r9Config: {
       patient_id: basePatient.id,
       visit_id: 'vis_r9_01',
@@ -578,12 +616,114 @@ check('R9-H1..H5: U13 What-If isolation/inflation & Addendum Flexible/Hybrid Mod
       updated_at: '2026-11-28T00:00:00Z',
     },
     r9PriceSnapshot: snap,
+    flexiblePrescription: flexDraft, // unapproved draft!
   });
+  assert.equal(blockedFlexReport.is_released, false);
+  assert.equal(blockedFlexReport.r9_flexible_meal_guide, undefined);
+
+  // Authorized standalone Flexible Rx releases cleanly WITHOUT requiring a fixed 7-day weeklyDietPlan!
+  const reportFlex = buildPatientReportProjection({
+    patient: basePatient,
+    dietChart: [],
+    weeklyDietPlan: null,
+    trafficLight: { green: [rice], yellow: [], red: [] } as any,
+    r9Config: {
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      config_version: 1,
+      prescription_mode: 'flexible',
+      enable_r9_intelligence: true,
+      show_affordability_classification: true,
+      use_regional_market_prices: true,
+      enable_nutrient_cost_intelligence: true,
+      enable_budget_optimization: true,
+      enable_family_kitchen: false,
+      generate_grocery_list: false,
+      enable_meal_prep_planning: false,
+      enable_what_if_simulator: false,
+      include_affordability_in_patient_report: true,
+      clinician_only_analysis_mode: false,
+      selected_division: 'Dhaka',
+      report_sections: {
+        structured_diet_chart: false,
+        flexible_food_selection_guide: true,
+        food_sensitivity_tolerance_guide: true,
+        traffic_light_guide: true,
+        food_exchange_guide: true,
+        individual_portion_guide: true,
+        affordability_labels: true,
+        budget_guidance: false,
+        family_kitchen_instructions: false,
+        grocery_list: false,
+        meal_preparation_instructions: false,
+      },
+      created_at: '2026-11-28T00:00:00Z',
+      updated_at: '2026-11-28T00:00:00Z',
+    },
+    r9PriceSnapshot: snap,
+    flexiblePrescription: approvedFlex.approved,
+  });
+  assert.equal(reportFlex.is_released, true);
   assert.equal(reportFlex.r9_prescription_mode, 'flexible');
   assert.ok((reportFlex.r9_flexible_meal_guide || []).length > 0);
   const reportJson = JSON.stringify(reportFlex);
   assert.equal(/\b\d+\s*kcal\b/i.test(reportJson), false);
   assert.equal(reportJson.includes('"protein_g"'), false);
+
+  // R9-B Atomic Proposal Mutation Boundary Checks
+  const chira = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0010')!;
+  const badStaleProp = validateAndApplyProposalToWeeklyPlan({
+    proposal: {
+      proposal_id: 'prop_stale',
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      baseline_plan_id: 'plan_sim',
+      baseline_plan_version: 1, // stale version!
+      created_at: '2026-11-29T00:00:00Z',
+      changes: [{ day_number: 1, meal_id: 'm1', item_id: 'i1', original_food_id: rice.id, original_raw_g: 100, proposed_food_id: chira.id, proposed_raw_g: 95 }],
+    },
+    weeklyDietPlan: plan,
+    patient: basePatient,
+    activeVisitId: 'vis_r9_01',
+  });
+  assert.equal(badStaleProp.ok, false);
+
+  const atomicRejectMulti = validateAndApplyProposalToWeeklyPlan({
+    proposal: {
+      proposal_id: 'prop_atomic_fail',
+      patient_id: basePatient.id,
+      visit_id: 'vis_r9_01',
+      baseline_plan_id: 'plan_sim',
+      baseline_plan_version: 2,
+      created_at: '2026-11-29T00:00:00Z',
+      changes: [
+        { day_number: 1, meal_id: 'm1', item_id: 'i1', original_food_id: rice.id, original_raw_g: 100, proposed_food_id: chira.id, proposed_raw_g: 95 },
+        { day_number: 1, meal_id: 'm1', item_id: 'NONEXISTENT_ID', original_food_id: rice.id, original_raw_g: 100, proposed_food_id: chira.id, proposed_raw_g: 50 },
+      ],
+    },
+    weeklyDietPlan: plan,
+    patient: basePatient,
+    activeVisitId: 'vis_r9_01',
+  });
+  assert.equal(atomicRejectMulti.ok, false);
+
+  const validOptRes = optimizeDietAffordability({ request: { plan, mode: 'exact_budget', division: 'Dhaka' }, patient: basePatient, snapshot: snap });
+  const sub = buildProposalSubmissionFromOptResult(validOptRes);
+  assert.equal(sub.baseline_plan_id, 'plan_sim');
+  const validApply = validateAndApplyProposalToWeeklyPlan({
+    proposal: {
+      ...sub,
+      changes: [{ day_number: 1, meal_id: 'm1', item_id: 'i1', original_food_id: rice.id, original_raw_g: 100, proposed_food_id: chira.id, proposed_raw_g: 98 }],
+    },
+    weeklyDietPlan: plan,
+    patient: basePatient,
+    activeVisitId: 'vis_r9_01',
+  });
+  assert.equal(validApply.ok, true);
+  if (validApply.ok) {
+    assert.equal(validApply.updatedPlan.status, 'requires_review');
+    assert.equal(validApply.updatedPlan.is_approved, false);
+  }
 });
 
 console.log(`\nALL R9 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);

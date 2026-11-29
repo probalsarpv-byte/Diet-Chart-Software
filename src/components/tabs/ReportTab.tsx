@@ -47,6 +47,7 @@ export const ReportTab: React.FC = () => {
     candidateSupplements, 
     activeR9Config,
     r9PriceSnapshot,
+    activeFlexibleRx,
     language, 
     setLanguage,
     clinicalSafetyEvaluation,
@@ -197,9 +198,10 @@ export const ReportTab: React.FC = () => {
       supplements: [],
       candidateSupplements: isCurrentActiveVisit ? candidateSupplements : undefined,
       r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
-      r9PriceSnapshot: isCurrentActiveVisit ? r9PriceSnapshot : undefined
+      r9PriceSnapshot: isCurrentActiveVisit ? r9PriceSnapshot : undefined,
+      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : undefined
     });
-  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, activeR9Config, r9PriceSnapshot]);
+  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, activeR9Config, r9PriceSnapshot, activeFlexibleRx]);
 
   // Authoritative Release Eligibility derived directly from Master Prescription Composer
   const releaseEligibility = useMemo(() => ({

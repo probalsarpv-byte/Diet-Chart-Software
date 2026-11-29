@@ -266,6 +266,13 @@ export interface R9OptimizationProposedSwap {
 }
 
 export interface R9BudgetOptimizationResult {
+  proposal_id: string;
+  patient_id: string;
+  visit_id: string;
+  baseline_plan_id: string;
+  baseline_plan_version: number;
+  price_snapshot_version: string;
+  created_at: string;
   mode: R9OptimizationMode;
   is_qualitative_only: boolean;
   baseline_daily_cost_bdt: number | null;
@@ -280,6 +287,42 @@ export interface R9BudgetOptimizationResult {
   rejected_cheaper_candidates: Array<{ food_id: string; food_name_en: string; reason: string }>;
   safety_compliant: boolean;
 }
+
+export interface R9ProposalMutationItem {
+  day_number: number;
+  meal_id: string;
+  item_id: string;
+  original_food_id: string;
+  original_raw_g: number;
+  proposed_food_id: string;
+  proposed_raw_g: number;
+}
+
+export interface R9ProposalSubmission {
+  proposal_id: string;
+  patient_id: string;
+  visit_id: string;
+  baseline_plan_id: string;
+  baseline_plan_version: number;
+  price_snapshot_version?: string;
+  created_at: string;
+  label_en?: string;
+  changes: R9ProposalMutationItem[];
+}
+
+export type R9ProposalApplyResult =
+  | {
+      ok: true;
+      updated_plan_version: number;
+      applied_count: number;
+      draft_plan_id: string;
+      message_en: string;
+    }
+  | {
+      ok: false;
+      reason: string;
+      failed_checks: string[];
+    };
 
 export interface R9HouseholdMember {
   member_id: string;
@@ -443,6 +486,8 @@ export interface R9FlexibleMealRule {
   allowed_food_groups_en: string[];
   portion_guidance_bn: string;
   portion_guidance_en: string;
+  portion_basis_source: 'prescribed_meal_target' | 'patient_clinical_requirement' | 'exchange_equivalent' | 'reconciliation_required';
+  daily_group_cap_en: string;
   frequency_rule_en: string;
   preparation_rule_bn: string;
   preparation_rule_en: string;
@@ -451,11 +496,49 @@ export interface R9FlexibleMealRule {
     name_bn: string;
     name_en: string;
     raw_weight_g: number;
+    max_portion_g: number;
+    household_portion_bn: string;
+    household_portion_en: string;
     traffic_status: 'GREEN' | 'YELLOW';
+    conditional_note_bn?: string;
+    conditional_note_en?: string;
+    mutually_exclusive_group?: string;
     bangla_affordability_label?: string;
     english_affordability_label?: string;
   }>;
+  combination_safety_status: 'validated_safe' | 'restricted_combinations' | 'blocked_unsafe_or_indeterminate' | 'requires_reconciliation';
   safety_compliant: boolean;
+}
+
+export interface R9FlexiblePrescriptionSnapshot {
+  prescription_id: string;
+  patient_id: string;
+  visit_id: string;
+  version: number;
+  status: 'draft' | 'approved' | 'requires_review';
+  is_approved: boolean;
+  approved_by?: string;
+  approved_at?: string;
+  approval_notes?: string;
+  invalidated_at?: string;
+  invalidation_reason?: string;
+  prescription_mode: NutritionPrescriptionMode;
+  meal_rules: R9FlexibleMealRule[];
+  combination_rules_bn: string[];
+  combination_rules_en: string[];
+  food_sensitivity_summary: {
+    confirmed_allergies: string[];
+    clinically_established_intolerances: string[];
+    patient_reported_responses: string[];
+    clinician_disallowed_foods: string[];
+    exploratory_notes_unrestricted: string[];
+  };
+  safety_compliant: boolean;
+  requires_reconciliation: boolean;
+  requires_structured_fallback: boolean;
+  blocking_reasons_en: string[];
+  created_at: string;
+  updated_at: string;
 }
 
 export type R9FoodLookupMap = Map<string, FoodItem>;

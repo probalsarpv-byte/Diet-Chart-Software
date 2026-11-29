@@ -671,7 +671,10 @@ describe('Phase R6 — Master Prescription Composer Engine', () => {
                       authorization_status: 'authorized',
                       authorized_for_patient_id: 'p_exchange_01',
                       authorized_for_plan_id: 'plan_r6_exch_01',
-                      authorized_for_plan_version: 2
+                      authorized_for_plan_version: 2,
+                      authorized_for_day_number: 1,
+                      authorized_for_item_id: 'f_01_0012',
+                      authorized_raw_weight_g: 58
                     }
                   ]
                 }
@@ -878,7 +881,10 @@ describe('Phase R6 — Master Prescription Composer Engine', () => {
                       authorization_status: 'authorized',
                       authorized_for_patient_id: 'p_exchange_01',
                       authorized_for_plan_id: 'plan_r6_exch_01',
-                      authorized_for_plan_version: 2
+                      authorized_for_plan_version: 2,
+                      authorized_for_day_number: 1,
+                      authorized_for_item_id: 'f_01_0012',
+                      authorized_raw_weight_g: 58
                     }
                   ]
                 }
