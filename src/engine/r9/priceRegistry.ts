@@ -133,6 +133,11 @@ export function validatePriceObservation(raw: Partial<R9FoodPriceObservation>): 
       is_midpoint_estimate: isMidpoint,
       liquid_density_g_per_ml: raw.liquid_density_g_per_ml,
       known_unit_weight_g: raw.known_unit_weight_g,
+      market_profile: raw.market_profile,
+      shop_name: raw.shop_name,
+      is_promotional_price: raw.is_promotional_price,
+      regular_price: raw.regular_price,
+      promotional_price: raw.promotional_price,
     },
   };
 }
@@ -215,4 +220,50 @@ export function publishCentralPriceSnapshot(options: {
       published_by: options.clinicianId,
     },
   };
+}
+
+export function exportPriceSnapshotCsv(snapshot: R9PriceSnapshot): string {
+  const header = [
+    'food_id',
+    'commodity',
+    'division',
+    'district',
+    'market',
+    'market_profile',
+    'shop_name',
+    'price_type',
+    'unit',
+    'quantity',
+    'price_min',
+    'price_max',
+    'reference_price',
+    'regular_price',
+    'promotional_price',
+    'observation_date',
+    'source_name',
+    'verification_status',
+  ].join(',');
+  const rows = snapshot.observations.map(o =>
+    [
+      o.food_id,
+      `"${(o.source_commodity_name || o.food_id).replace(/"/g, '""')}"`,
+      o.division,
+      o.district || '',
+      `"${(o.market || '').replace(/"/g, '""')}"`,
+      o.market_profile || 'mixed_market',
+      `"${(o.shop_name || '').replace(/"/g, '""')}"`,
+      o.price_type,
+      o.purchase_unit,
+      o.purchase_quantity,
+      o.price_min ?? '',
+      o.price_max ?? '',
+      o.reference_price,
+      o.regular_price ?? '',
+      o.promotional_price ?? '',
+      o.source_observation_date,
+      `"${o.source_name.replace(/"/g, '""')}"`,
+      o.verification_status,
+    ].join(',')
+  );
+  return [header, ...rows].join('\n');
 }

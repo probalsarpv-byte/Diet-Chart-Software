@@ -26,13 +26,13 @@ jobs:
         run: npm ci
 
       - name: Run public Bangladesh market price sync (best-effort with offline fallback)
-        run: npx tsx scripts/market-prices/sync-bangladesh-market-prices.ts
+        run: npx tsx scripts/market-prices/sync-bangladesh-market-prices.ts --write
 
       - name: Commit updated price snapshot if changed
         run: |
           git config user.name "shuddho-market-sync-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add src/data/r9/priceSnapshot.json
+          git add src/data/r9/priceSnapshot.json src/data/r9/priceSourceRegistry.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(r9): sync Bangladesh public market price snapshot"
             git push

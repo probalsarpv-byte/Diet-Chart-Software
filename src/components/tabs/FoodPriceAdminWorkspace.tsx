@@ -19,7 +19,7 @@ import {
   evaluatePersistentReclassificationCandidates,
 } from '@/engine/r9/affordabilityClassification';
 import { computeFoodHistoricalSummary } from '@/engine/r9/historicalPriceIntelligence';
-import { canPublishCentralPriceChanges, mergeObservationsIdempotently, validatePriceObservation } from '@/engine/r9/priceRegistry';
+import { canPublishCentralPriceChanges, exportPriceSnapshotCsv, mergeObservationsIdempotently, validatePriceObservation } from '@/engine/r9/priceRegistry';
 import {
   R9BaselineAffordabilityTier,
   R9FoodPriceObservation,
@@ -93,10 +93,14 @@ export function FoodPriceAdminWorkspace() {
   const coverageStats = useMemo(() => {
     const obsFoodIds = new Set(r9PriceSnapshot.observations.filter(o => o.price_type === 'retail').map(o => o.food_id));
     const tierIds = new Set(r9PriceSnapshot.baseline_tiers.filter(t => t.baseline_tier !== 'unclassified').map(t => t.food_id));
+    const reviewedTiers = r9PriceSnapshot.baseline_tiers.filter(t => t.admin_review_status === 'approved').length;
+    const provisionalTiers = r9PriceSnapshot.baseline_tiers.filter(t => t.admin_review_status === 'provisional_seed').length;
     return {
       totalFoods: R8_BASELINE_FOODS.length,
       pricedFoods: obsFoodIds.size,
       tieredFoods: tierIds.size,
+      reviewedTiers,
+      provisionalTiers,
       unpricedFoods: R8_BASELINE_FOODS.length - obsFoodIds.size,
       activeOverrides: r9PriceSnapshot.manual_overrides.filter(o => o.is_active).length,
       unresolvedMappings: r9PriceSnapshot.commodity_mappings.filter(m => !m.admin_confirmed).length,
@@ -515,8 +519,18 @@ export function FoodPriceAdminWorkspace() {
               <div key={src.source_id} className="p-3 rounded-xl border border-border bg-background space-y-1 text-xs">
                 <div className="font-bold text-foreground">{src.name}</div>
                 <div className="text-[11px] text-primary break-all">{src.url}</div>
-                <div className="inline-block px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[10px]">
-                  {src.status}
+                <div className="flex flex-wrap gap-1.5 items-center">
+                  <div className="inline-block px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[10px]">
+                    {src.status}
+                  </div>
+                  {src.market_profile && (
+                    <div className="inline-block px-2 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 font-semibold text-[10px]">
+                      {src.market_profile}
+                    </div>
+                  )}
+                  <span className="text-[10px] text-muted-foreground">
+                    mapped: {src.mapped_count} · staged: {src.unresolved_count}
+                  </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground">{src.status_note}</p>
               </div>
@@ -538,14 +552,32 @@ export function FoodPriceAdminWorkspace() {
             onChange={e => setCsvText(e.target.value)}
             className="w-full rounded-xl border border-border bg-background p-3 font-mono text-xs"
           />
-          <button
-            type="button"
-            data-testid="r9-csv-import-btn"
-            onClick={handleCsvImport}
-            className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold"
-          >
-            Parse & Import CSV
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="r9-csv-import-btn"
+              onClick={handleCsvImport}
+              className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold"
+            >
+              Parse & Import CSV
+            </button>
+            <button
+              type="button"
+              data-testid="r9-csv-export-btn"
+              onClick={() => {
+                const csv = exportPriceSnapshotCsv(r9PriceSnapshot);
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `shuddho-market-prices-${selectedDivision.toLowerCase()}.csv`;
+                a.click();
+              }}
+              className="px-4 py-2 rounded-xl border border-border bg-card hover:bg-secondary text-xs font-bold"
+            >
+              Export Market Prices CSV
+            </button>
+          </div>
           {stagedReview.length > 0 && (
             <div data-testid="r9-staged-review-list" className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs space-y-1">
               <div className="font-bold">Staged for Admin Mapping Review ({stagedReview.length}):</div>
@@ -680,6 +712,9 @@ export function FoodPriceAdminWorkspace() {
           <div className="rounded-2xl border border-border bg-card p-4">
             <div className="text-xs text-muted-foreground">Foods with Approved/Seeded Baseline Tier</div>
             <div className="text-2xl font-bold text-primary">{coverageStats.tieredFoods}</div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">
+              {coverageStats.reviewedTiers} admin-approved · {coverageStats.provisionalTiers} provisional benchmarked
+            </div>
           </div>
           <div className="rounded-2xl border border-border bg-card p-4">
             <div className="text-xs text-muted-foreground">Unpriced Foods (Honest Missing Status)</div>

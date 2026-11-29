@@ -12,6 +12,7 @@ import { buildPatientReportProjection } from '../src/engine/reports/dualReportEn
 import { calculateServingCostFromPrice, normalizePricePerUnit } from '../src/engine/r9/priceNormalization';
 import {
   canPublishCentralPriceChanges,
+  exportPriceSnapshotCsv,
   getInitialR9PriceSnapshot,
   mergeObservationsIdempotently,
   publishCentralPriceSnapshot,
@@ -45,7 +46,13 @@ import {
 } from '../src/engine/r9/familyKitchenEngine';
 import { buildMealPrepSchedule, buildSmartGroceryPlan, exportGroceryPlanCsv } from '../src/engine/r9/groceryPlanner';
 import { buildProposalSubmissionFromWhatIf, simulateWhatIfScenario } from '../src/engine/r9/scenarioSimulator';
-import { applySyncResultsToSnapshot, parseHtmlTableToObservations, parseMarketPriceCsv } from '../scripts/market-prices/adapters';
+import {
+  applySyncResultsToSnapshot,
+  parseAgoraHtmlToObservations,
+  parseBazarDorRscToObservations,
+  parseHtmlTableToObservations,
+  parseMarketPriceCsv,
+} from '../scripts/market-prices/adapters';
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -952,6 +959,63 @@ check('R9-C, R9-D, R9-E: Family Kitchen CRUD, Report Section Toggles, True Weekl
   assert.ok(Boolean(r9OnReport.r9_family_kitchen_instructions));
   assert.ok(Boolean(r9OnReport.r9_grocery_summary));
   assert.ok((r9OnReport.r9_meal_prep_instructions?.length || 0) > 0);
+});
+
+check('R9-F: Multi-Source Adapters (BazarDor RSC, Agora HTML, market_profile isolation, CSV export & 381-food tiers)', () => {
+  const snap = getInitialR9PriceSnapshot();
+  assert.equal(snap.baseline_tiers.length, 381);
+  assert.ok(snap.observations.length >= 30);
+
+  // Market profile filtering keeps supermarket_retail strictly separated from local_wet_market
+  const dhakaSuper = resolveFoodMarketPrice({
+    food_id: 'f_10_0002',
+    division: 'Dhaka',
+    preferred_market_profile: 'supermarket_retail',
+    snapshot: snap,
+  });
+  assert.ok(dhakaSuper.resolved_price_bdt_per_kg_or_unit !== null);
+  assert.equal(dhakaSuper.market_profile, 'supermarket_retail');
+
+  const wetOnly = resolveFoodMarketPrice({
+    food_id: 'f_10_0002',
+    division: 'Dhaka',
+    preferred_market_profile: 'local_wet_market',
+    snapshot: snap,
+  });
+  assert.equal(wetOnly.resolved_price_bdt_per_kg_or_unit, null);
+
+  // Deterministic BazarDor RSC fixture check (stages ambiguous Chinigura Rice, maps Beef Boneless)
+  const payloadStr = JSON.stringify({
+    deals: [
+      { id: 15, name: 'Beef (Boneless)', nameBn: 'গরুর মাংস (হাড় ছাড়া)', unit: 'kg', prices: [{ shopName: 'Shwapno', price: 1255, perUnit: 1255 }] },
+      { id: 8387, name: 'Chinigura Rice', nameBn: 'চিনিগুঁড়া চাল', unit: 'kg', prices: [{ shopName: 'Agora', price: 210, perUnit: 210 }] },
+    ],
+  });
+  const fakeRscHtml = `<script>self.__next_f.push([1,${JSON.stringify(payloadStr)}])</script>`;
+  const bdParsed = parseBazarDorRscToObservations({
+    html: fakeRscHtml,
+    source_url: 'https://bazardor.sourov.tech/',
+    observation_date: '2026-11-29',
+    mappings: snap.commodity_mappings,
+  });
+  assert.equal(bdParsed.accepted.length, 1);
+  assert.equal(bdParsed.accepted[0].food_id, 'f_10_0002');
+  assert.equal(bdParsed.accepted[0].market_profile, 'supermarket_retail');
+  assert.equal(bdParsed.staged_for_review.length, 1);
+
+  // Agora HTML unit-verification staging check (stages ambiguous non-kg pack cleanly)
+  const agParsed = parseAgoraHtmlToObservations({
+    html: '<div><h4>Rohu Fish 1 kg</h4><span>৳ 440</span></div><div><h4>Fish Slice Pack</h4><span>৳ 310</span></div>',
+    source_url: 'https://agorasuperstores.com/products/fish',
+    observation_date: '2026-11-29',
+    mappings: snap.commodity_mappings,
+  });
+  assert.equal(agParsed.staged_for_review.length, 2);
+
+  // CSV Export check
+  const csvOut = exportPriceSnapshotCsv(snap);
+  assert.ok(csvOut.includes('market_profile'));
+  assert.ok(csvOut.includes('f_01_0012'));
 });
 
 console.log(`\nALL R9 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);

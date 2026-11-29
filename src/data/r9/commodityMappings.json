@@ -8,7 +8,9 @@
     "processing_state": "parboiled_milled",
     "purchase_basis": "as_purchased",
     "default_unit": "kg",
-    "canonical_food_ids": ["f_01_0012"],
+    "canonical_food_ids": [
+      "f_01_0012"
+    ],
     "mapping_confidence": "high",
     "admin_confirmed": true,
     "notes": "Mapped to BR-28/medium-coarse milled parboiled rice; do not map fine aromatic rice here."
@@ -21,7 +23,9 @@
     "processing_state": "flaked",
     "purchase_basis": "as_purchased",
     "default_unit": "kg",
-    "canonical_food_ids": ["f_01_0010"],
+    "canonical_food_ids": [
+      "f_01_0010"
+    ],
     "mapping_confidence": "exact",
     "admin_confirmed": true
   },
@@ -34,7 +38,9 @@
     "processing_state": "split_dried",
     "purchase_basis": "as_purchased",
     "default_unit": "kg",
-    "canonical_food_ids": ["f_02_0008"],
+    "canonical_food_ids": [
+      "f_02_0008"
+    ],
     "mapping_confidence": "exact",
     "admin_confirmed": true
   },
@@ -46,7 +52,9 @@
     "processing_state": "whole_raw",
     "purchase_basis": "as_purchased",
     "default_unit": "kg",
-    "canonical_food_ids": ["f_09_0005"],
+    "canonical_food_ids": [
+      "f_09_0005"
+    ],
     "mapping_confidence": "high",
     "admin_confirmed": true
   },
@@ -58,7 +66,9 @@
     "variety": "commercial_layer",
     "purchase_basis": "as_purchased",
     "default_unit": "piece",
-    "canonical_food_ids": ["f_11_0001"],
+    "canonical_food_ids": [
+      "f_11_0001"
+    ],
     "mapping_confidence": "exact",
     "admin_confirmed": true
   },
@@ -69,7 +79,9 @@
     "source_commodity_label_en": "Duck Egg",
     "purchase_basis": "as_purchased",
     "default_unit": "piece",
-    "canonical_food_ids": ["f_11_0004"],
+    "canonical_food_ids": [
+      "f_11_0004"
+    ],
     "mapping_confidence": "exact",
     "admin_confirmed": true
   },
@@ -82,7 +94,9 @@
     "processing_state": "whole_dressed",
     "purchase_basis": "as_purchased",
     "default_unit": "kg",
-    "canonical_food_ids": ["f_10_0006"],
+    "canonical_food_ids": [
+      "f_10_0006"
+    ],
     "mapping_confidence": "high",
     "admin_confirmed": true
   },
@@ -93,7 +107,9 @@
     "source_commodity_label_en": "Spinach (Palong Shak)",
     "purchase_basis": "as_purchased",
     "default_unit": "kg",
-    "canonical_food_ids": ["f_04_0025"],
+    "canonical_food_ids": [
+      "f_04_0025"
+    ],
     "mapping_confidence": "exact",
     "admin_confirmed": true
   },
@@ -108,5 +124,394 @@
     "mapping_confidence": "ambiguous",
     "admin_confirmed": false,
     "notes": "Staged for admin resolution — multiple FCTB small fish species exist."
+  },
+  {
+    "mapping_id": "map_bd_beef_bone_in",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "গরুর মাংস",
+    "source_commodity_label_en": "Beef (Bone-in)",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_10_0003"
+    ],
+    "mapping_confidence": "high",
+    "admin_confirmed": true,
+    "notes": "Mapped conservatively to beef moderately fat cut for household budget tracking."
+  },
+  {
+    "mapping_id": "map_bd_beef_boneless",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "গরুর মাংস (হাড় ছাড়া)",
+    "source_commodity_label_en": "Beef (Boneless)",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_10_0002"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_mutton",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "খাসির মাংস",
+    "source_commodity_label_en": "Mutton",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_10_0012"
+    ],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_chicken_egg",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "মুরগির ডিম",
+    "source_commodity_label_en": "Chicken Egg",
+    "purchase_basis": "as_purchased",
+    "default_unit": "piece",
+    "canonical_food_ids": [
+      "f_11_0001"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_rohu",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "রুই মাছ",
+    "source_commodity_label_en": "Rui Fish",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_09_0059"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_katla",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "কাতলা মাছ",
+    "source_commodity_label_en": "Katla Fish",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_09_0015"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_hilsa",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "ইলিশ মাছ",
+    "source_commodity_label_en": "Hilsa Fish",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_09_0033"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_pangas",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "পাঙ্গাস মাছ",
+    "source_commodity_label_en": "Pangas Fish",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_09_0047"
+    ],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_tilapia",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "তেলাপিয়া মাছ",
+    "source_commodity_label_en": "Talapia Fish",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_09_0068"
+    ],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_pabda",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "পাবদা মাছ",
+    "source_commodity_label_en": "Pabda Fish",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_09_0014"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_golda_prawn",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "গলদা চিংড়ি",
+    "source_commodity_label_en": "Golda Prawn",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_09_0054"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_bagda_prawn",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "বাগদা চিংড়ি",
+    "source_commodity_label_en": "Bagda Prawn",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_09_0055"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_garlic",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "রসুন",
+    "source_commodity_label_en": "Garlic",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_03_0014"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_green_chili",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "কাঁচা মরিচ",
+    "source_commodity_label_en": "Green Chili",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_03_0010"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_onion",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "পেঁয়াজ",
+    "source_commodity_label_en": "Onion",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_03_0024"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_carrot",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "গাজর",
+    "source_commodity_label_en": "Carrot",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_03_0008"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_cucumber",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "শসা",
+    "source_commodity_label_en": "Cucumber",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_03_0012"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_ginger",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "আদা",
+    "source_commodity_label_en": "Ginger",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_07_0011"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_tomato",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "টমেটো",
+    "source_commodity_label_en": "Tomato",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_03_0031"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_guava",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "পেয়ারা",
+    "source_commodity_label_en": "Guava",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_08_0015"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_orange",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "কমলা",
+    "source_commodity_label_en": "Orange",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_08_0031"
+    ],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_apple",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "আপেল",
+    "source_commodity_label_en": "Apple",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_08_0002"
+    ],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_pomegranate",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "ডালিম",
+    "source_commodity_label_en": "Pomegranate",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_08_0039"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_atta",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "আটা",
+    "source_commodity_label_en": "Atta",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_01_0030"
+    ],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_masoor_dal",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "মসুর ডাল",
+    "source_commodity_label_en": "Masoor Dal",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_02_0008"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_soybean_oil",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "সয়াবিন তেল",
+    "source_commodity_label_en": "Soybean Oil",
+    "purchase_basis": "as_purchased",
+    "default_unit": "L",
+    "canonical_food_ids": [
+      "f_13_0012"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_dam_potato",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "আলু (ডায়মন্ড)",
+    "source_commodity_label_en": "Potato (Diamond)",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_05_0005"
+    ],
+    "mapping_confidence": "exact",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_dam_brinjal",
+    "source_name": "DAM",
+    "source_commodity_label_bn": "বেগুন (লম্বা)",
+    "source_commodity_label_en": "Brinjal (Long)",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [
+      "f_03_0005"
+    ],
+    "mapping_confidence": "high",
+    "admin_confirmed": true
+  },
+  {
+    "mapping_id": "map_bd_deshi_chicken_ambig",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "দেশি মুরগি",
+    "source_commodity_label_en": "Deshi Chicken",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [],
+    "mapping_confidence": "ambiguous",
+    "admin_confirmed": false,
+    "notes": "Live/dressed weight & cut ambiguous; staged for admin verification."
+  },
+  {
+    "mapping_id": "map_bd_chinigura_ambig",
+    "source_name": "BAZARDOR",
+    "source_commodity_label_bn": "চিনিগুঁড়া চাল",
+    "source_commodity_label_en": "Chinigura Rice",
+    "purchase_basis": "as_purchased",
+    "default_unit": "kg",
+    "canonical_food_ids": [],
+    "mapping_confidence": "ambiguous",
+    "admin_confirmed": false,
+    "notes": "Aromatic rice variety excluded from coarse rice mapping; staged for review."
   }
 ]

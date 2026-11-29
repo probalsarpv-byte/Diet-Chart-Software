@@ -22,6 +22,14 @@ export type R9DynamicAffordabilityTier =
   | 'temporarily_inexpensive'
   | 'insufficient_price_data';
 
+export type R9MarketProfile =
+  | 'local_wet_market'
+  | 'govt_retail_reference'
+  | 'supermarket_retail'
+  | 'online_grocery'
+  | 'mixed_market'
+  | 'relative_affordability_only';
+
 export type R9PriceFreshnessStatus =
   | 'fresh'
   | 'recent'
@@ -91,6 +99,11 @@ export interface R9FoodPriceObservation {
   is_midpoint_estimate?: boolean;
   liquid_density_g_per_ml?: number;
   known_unit_weight_g?: number;
+  market_profile?: R9MarketProfile;
+  shop_name?: string;
+  is_promotional_price?: boolean;
+  regular_price?: number;
+  promotional_price?: number;
 }
 
 export interface R9ManualPriceOverride {
@@ -116,7 +129,7 @@ export interface R9ManualPriceOverride {
 
 export interface R9CommodityMappingEntry {
   mapping_id: string;
-  source_name: 'DAM' | 'TCB' | 'CSV_IMPORT' | 'XLSX_IMPORT' | 'MANUAL';
+  source_name: 'DAM' | 'TCB' | 'CSV_IMPORT' | 'XLSX_IMPORT' | 'MANUAL' | 'BAZARDOR' | 'AGORA' | 'SHWAPNO' | 'DAAM_KEMON';
   source_commodity_label_bn: string;
   source_commodity_label_en: string;
   variety?: string;
@@ -138,9 +151,19 @@ export interface R9FreshnessThresholds {
 }
 
 export interface R9SyncSourceRecord {
-  source_id: 'DAM_PORTAL' | 'DAM_DIVISION_REPORT' | 'TCB_DAILY' | 'TCB_30DAY';
+  source_id:
+    | 'DAM_PORTAL'
+    | 'DAM_DIVISION_REPORT'
+    | 'TCB_DAILY'
+    | 'TCB_30DAY'
+    | 'BAZARDOR_AGGREGATOR'
+    | 'AGORA_ONLINE'
+    | 'SHWAPNO_ONLINE'
+    | 'DAAM_KEMON_AGGREGATOR';
   name: string;
   url: string;
+  market_profile?: R9MarketProfile;
+  rate_limit_ms?: number;
   access_mode: 'live_if_available' | 'manual_import_fallback';
   last_attempt_at?: string;
   last_successful_sync_at?: string;
@@ -190,6 +213,8 @@ export interface R9ResolvedPrice {
   source_observation_date?: string;
   retrieved_at?: string;
   effective_scope: string;
+  market_profile?: R9MarketProfile;
+  shop_name?: string;
   discrepancy_warning?: string;
   notes?: string;
 }

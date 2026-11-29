@@ -7,6 +7,7 @@ import {
   R9FoodPriceObservation,
   R9FreshnessThresholds,
   R9ManualPriceOverride,
+  R9MarketProfile,
   R9PriceFreshnessStatus,
   R9PriceSnapshot,
   R9ResolvedPrice,
@@ -49,6 +50,7 @@ export function resolveFoodMarketPrice(options: {
   district?: string;
   market?: string;
   price_type?: 'retail' | 'wholesale';
+  preferred_market_profile?: R9MarketProfile | 'all';
   snapshot: R9PriceSnapshot;
   clinician_local_prices?: Record<string, number>;
   patient_reported_prices?: Record<string, number>;
@@ -62,6 +64,7 @@ export function resolveFoodMarketPrice(options: {
     district,
     market,
     price_type = 'retail',
+    preferred_market_profile = 'all',
     snapshot,
     clinician_local_prices,
     patient_reported_prices,
@@ -73,13 +76,15 @@ export function resolveFoodMarketPrice(options: {
   const baselineRec: R9BaselineClassificationRecord | undefined = snapshot.baseline_tiers.find(b => b.food_id === food_id);
   const baselineTier = baselineRec?.baseline_tier || 'unclassified';
 
-  // Filter out wholesale observations when retail household optimization is requested, and exclude rejected/staged
+  // Filter out wholesale observations when retail household optimization is requested, exclude rejected/staged,
+  // and optionally honor explicit market_profile filtering so supermarket prices are kept distinct from local wet markets.
   const eligibleObs = snapshot.observations.filter(
     o =>
       o.food_id === food_id &&
       o.price_type === price_type &&
       o.verification_status !== 'rejected' &&
-      o.verification_status !== 'staged_pending_review'
+      o.verification_status !== 'staged_pending_review' &&
+      (preferred_market_profile === 'all' || !o.market_profile || o.market_profile === preferred_market_profile)
   );
 
   // 1. Active applicable administrator override
@@ -208,6 +213,8 @@ export function resolveFoodMarketPrice(options: {
       source_name: obs.source_name,
       source_observation_date: obs.source_observation_date,
       retrieved_at: obs.retrieved_at,
+      market_profile: obs.market_profile || 'mixed_market',
+      shop_name: obs.shop_name,
       effective_scope: sameDivision
         ? `${obs.division}${obs.district ? ` / ${obs.district}` : ''}${obs.market ? ` / ${obs.market}` : ''}`
         : `Reference (${obs.division} — non-local)`,
