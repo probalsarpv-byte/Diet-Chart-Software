@@ -1489,3 +1489,488 @@ export function approvePatientRecipeSnapshot(
     updated_at: new Date().toISOString(),
   };
 }
+
+// ── FINDING IX: TWO-PHASE ATOMIC RECIPE PERSISTENCE & REPLACEMENT LIFECYCLE ──
+
+export interface RecipeStorageAdapter {
+  getItem<T = any>(key: string): T | null;
+  setItem(key: string, value: any): boolean;
+  removeItem(key: string): boolean | void;
+}
+
+export interface PendingRecipeTransactionJournal {
+  tx_id: string;
+  patient_id: string;
+  visit_id: string;
+  status: 'prepared' | 'recovery_required';
+  plan_key: string;
+  history_key: string;
+  flex_key?: string;
+  before: {
+    plan: WeeklyDietPlan | null;
+    history: R9PatientRecipeRecord[];
+    flexible_rx_map?: Record<string, R9FlexiblePrescriptionSnapshot> | null;
+  };
+  after: {
+    plan: WeeklyDietPlan | null;
+    history: R9PatientRecipeRecord[];
+    flexible_rx_map?: Record<string, R9FlexiblePrescriptionSnapshot> | null;
+  };
+  reason?: string;
+  created_at: string;
+}
+
+export const RECIPE_HISTORY_STORAGE_KEY = 'shuddho_recipe_history';
+export const FLEXIBLE_RX_STORAGE_KEY = 'shuddho_flexible_rx';
+export const PENDING_RECIPE_TX_KEY = 'shuddho_tx_recipe_pending';
+
+export function getWeeklyPlanStorageKey(patientId: string, visitId: string): string {
+  return `shuddho_weekly_plan_${patientId}_${visitId}`;
+}
+
+export function getRecipeRecoveryFlagKey(patientId: string, visitId: string): string {
+  return `shuddho_recipe_recovery_${patientId}_${visitId}`;
+}
+
+export function hasUnresolvedRecipeRecoveryState(
+  storage: RecipeStorageAdapter,
+  patientId?: string,
+  visitId?: string
+): boolean {
+  if (patientId && visitId) {
+    const flag = storage.getItem<{ recovery_required?: boolean }>(getRecipeRecoveryFlagKey(patientId, visitId));
+    if (flag?.recovery_required === true) return true;
+  }
+  const journal = storage.getItem<PendingRecipeTransactionJournal>(PENDING_RECIPE_TX_KEY);
+  if (journal && journal.status === 'recovery_required') {
+    if (!patientId || !visitId || (journal.patient_id === patientId && journal.visit_id === visitId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function clearRecipeRecoveryState(
+  storage: RecipeStorageAdapter,
+  patientId: string,
+  visitId: string
+): boolean {
+  storage.removeItem(getRecipeRecoveryFlagKey(patientId, visitId));
+  const journal = storage.getItem<PendingRecipeTransactionJournal>(PENDING_RECIPE_TX_KEY);
+  if (journal && journal.patient_id === patientId && journal.visit_id === visitId) {
+    storage.removeItem(PENDING_RECIPE_TX_KEY);
+  }
+  return !hasUnresolvedRecipeRecoveryState(storage, patientId, visitId);
+}
+
+function rollbackJournaledRecipeTransaction(
+  storage: RecipeStorageAdapter,
+  journal: PendingRecipeTransactionJournal,
+  reason: string
+): { rolledBack: boolean; recoveryRequired: boolean } {
+  const verifyHistoryRollback = (): boolean => {
+    const wrote = storage.setItem(journal.history_key, journal.before.history);
+    if (!wrote) return false;
+    const rb = storage.getItem<R9PatientRecipeRecord[]>(journal.history_key);
+    return Array.isArray(rb) && JSON.stringify(rb) === JSON.stringify(journal.before.history);
+  };
+
+  const verifyPlanRollback = (): boolean => {
+    if (journal.after.plan === null && journal.before.plan === null) {
+      return true;
+    }
+    if (journal.before.plan !== null) {
+      const wrote = storage.setItem(journal.plan_key, journal.before.plan);
+      if (!wrote) return false;
+      const rb = storage.getItem<WeeklyDietPlan>(journal.plan_key);
+      return Boolean(
+        rb &&
+          rb.plan_id === journal.before.plan.plan_id &&
+          rb.version === journal.before.plan.version &&
+          computeDietChartSignature(rb) === computeDietChartSignature(journal.before.plan)
+      );
+    }
+    storage.removeItem(journal.plan_key);
+    return storage.getItem(journal.plan_key) === null;
+  };
+
+  const verifyFlexRollback = (): boolean => {
+    if (!journal.flex_key || journal.before.flexible_rx_map === undefined) return true;
+    if (journal.before.flexible_rx_map === null) {
+      storage.removeItem(journal.flex_key);
+      return storage.getItem(journal.flex_key) === null;
+    }
+    const wrote = storage.setItem(journal.flex_key, journal.before.flexible_rx_map);
+    if (!wrote) return false;
+    const rb = storage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>(journal.flex_key);
+    return Boolean(rb && JSON.stringify(rb) === JSON.stringify(journal.before.flexible_rx_map));
+  };
+
+  const hOk = verifyHistoryRollback();
+  const pOk = verifyPlanRollback();
+  const fOk = verifyFlexRollback();
+
+  if (hOk && pOk && fOk) {
+    storage.removeItem(PENDING_RECIPE_TX_KEY);
+    storage.removeItem(getRecipeRecoveryFlagKey(journal.patient_id, journal.visit_id));
+    return { rolledBack: true, recoveryRequired: false };
+  }
+
+  storage.setItem(getRecipeRecoveryFlagKey(journal.patient_id, journal.visit_id), {
+    recovery_required: true,
+    tx_id: journal.tx_id,
+    reason,
+    detected_at: new Date().toISOString(),
+  });
+  storage.setItem(PENDING_RECIPE_TX_KEY, {
+    ...journal,
+    status: 'recovery_required',
+    reason,
+  });
+  return { rolledBack: false, recoveryRequired: true };
+}
+
+export function recoverPendingRecipeTransaction(
+  storage: RecipeStorageAdapter,
+  patientId?: string,
+  visitId?: string
+): {
+  recovered: boolean;
+  recoveryRequired: boolean;
+  restoredPlan?: WeeklyDietPlan | null;
+  restoredHistory?: R9PatientRecipeRecord[];
+  restoredFlexibleRxMap?: Record<string, R9FlexiblePrescriptionSnapshot> | null;
+  error?: string;
+} {
+  const journal = storage.getItem<PendingRecipeTransactionJournal>(PENDING_RECIPE_TX_KEY);
+  if (!journal) {
+    const blocked = hasUnresolvedRecipeRecoveryState(storage, patientId, visitId);
+    return {
+      recovered: false,
+      recoveryRequired: blocked,
+      error: blocked ? 'Unresolved recipe persistence recovery state detected.' : undefined,
+    };
+  }
+
+  if (journal.status === 'recovery_required') {
+    const relevant = !patientId || !visitId || (journal.patient_id === patientId && journal.visit_id === visitId);
+    return {
+      recovered: false,
+      recoveryRequired: relevant,
+      error: relevant ? journal.reason || 'Unresolved recipe persistence recovery state detected.' : undefined,
+    };
+  }
+
+  const rb = rollbackJournaledRecipeTransaction(storage, journal, 'Crash/reload recovery of pending recipe transaction');
+  if (rb.rolledBack) {
+    return {
+      recovered: true,
+      recoveryRequired: false,
+      restoredPlan: journal.before.plan,
+      restoredHistory: journal.before.history,
+      restoredFlexibleRxMap: journal.before.flexible_rx_map ?? null,
+    };
+  }
+
+  return {
+    recovered: false,
+    recoveryRequired: true,
+    error: 'Pending recipe transaction could not be rolled back safely on startup; clinician recovery required.',
+  };
+}
+
+export function executeAtomicRecipeApplicationTransaction(options: {
+  storage: RecipeStorageAdapter;
+  patientId: string;
+  visitId: string;
+  nextPlan: WeeklyDietPlan | null;
+  nextHistory: R9PatientRecipeRecord[];
+  expectedRecordId: string;
+  nextFlexibleRxMap?: Record<string, R9FlexiblePrescriptionSnapshot> | null;
+  txId?: string;
+}):
+  | {
+      ok: true;
+      txId: string;
+      committedPlan: WeeklyDietPlan | null;
+      committedHistory: R9PatientRecipeRecord[];
+      committedFlexibleRxMap: Record<string, R9FlexiblePrescriptionSnapshot> | null;
+    }
+  | {
+      ok: false;
+      txId: string;
+      rolledBack: boolean;
+      recoveryRequired: boolean;
+      error: string;
+    } {
+  const { storage, patientId, visitId, nextPlan, nextHistory, expectedRecordId, nextFlexibleRxMap } = options;
+  const txId = options.txId || `tx_recipe_${Date.now()}`;
+
+  if (hasUnresolvedRecipeRecoveryState(storage, patientId, visitId)) {
+    return {
+      ok: false,
+      txId,
+      rolledBack: false,
+      recoveryRequired: true,
+      error: 'Recovery required from an earlier incomplete recipe transaction; release and recipe writes are blocked.',
+    };
+  }
+
+  const planKey = getWeeklyPlanStorageKey(patientId, visitId);
+  const beforePlan = storage.getItem<WeeklyDietPlan>(planKey);
+  const beforeHistory = storage.getItem<R9PatientRecipeRecord[]>(RECIPE_HISTORY_STORAGE_KEY) || [];
+  const beforeFlexMap = nextFlexibleRxMap
+    ? storage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>(FLEXIBLE_RX_STORAGE_KEY) || {}
+    : undefined;
+
+  const journal: PendingRecipeTransactionJournal = {
+    tx_id: txId,
+    patient_id: patientId,
+    visit_id: visitId,
+    status: 'prepared',
+    plan_key: planKey,
+    history_key: RECIPE_HISTORY_STORAGE_KEY,
+    flex_key: nextFlexibleRxMap ? FLEXIBLE_RX_STORAGE_KEY : undefined,
+    before: {
+      plan: beforePlan ? JSON.parse(JSON.stringify(beforePlan)) : null,
+      history: JSON.parse(JSON.stringify(beforeHistory)),
+      flexible_rx_map: beforeFlexMap !== undefined ? JSON.parse(JSON.stringify(beforeFlexMap)) : undefined,
+    },
+    after: {
+      plan: nextPlan ? JSON.parse(JSON.stringify(nextPlan)) : null,
+      history: JSON.parse(JSON.stringify(nextHistory)),
+      flexible_rx_map: nextFlexibleRxMap ? JSON.parse(JSON.stringify(nextFlexibleRxMap)) : undefined,
+    },
+    created_at: new Date().toISOString(),
+  };
+
+  const journalWrote = storage.setItem(PENDING_RECIPE_TX_KEY, journal);
+  const journalRb = journalWrote ? storage.getItem<PendingRecipeTransactionJournal>(PENDING_RECIPE_TX_KEY) : null;
+  if (!journalWrote || !journalRb || journalRb.tx_id !== txId) {
+    storage.removeItem(PENDING_RECIPE_TX_KEY);
+    return {
+      ok: false,
+      txId,
+      rolledBack: true,
+      recoveryRequired: false,
+      error: 'Failed to prepare durable atomic recipe transaction journal.',
+    };
+  }
+
+  if (nextPlan !== null) {
+    const planWrote = storage.setItem(planKey, nextPlan);
+    const rbPlan = planWrote ? storage.getItem<WeeklyDietPlan>(planKey) : null;
+    const planMatches = Boolean(
+      rbPlan &&
+        rbPlan.plan_id === nextPlan.plan_id &&
+        rbPlan.version === nextPlan.version &&
+        rbPlan.updated_at === nextPlan.updated_at &&
+        computeDietChartSignature(rbPlan) === computeDietChartSignature(nextPlan)
+    );
+    if (!planWrote || !planMatches) {
+      const rb = rollbackJournaledRecipeTransaction(storage, journal, 'Weekly Diet Plan persistence verification failed.');
+      return {
+        ok: false,
+        txId,
+        rolledBack: rb.rolledBack,
+        recoveryRequired: rb.recoveryRequired,
+        error: rb.recoveryRequired
+          ? 'CRITICAL PERSISTENCE FAILURE: Weekly Diet Plan write failed and rollback verification failed. Clinician recovery required.'
+          : 'Failed to persist updated Weekly Diet Plan cleanly; transaction rolled back.',
+      };
+    }
+  }
+
+  const histWrote = storage.setItem(RECIPE_HISTORY_STORAGE_KEY, nextHistory);
+  const rbHist = histWrote ? storage.getItem<R9PatientRecipeRecord[]>(RECIPE_HISTORY_STORAGE_KEY) : null;
+  const histMatches = Boolean(
+    Array.isArray(rbHist) &&
+      rbHist.length === nextHistory.length &&
+      rbHist.some(r => r.history_id === expectedRecordId && r.patient_id === patientId && r.visit_id === visitId)
+  );
+  if (!histWrote || !histMatches) {
+    const rb = rollbackJournaledRecipeTransaction(storage, journal, 'Patient Recipe History persistence verification failed.');
+    return {
+      ok: false,
+      txId,
+      rolledBack: rb.rolledBack,
+      recoveryRequired: rb.recoveryRequired,
+      error: rb.recoveryRequired
+        ? 'CRITICAL PERSISTENCE FAILURE: Patient Recipe History write failed and rollback verification failed. Clinician recovery required.'
+        : 'Failed to persist Patient Recipe History cleanly; Diet Plan & Recipe transaction rolled back atomically.',
+    };
+  }
+
+  if (nextFlexibleRxMap) {
+    const flexWrote = storage.setItem(FLEXIBLE_RX_STORAGE_KEY, nextFlexibleRxMap);
+    const rbFlex = flexWrote ? storage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>(FLEXIBLE_RX_STORAGE_KEY) : null;
+    if (!flexWrote || !rbFlex || JSON.stringify(rbFlex) !== JSON.stringify(nextFlexibleRxMap)) {
+      const rb = rollbackJournaledRecipeTransaction(storage, journal, 'Flexible Prescription invalidation persistence failed.');
+      return {
+        ok: false,
+        txId,
+        rolledBack: rb.rolledBack,
+        recoveryRequired: rb.recoveryRequired,
+        error: rb.recoveryRequired
+          ? 'CRITICAL PERSISTENCE FAILURE: Flexible Prescription invalidation failed and rollback verification failed. Clinician recovery required.'
+          : 'Failed to persist Flexible Prescription invalidation; recipe transaction rolled back atomically.',
+      };
+    }
+  }
+
+  storage.removeItem(PENDING_RECIPE_TX_KEY);
+  return {
+    ok: true,
+    txId,
+    committedPlan: nextPlan,
+    committedHistory: nextHistory,
+    committedFlexibleRxMap: nextFlexibleRxMap || null,
+  };
+}
+
+/**
+ * Rebinds verified approved recipes when genuine clinician Diet Plan approval advances
+ * plan version without changing underlying diet composition/portions, while preserving
+ * immutable original_plan_id/original_plan_version & leaving other visits untouched.
+ */
+export function reconcileApprovedRecipesOnPlanApproval(options: {
+  records: R9PatientRecipeRecord[];
+  patientId: string;
+  visitId: string;
+  previousPlanVersion: number;
+  approvedPlan: WeeklyDietPlan;
+  patient?: Partial<PatientProfile>;
+  flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
+  r5Contract?: R5NutritionAdjustmentContract;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  trafficLight?: TrafficLightResult;
+  foodPool?: FoodItem[];
+}): {
+  updatedRecords: R9PatientRecipeRecord[];
+  reboundCount: number;
+  staledCount: number;
+} {
+  const {
+    records,
+    patientId,
+    visitId,
+    previousPlanVersion,
+    approvedPlan,
+    patient,
+    flexiblePrescription,
+    r5Contract,
+    r7LabSummary,
+    trafficLight,
+    foodPool,
+  } = options;
+  const approvedSig = computeDietChartSignature(approvedPlan);
+  const nowIso = new Date().toISOString();
+  let reboundCount = 0;
+  let staledCount = 0;
+
+  const updatedRecords = records.map(rec => {
+    if (rec.patient_id !== patientId || rec.visit_id !== visitId || rec.plan_id !== approvedPlan.plan_id) {
+      return rec;
+    }
+    if (rec.status === 'archived' || rec.status === 'stale_needs_review') {
+      return rec;
+    }
+
+    const sigMatches = rec.source_diet_signature === approvedSig;
+    if (rec.status === 'draft') {
+      if (!sigMatches) {
+        staledCount += 1;
+        return {
+          ...rec,
+          status: 'stale_needs_review' as const,
+          is_approved: false,
+          reconciliation_status: 'requires_review' as const,
+          stale_reason: 'Diet plan composition changed prior to approval; recipe draft requires clinician review.',
+          updated_at: nowIso,
+        };
+      }
+      return rec;
+    }
+
+    if (rec.status === 'approved' && rec.is_approved) {
+      if (!sigMatches) {
+        staledCount += 1;
+        return {
+          ...rec,
+          status: 'stale_needs_review' as const,
+          is_approved: false,
+          reconciliation_status: 'requires_review' as const,
+          stale_reason: 'Diet plan composition changed before approval; previously approved recipe requires clinician re-review.',
+          updated_at: nowIso,
+        };
+      }
+
+      if (rec.plan_version === approvedPlan.version) {
+        return rec;
+      }
+
+      if (rec.plan_version === previousPlanVersion) {
+        const expectedFp = computeRecipeContentFingerprint(rec);
+        const hasValidFp = Boolean(rec.authorized_recipe_fingerprint && rec.authorized_recipe_fingerprint === expectedFp);
+        const hasReplaceProvenance =
+          rec.allocation_mode !== 'replace_meal_items' ||
+          Boolean(
+            rec.original_plan_id &&
+              typeof rec.original_plan_version === 'number' &&
+              Array.isArray(rec.original_source_items_snapshot) &&
+              rec.original_source_items_snapshot.length > 0 &&
+              rec.resulting_recipe_item_id
+          );
+        const reboundCandidate: R9PatientRecipeRecord = {
+          ...rec,
+          plan_version: approvedPlan.version,
+          updated_at: nowIso,
+        };
+        const authValid = patient
+          ? validatePatientRecipeAuthorization({
+              mode: 'report_projection',
+              record: reboundCandidate,
+              patient,
+              visitId,
+              weeklyDietPlan: approvedPlan,
+              flexiblePrescription,
+              existingHistory: records,
+              r5Contract,
+              r7LabSummary,
+              trafficLight,
+              foodPool,
+            }).ok
+          : true;
+
+        if (hasValidFp && hasReplaceProvenance && authValid) {
+          reboundCount += 1;
+          return reboundCandidate;
+        }
+
+        staledCount += 1;
+        return {
+          ...rec,
+          status: 'stale_needs_review' as const,
+          is_approved: false,
+          reconciliation_status: 'requires_review' as const,
+          stale_reason: 'Approved recipe failed rebinding verification against newly approved Diet Plan.',
+          updated_at: nowIso,
+        };
+      }
+
+      staledCount += 1;
+      return {
+        ...rec,
+        status: 'stale_needs_review' as const,
+        is_approved: false,
+        reconciliation_status: 'requires_review' as const,
+        stale_reason: `Recipe bound to superseded plan v${rec.plan_version} prior to v${approvedPlan.version} approval.`,
+        updated_at: nowIso,
+      };
+    }
+
+    return rec;
+  });
+
+  return { updatedRecords, reboundCount, staledCount };
+}

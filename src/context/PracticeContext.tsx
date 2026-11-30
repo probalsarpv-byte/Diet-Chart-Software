@@ -73,7 +73,13 @@ import {
   authorizeAndApprovePatientRecipe,
   computeDietChartSignature,
   deriveRecipesFromDietChart,
+  executeAtomicRecipeApplicationTransaction,
+  getRecipeRecoveryFlagKey,
+  hasUnresolvedRecipeRecoveryState,
   markStalePatientRecipesForDietChange,
+  RECIPE_HISTORY_STORAGE_KEY,
+  reconcileApprovedRecipesOnPlanApproval,
+  recoverPendingRecipeTransaction,
   upsertPatientRecipeRecord,
 } from '@/engine/r9/personalizedRecipeIntelligence';
 import {
@@ -383,6 +389,7 @@ export interface PracticeContextType {
     clinicianId?: string
   ) => { ok: boolean; reason?: string; record?: R9PatientRecipeRecord };
   togglePatientRecipeReportInclusion: (historyId: string, include: boolean) => void;
+  recipeRecoveryRequired: boolean;
 
   // R2 Backend & Multi-Tenancy Authentication
   authState: AuthState;
@@ -611,6 +618,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {}
     return [];
   });
+  const [recipeRecoveryRequired, setRecipeRecoveryRequired] = useState<boolean>(false);
 
   const [customRecipesMap, setCustomRecipesMap] = useState<Record<string, R8Recipe[]>>(() => {
     try {
@@ -2666,6 +2674,14 @@ function createTypedPlanningContextFallback(
       return false;
     }
 
+    if (hasUnresolvedRecipeRecoveryState(safeStorage, patient.id, activeVisitId) || recipeRecoveryRequired) {
+      const err = 'Unresolved recipe/diet persistence recovery state detected; clinician recovery verification required before plan approval.';
+      console.warn(`[Weekly Diet Plan Approval Blocked] ${err}`);
+      setWeeklyPlanApprovalError(err);
+      setRecipeRecoveryRequired(true);
+      return false;
+    }
+
     // 2. Clinician Authorization
     if (!validateClinicianCredentials(clinicianId)) {
       const err = 'Invalid licensed clinician credentials. Sign-off requires an authorized clinician with valid license/credentials.';
@@ -2725,7 +2741,12 @@ function createTypedPlanningContextFallback(
     // Step C — Persist-First Sequence
     const targetVisitId = weeklyDietPlan.visit_id || activeVisitId;
     const planKey = `shuddho_weekly_plan_${weeklyDietPlan.patient_id}_${targetVisitId}`;
+    const previousPlanVersion = weeklyDietPlan.version;
     const nextApprovedVersion = weeklyDietPlan.status === 'approved' ? weeklyDietPlan.version : weeklyDietPlan.version + 1;
+    const r7ForApproval = evaluateR7LaboratoryIntelligence({
+      patient,
+      visitId: targetVisitId,
+    });
 
     const planWithAuthorizedAlts: WeeklyDietPlan = {
       ...weeklyDietPlan,
@@ -2738,16 +2759,28 @@ function createTypedPlanningContextFallback(
           visitId: targetVisitId,
           trafficLight,
           r5NutritionContract,
-          r7LabSummary: evaluateR7LaboratoryIntelligence({
-            patient,
-            visitId: targetVisitId,
-          }),
+          r7LabSummary: r7ForApproval,
           foodPool: allFoods,
         })
       ),
     };
 
     const approvedPlan = approveWeeklyDietPlan(planWithAuthorizedAlts, clinicianId, notes);
+
+    // Reconcile approved recipes bound to the same plan & unchanged diet signature (version bump e.g. v2 -> v3)
+    const reconciledRecipes = reconcileApprovedRecipesOnPlanApproval({
+      records: allRecipeHistory,
+      patientId: patient.id,
+      visitId: targetVisitId,
+      previousPlanVersion,
+      approvedPlan,
+      patient,
+      flexiblePrescription: Object.values(flexibleRxMap).find(fx => fx.patient_id === patient.id && fx.visit_id === targetVisitId) || null,
+      r5Contract: r5NutritionContract,
+      r7LabSummary: r7ForApproval,
+      trafficLight,
+      foodPool: allFoods,
+    });
 
     // 1. Save to primary weekly plan storage
     const saveSucceeded = safeStorage.setItem(planKey, approvedPlan);
@@ -2765,6 +2798,28 @@ function createTypedPlanningContextFallback(
       console.error(`[Weekly Diet Plan Approval Persistence Error] ${err}`);
       setWeeklyPlanApprovalError(err);
       return false;
+    }
+
+    // 2b. Persist rebound/staled recipe history atomically with rollback if history write/verify fails
+    if (reconciledRecipes.reboundCount > 0 || reconciledRecipes.staledCount > 0) {
+      const histSaved = safeStorage.setItem(RECIPE_HISTORY_STORAGE_KEY, reconciledRecipes.updatedRecords);
+      const histReadBack = histSaved ? safeStorage.getItem<R9PatientRecipeRecord[]>(RECIPE_HISTORY_STORAGE_KEY) : null;
+      if (!histSaved || !Array.isArray(histReadBack) || histReadBack.length !== reconciledRecipes.updatedRecords.length) {
+        const rbOk = safeStorage.setItem(planKey, weeklyDietPlan);
+        if (!rbOk) {
+          safeStorage.setItem(getRecipeRecoveryFlagKey(patient.id, targetVisitId), {
+            recovery_required: true,
+            reason: 'Failed to persist reconciled recipe history and failed to roll back approved plan.',
+            detected_at: new Date().toISOString(),
+          });
+          setRecipeRecoveryRequired(true);
+        }
+        const err = 'Atomic persistence failed while updating Patient Recipe History on plan approval; plan approval rolled back.';
+        console.error(`[Weekly Diet Plan Approval Persistence Error] ${err}`);
+        setWeeklyPlanApprovalError(err);
+        return false;
+      }
+      setAllRecipeHistory(reconciledRecipes.updatedRecords);
     }
 
     // 3. Update saved_patients record in storage
@@ -2818,7 +2873,7 @@ function createTypedPlanningContextFallback(
     }
 
     return true;
-  }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult, allFoods, foodMap, savedPatients, currentClinician, trafficLight, r5NutritionContract]);
+  }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult, allFoods, foodMap, savedPatients, currentClinician, trafficLight, r5NutritionContract, allRecipeHistory, flexibleRxMap, recipeRecoveryRequired]);
 
   // -------------------------------------------------------------------
   // R4 Protocol Studio Orchestration & Lifecycle
@@ -3507,6 +3562,25 @@ function createTypedPlanningContextFallback(
     });
   }, [patient?.id, patient?.current_visit_id, currentVisit?.visit_id, currentVisit?.id, weeklyDietPlan, activeDietSignature]);
 
+  // Startup / visit-switch transaction recovery for pending two-phase recipe writes
+  useEffect(() => {
+    if (!patient?.id || typeof window === 'undefined') return;
+    const activeVId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
+    const recRes = recoverPendingRecipeTransaction(safeStorage, patient.id, activeVId);
+    if (recRes.recovered) {
+      if (recRes.restoredHistory) setAllRecipeHistory(recRes.restoredHistory);
+      if (recRes.restoredPlan) {
+        setWeeklyDietPlan(recRes.restoredPlan);
+        const d = recRes.restoredPlan.days?.[0];
+        if (d) setDietChart(d.meals);
+      }
+      if (recRes.restoredFlexibleRxMap) setFlexibleRxMap(recRes.restoredFlexibleRxMap);
+    }
+    setRecipeRecoveryRequired(
+      recRes.recoveryRequired || hasUnresolvedRecipeRecoveryState(safeStorage, patient.id, activeVId)
+    );
+  }, [patient?.id, patient?.current_visit_id, currentVisit?.visit_id, currentVisit?.id]);
+
   const derivePatientRecipesFromDiet = useCallback((dayNumber?: number): R9DietChartRecipeCandidate[] => {
     if (!weeklyDietPlan || !patient?.id) return [];
     const library = [...customRecipes, ...Object.values(r8RecipeDrafts || {}), ...ALL_REVIEWED_BD_RECIPES];
@@ -3538,6 +3612,13 @@ function createTypedPlanningContextFallback(
       return { ok: false, error: 'No active patient or weekly diet plan.' };
     }
     const visitId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
+    if (recipeRecoveryRequired || hasUnresolvedRecipeRecoveryState(safeStorage, patient.id, visitId)) {
+      setRecipeRecoveryRequired(true);
+      return {
+        ok: false,
+        error: 'Unresolved persistence recovery state blocks recipe operations until clinician recovery verification completes.',
+      };
+    }
     const applyRes = applyRecipeToMealSafely({
       weeklyDietPlan,
       dayNumber: options.dayNumber,
@@ -3559,17 +3640,6 @@ function createTypedPlanningContextFallback(
     }
 
     const resultingPlan = applyRes.updatedPlan || weeklyDietPlan;
-    if (applyRes.updatedPlan) {
-      if (!persistWeeklyPlan(applyRes.updatedPlan)) {
-        return { ok: false, error: 'Failed to persist updated Weekly Diet Plan; operation rolled back.' };
-      }
-      setWeeklyDietPlan(applyRes.updatedPlan);
-      const d = applyRes.updatedPlan.days.find(x => x.day_number === options.dayNumber) || applyRes.updatedPlan.days[0];
-      if (d) setDietChart(d.meals);
-      setPatient(prev => ({ ...prev, is_diet_plan_dirty: true }));
-      invalidateFlexibleRx('Diet Plan modified by recipe application.');
-    }
-
     const sig = computeDietChartSignature(resultingPlan);
     const upserted = upsertPatientRecipeRecord(allRecipeHistory, {
       patient_id: patient.id,
@@ -3596,13 +3666,50 @@ function createTypedPlanningContextFallback(
       is_approved: false,
       include_in_patient_report: false,
     });
-    if (!safeStorage.setItem('shuddho_recipe_history', upserted.list)) {
-      return { ok: false, error: 'Failed to persist Patient Recipe History locally.' };
+
+    const nextFlexMap =
+      applyRes.updatedPlan && activeFlexibleRx?.is_approved
+        ? {
+            ...flexibleRxMap,
+            [activeR9ConfigKey]: {
+              ...activeFlexibleRx,
+              status: 'requires_review' as const,
+              is_approved: false,
+              invalidated_at: new Date().toISOString(),
+              invalidation_reason: 'Diet Plan modified by recipe application.',
+              updated_at: new Date().toISOString(),
+            },
+          }
+        : undefined;
+
+    const txRes = executeAtomicRecipeApplicationTransaction({
+      storage: safeStorage,
+      patientId: patient.id,
+      visitId,
+      nextPlan: applyRes.updatedPlan || null,
+      nextHistory: upserted.list,
+      expectedRecordId: upserted.record.history_id,
+      nextFlexibleRxMap: nextFlexMap,
+    });
+    if (!txRes.ok) {
+      if (txRes.recoveryRequired) {
+        setRecipeRecoveryRequired(true);
+      }
+      return { ok: false, error: txRes.error };
+    }
+
+    // Commit React state ONLY after two-phase atomic storage persistence succeeds cleanly
+    if (applyRes.updatedPlan) {
+      setWeeklyDietPlan(applyRes.updatedPlan);
+      const d = applyRes.updatedPlan.days.find(x => x.day_number === options.dayNumber) || applyRes.updatedPlan.days[0];
+      if (d) setDietChart(d.meals);
+      setPatient(prev => ({ ...prev, is_diet_plan_dirty: true }));
+      if (nextFlexMap) setFlexibleRxMap(nextFlexMap);
     }
     setAllRecipeHistory(upserted.list);
 
     return { ok: true, record: upserted.record };
-  }, [weeklyDietPlan, patient, currentVisit, allRecipeHistory, activeFlexibleRx, r5NutritionContract, trafficLight, allFoods, persistWeeklyPlan, invalidateFlexibleRx]);
+  }, [weeklyDietPlan, patient, currentVisit, recipeRecoveryRequired, allRecipeHistory, activeFlexibleRx, flexibleRxMap, activeR9ConfigKey, r5NutritionContract, trafficLight, allFoods]);
 
   const approvePatientRecipeHistory = useCallback((historyId: string, clinicianId?: string) => {
     if (!patient?.id) {
@@ -5413,6 +5520,7 @@ function createTypedPlanningContextFallback(
         applyDerivedRecipeToDietPlan,
         approvePatientRecipeHistory,
         togglePatientRecipeReportInclusion,
+        recipeRecoveryRequired,
         weeklyPlanApprovalError,
         clearWeeklyPlanApprovalError,
         authState,
