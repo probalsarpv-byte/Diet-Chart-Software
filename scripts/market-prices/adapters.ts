@@ -115,7 +115,7 @@ export function parseMarketPriceCsv(options: {
     const pMin = row[idx('price_min')] ? Number(row[idx('price_min')]) : undefined;
     const pMax = row[idx('price_max')] ? Number(row[idx('price_max')]) : undefined;
     const refPrice = row[idx('reference_price', 'price')] ? Number(row[idx('reference_price', 'price')]) : undefined;
-    const obsDate = row[idx('observation_date', 'date')] || new Date().toISOString().slice(0, 10);
+    const obsDate = (row[idx('observation_date', 'date')] || '').trim();
 
     const checkPrice = refPrice ?? pMin ?? pMax ?? NaN;
     if (!Number.isFinite(checkPrice) || checkPrice <= 0) {
@@ -154,7 +154,7 @@ export function parseMarketPriceCsv(options: {
       price_max: pMax,
       reference_price: refPrice as number,
       weight_basis: mapping.purchase_basis,
-      verification_status: options.source_name === 'CSV_IMPORT' ? 'admin_reviewed' : 'official_verified',
+      verification_status: options.source_name === 'CSV_IMPORT' ? 'admin_reviewed' : 'govt_official_verified',
       mapping_confidence: mapping.mapping_confidence === 'exact' ? 'exact' : 'high',
       known_unit_weight_g: unitRaw === 'piece' && foodId === 'f_11_0001' ? 50 : unitRaw === 'piece' && foodId === 'f_11_0004' ? 65 : undefined,
     });
@@ -357,7 +357,7 @@ export function parseBazarDorRscToObservations(options: {
       price_max: pMax,
       reference_price: refPrice,
       weight_basis: mapping.purchase_basis,
-      verification_status: 'official_verified',
+      verification_status: 'aggregator_sourced',
       mapping_confidence: mapping.mapping_confidence === 'exact' ? 'exact' : 'high',
       liquid_density_g_per_ml: unit === 'L' ? 0.92 : undefined,
       known_unit_weight_g: unit === 'piece' && foodId === 'f_11_0001' ? 50 : undefined,
@@ -431,7 +431,7 @@ export function parseAgoraHtmlToObservations(options: {
       purchase_quantity: 1,
       reference_price: price,
       weight_basis: 'as_purchased',
-      verification_status: 'official_verified',
+      verification_status: 'direct_retailer_verified',
       mapping_confidence: 'high',
     });
     if (validated.valid && validated.normalized) accepted.push(validated.normalized);

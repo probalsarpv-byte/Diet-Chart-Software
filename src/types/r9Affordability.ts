@@ -39,12 +39,16 @@ export type R9PriceFreshnessStatus =
   | 'unpriced';
 
 export type R9PriceVerificationStatus =
-  | 'official_verified'
+  | 'govt_official_verified'
+  | 'direct_retailer_verified'
+  | 'aggregator_sourced'
   | 'admin_reviewed'
   | 'admin_override'
   | 'clinician_local'
   | 'patient_reported_local'
+  | 'provisional_seed'
   | 'staged_pending_review'
+  | 'unverified'
   | 'rejected';
 
 export interface R9BaselineClassificationRecord {

@@ -88,7 +88,9 @@ export function validatePriceObservation(raw: Partial<R9FoodPriceObservation>): 
     return { valid: false, reason: norm.reason || 'Unit normalization failed.' };
   }
 
-  const obsDate = raw.source_observation_date || new Date().toISOString().slice(0, 10);
+  const rawObsDate = raw.source_observation_date ? String(raw.source_observation_date).trim() : '';
+  const obsDate = rawObsDate && rawObsDate.toLowerCase() !== 'unknown' ? rawObsDate : '';
+  const idDateTag = obsDate || 'undated';
   const retrievedAt = raw.retrieved_at || new Date().toISOString();
 
   return {
@@ -96,7 +98,7 @@ export function validatePriceObservation(raw: Partial<R9FoodPriceObservation>): 
     normalized: {
       price_observation_id:
         raw.price_observation_id ||
-        `obs_${raw.food_id}_${raw.division.toLowerCase()}_${obsDate}_${raw.price_type}`,
+        `obs_${raw.food_id}_${raw.division.toLowerCase()}_${idDateTag}_${raw.price_type}`,
       food_id: raw.food_id,
       source_commodity_id: raw.source_commodity_id || raw.food_id,
       source_commodity_name: raw.source_commodity_name || raw.food_id,
@@ -125,7 +127,7 @@ export function validatePriceObservation(raw: Partial<R9FoodPriceObservation>): 
       weight_basis: raw.weight_basis || 'as_purchased',
       verification_status: raw.verification_status || 'admin_reviewed',
       mapping_confidence: raw.mapping_confidence || 'exact',
-      freshness_status: raw.freshness_status || 'fresh',
+      freshness_status: obsDate ? (raw.freshness_status || 'fresh') : 'unpriced',
       price_source_version: raw.price_source_version || 'manual-v1',
       created_by: raw.created_by || 'admin',
       reviewed_by: raw.reviewed_by,

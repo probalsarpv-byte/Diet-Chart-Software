@@ -3338,7 +3338,12 @@ function createTypedPlanningContextFallback(
 
   const applyR9ProposalAsDraft = useCallback((proposal: R9ProposalSubmission): R9ProposalApplyResult => {
     const activeVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';
-    const r7LabSummary = evaluateR7LaboratoryIntelligence({ patient, visitId: activeVisitId });
+    const storedLabs = getStoredAssessmentLabsForVisit(patient?.id, activeVisitId);
+    const r7LabSummary = evaluateR7LaboratoryIntelligence({
+      patient,
+      visitId: activeVisitId,
+      structuredEntries: storedLabs,
+    });
     const res = validateAndApplyProposalToWeeklyPlan({
       proposal,
       weeklyDietPlan,
@@ -3353,6 +3358,14 @@ function createTypedPlanningContextFallback(
       return { ok: false, reason: res.reason, failed_checks: res.failed_checks };
     }
 
+    if (!persistWeeklyPlan(res.updatedPlan)) {
+      return {
+        ok: false,
+        reason: 'Atomic persistence check failed while saving drafted Diet Plan; previous state preserved.',
+        failed_checks: ['Local storage write-back failed'],
+      };
+    }
+
     setWeeklyDietPlan(res.updatedPlan);
     if (res.updatedPlan.days[0]) setDietChart(res.updatedPlan.days[0].meals);
     setPatient(prev => ({ ...prev, is_diet_plan_dirty: true }));
@@ -3362,9 +3375,9 @@ function createTypedPlanningContextFallback(
       updated_plan_version: res.updatedPlan.version,
       applied_count: res.applied_count,
       draft_plan_id: res.updatedPlan.plan_id,
-      message_en: `Applied ${res.applied_count} validated R9 change(s) to draft plan; clinician reapproval required.`,
+      message_en: `Applied ${res.applied_count} validated R9 change(s) to draft plan v${res.updatedPlan.version}; clinician reapproval required.`,
     };
-  }, [currentVisit, patient, weeklyDietPlan, allFoods, trafficLight, r5NutritionContract, invalidateFlexibleRx]);
+  }, [currentVisit, patient, weeklyDietPlan, allFoods, trafficLight, r5NutritionContract, getStoredAssessmentLabsForVisit, persistWeeklyPlan, invalidateFlexibleRx]);
 
   const activePatientHouseholdsKey = patient?.id || 'default';
   const r9Households = useMemo<R9Household[]>(() => {

@@ -30,6 +30,7 @@ import {
 import {
   evaluateWeeklyPlanClinicalSafety,
   createPlanMealItem,
+  invalidateWeeklyPlanApproval,
   recalculateDayPlan,
 } from '../weeklyPlanner';
 import { BANGLA_AFFORDABILITY_LABELS } from './affordabilityClassification';
@@ -1575,6 +1576,9 @@ export function validateAndApplyProposalToWeeklyPlan(options: {
   if (!proposal || !proposal.proposal_id) {
     return { ok: false, reason: 'Missing proposal_id metadata.', failed_checks: ['Missing proposal_id'] };
   }
+  if (!proposal.created_at || !Number.isFinite(Date.parse(proposal.created_at))) {
+    return { ok: false, reason: 'Missing or malformed proposal.created_at timestamp.', failed_checks: ['Missing created_at'] };
+  }
   if (!weeklyDietPlan) {
     return { ok: false, reason: 'No active WeeklyDietPlan exists.', failed_checks: ['Missing WeeklyDietPlan'] };
   }
@@ -1595,12 +1599,39 @@ export function validateAndApplyProposalToWeeklyPlan(options: {
     return { ok: false, reason: 'No proposal changes to apply (no-op rejected).', failed_checks: ['Empty changes'] };
   }
 
+  const authoritativeMacros =
+    weeklyDietPlan.target_macros && weeklyDietPlan.target_macros.calories > 0
+      ? weeklyDietPlan.target_macros
+      : patient.calculated && !patient.calculated.is_unmeasured && patient.calculated.target_calories > 0
+      ? {
+          calories: patient.calculated.target_calories,
+          protein_g: patient.calculated.target_protein_g,
+          carbs_g: patient.calculated.target_carbs_g,
+          fat_g: patient.calculated.target_fat_g,
+        }
+      : null;
+  if (!authoritativeMacros) {
+    return {
+      ok: false,
+      reason: 'Missing authoritative weeklyDietPlan.target_macros or clinician-assessed patient targets; reconciliation required.',
+      failed_checks: ['Missing macro targets'],
+    };
+  }
+
   const greenIds = new Set((options.trafficLight?.green || []).map(f => f.id));
   const redIds = new Set((options.trafficLight?.red || []).map(f => f.id));
   const yellowIds = new Set((options.trafficLight?.yellow || []).map(f => f.id));
+  const seenTargets = new Set<string>();
 
   // Pre-validate every individual target & proposed food BEFORE touching any day
   for (const ch of proposal.changes) {
+    const targetKey = `${ch.day_number}:${ch.meal_id}:${ch.item_id}`;
+    if (seenTargets.has(targetKey)) {
+      failed.push(`Duplicate proposal change targeting (${targetKey}).`);
+      continue;
+    }
+    seenTargets.add(targetKey);
+
     const day = weeklyDietPlan.days.find(d => d.day_number === ch.day_number);
     const meal = day?.meals.find(m => m.id === ch.meal_id);
     const item = meal?.items.find(i => i.id === ch.item_id);
@@ -1616,12 +1647,20 @@ export function validateAndApplyProposalToWeeklyPlan(options: {
       failed.push(`Target item ${item.food_name_en} is recipe-derived; use Recipe Studio rather than single-food swap.`);
       continue;
     }
+    if (!Number.isFinite(ch.original_raw_g) || ch.original_raw_g <= 0) {
+      failed.push(`Malformed original_raw_g (${ch.original_raw_g}) for ${ch.item_id}.`);
+      continue;
+    }
     if (item.food_id !== ch.original_food_id || Math.abs((item.raw_weight_g || 0) - ch.original_raw_g) > 0.5) {
       failed.push(`Stale item state for ${item.id}: original food/quantity no longer matches.`);
       continue;
     }
     if (!Number.isFinite(ch.proposed_raw_g) || ch.proposed_raw_g <= 0) {
       failed.push(`Invalid non-positive quantity (${ch.proposed_raw_g}) for ${ch.item_id}.`);
+      continue;
+    }
+    if (ch.proposed_food_id === item.food_id && Math.abs(ch.proposed_raw_g - (item.raw_weight_g || 0)) < 0.01) {
+      failed.push(`No-op proposal change for ${item.id} (${item.food_name_en} at ${ch.proposed_raw_g}g unchanged).`);
       continue;
     }
     const propFood = foodMap.get(ch.proposed_food_id);
@@ -1636,9 +1675,14 @@ export function validateAndApplyProposalToWeeklyPlan(options: {
     const elig = evaluatePatientFoodEligibility(propFood, patient, {
       trafficLight: options.trafficLight,
       r5NutritionContract: options.r5Contract,
+      labSummary: options.r7LabSummary,
     });
-    if (!elig.is_safe_for_patient) {
-      failed.push(`${propFood.name_en}: ${elig.exclusion_reasons_en.join('; ')}`);
+    if (!elig.is_safe_for_patient || (options.trafficLight && (elig.traffic_status as string) === 'UNCLASSIFIED')) {
+      failed.push(
+        elig.exclusion_reasons_en.length
+          ? `${propFood.name_en}: ${elig.exclusion_reasons_en.join('; ')}`
+          : `Proposed food "${propFood.name_en}" is unclassified or ineligible for patient.`
+      );
     }
   }
 
@@ -1665,7 +1709,7 @@ export function validateAndApplyProposalToWeeklyPlan(options: {
 
     return recalculateDayPlan(
       { ...day, meals: nextMeals },
-      weeklyDietPlan.target_macros || { calories: 1600, protein_g: 60, carbs_g: 200, fat_g: 45 },
+      authoritativeMacros,
       patient as PatientProfile,
       pool
     );
@@ -1699,18 +1743,14 @@ export function validateAndApplyProposalToWeeklyPlan(options: {
     }
   }
 
-  const candidatePlan: WeeklyDietPlan = {
-    ...weeklyDietPlan,
-    days: nextDays,
-    status: weeklyDietPlan.status === 'approved' ? 'requires_review' : 'draft',
-    is_approved: false,
-    invalidated_at: weeklyDietPlan.status === 'approved' ? new Date().toISOString() : weeklyDietPlan.invalidated_at,
-    invalidation_reason:
-      weeklyDietPlan.status === 'approved'
-        ? `R9 proposal ${proposal.proposal_id} applied as draft`
-        : weeklyDietPlan.invalidation_reason,
-    updated_at: new Date().toISOString(),
-  };
+  const candidatePlan: WeeklyDietPlan = invalidateWeeklyPlanApproval(
+    {
+      ...weeklyDietPlan,
+      days: nextDays,
+      updated_at: new Date().toISOString(),
+    },
+    `R9 proposal ${proposal.proposal_id} applied as draft`
+  );
 
   const weeklySafety = evaluateWeeklyPlanClinicalSafety(
     patient as PatientProfile,

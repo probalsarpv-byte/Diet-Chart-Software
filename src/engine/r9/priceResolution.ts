@@ -163,7 +163,8 @@ export function resolveFoodMarketPrice(options: {
       const sameDistrict = district && obs.district && obs.district.toLowerCase() === district.toLowerCase();
       const sameDivision = obs.division.toLowerCase() === division.toLowerCase();
       let priority = 0;
-      if (sameMarket && isFreshOrRecent) priority = 90;
+      if (freshness === 'unpriced') priority = 5;
+      else if (sameMarket && isFreshOrRecent) priority = 90;
       else if (sameDistrict && isFreshOrRecent) priority = 80;
       else if (sameDivision && isFreshOrRecent) priority = 70;
       else if (isFreshOrRecent) priority = 50; // wider regional / national reference
@@ -176,7 +177,7 @@ export function resolveFoodMarketPrice(options: {
   if (scored.length > 0) {
     const best = scored[0];
     const obs = best.obs;
-    const isStale = best.freshness === 'stale' || best.freshness === 'very_stale';
+    const isStale = best.freshness === 'stale' || best.freshness === 'very_stale' || best.freshness === 'unpriced';
     const sameDivision = obs.division.toLowerCase() === division.toLowerCase();
     const resolution_tier = isStale
       ? 'stale_verified_reference'
