@@ -11,15 +11,32 @@ import {
   applyRecipeToMealSafely,
   approvePatientRecipeSnapshot,
   authorizeAndApprovePatientRecipe,
+  clearRecipeRecoveryState,
   computeDietChartSignature,
+  computeRecipeClinicalContextSignature,
+  computeRecipeContentFingerprint,
   deriveRecipesFromDietChart,
+  executeAtomicRecipeApplicationTransaction,
+  getRecipeRecoveryFlagKey,
+  getWeeklyPlanStorageKey,
+  hasUnresolvedRecipeRecoveryState,
   markStalePatientRecipesForDietChange,
+  PENDING_RECIPE_TX_KEY,
+  RECIPE_HISTORY_STORAGE_KEY,
+  RecipeStorageAdapter,
   recommendPersonalizedRecipes,
+  reconcileApprovedRecipesOnPlanApproval,
+  recoverPendingRecipeTransaction,
   upsertPatientRecipeRecord,
+  validatePatientRecipeAuthorization,
 } from '../src/engine/r9/personalizedRecipeIntelligence';
 import { buildR5NutritionAdjustmentContract } from '../src/engine/r5NutritionContract';
 import { resolveConflicts } from '../src/engine/conflictResolver';
-import { buildPatientReportProjection, validateReportReleaseEligibility } from '../src/engine/reports/dualReportEngine';
+import {
+  buildPatientReportProjection,
+  evaluateFlexiblePrescriptionReleaseAuth,
+  validateReportReleaseEligibility,
+} from '../src/engine/reports/dualReportEngine';
 import { approveWeeklyDietPlan } from '../src/engine/weeklyPlanner';
 import { calculateServingCostFromPrice, normalizePricePerUnit } from '../src/engine/r9/priceNormalization';
 import {
@@ -46,6 +63,8 @@ import {
   buildProposalSubmissionFromWeeklyOptResult,
   calculateDayPlanMarketCost,
   calculateWeeklyPlanMarketCost,
+  computeFlexibleRulesFingerprint,
+  computeFlexibleSnapshotContentFingerprint,
   optimizeDietAffordability,
   optimizeWeeklyDietAffordability,
   validateAndApplyProposalToWeeklyPlan,
@@ -1899,6 +1918,1152 @@ check('M01–M09 & P01–P07: Atomic proposal versioning, previous_approval inte
     mappings: snap.commodity_mappings,
   });
   assert.ok(agoraParsed.accepted.length === 1 && agoraParsed.accepted[0].verification_status === 'direct_retailer_verified');
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// FINAL SAFETY & DATA INTEGRITY CLOSURE TESTS (FINDINGS VI–IX)
+// ══════════════════════════════════════════════════════════════════════════════
+
+check('VI-01..VI-06: Flexible Prescription selection_fingerprint, no-silent-narrowing approval & release binding', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const ckdPatient = {
+    ...basePatient,
+    id: 'p_vi_01',
+    selected_conditions: ['t2d_ir' as any],
+    confirmed_allergies: ['shrimp'],
+    clinician_disallowed_foods: ['beef'],
+    calculated: {
+      bmr: 1350,
+      tdee: 1650,
+      target_calories: 1600,
+      target_protein_g: 55,
+      target_carbs_g: 200,
+      target_fat_g: 50,
+      is_unmeasured: false,
+    },
+  } as unknown as PatientProfile;
+  const r5Base = buildR5NutritionAdjustmentContract({ patient: ckdPatient });
+  const r5c = {
+    ...r5Base,
+    nutrient_constraints: {
+      ...r5Base.nutrient_constraints,
+      potassium_mg_max: 3500,
+    },
+  };
+  const tlVi = resolveConflicts(
+    R8_BASELINE_FOODS,
+    ckdPatient.selected_conditions,
+    [],
+    ckdPatient.confirmed_allergies,
+    ckdPatient.clinician_disallowed_foods,
+    [],
+    2,
+    r5c
+  );
+
+  // VI-01: Draft narrows unsafe options, records selection_fingerprint & approves cleanly
+  const draft = buildFlexiblePrescriptionDraft({
+    patient: ckdPatient,
+    visitId: 'vis_r9_01',
+    mode: 'flexible',
+    trafficLight: tlVi as any,
+    r5_contract: r5c,
+    snapshot: snap,
+    division: 'Dhaka',
+  });
+  assert.ok(draft.selection_fingerprint && draft.selection_fingerprint.length > 10);
+  const appOk = approveFlexiblePrescriptionSnapshot({
+    draft,
+    clinicianId: 'Dr. Tariqul Islam, MD',
+    clinicianRole: 'CLINICAL_DIRECTOR',
+    patient: ckdPatient,
+    visitId: 'vis_r9_01',
+    r5_contract: r5c,
+  });
+  assert.equal(appOk.ok, true);
+  if (!appOk.ok) throw new Error('Expected clean flexible draft approval');
+  assert.equal(appOk.approved.is_approved, true);
+  assert.equal(appOk.approved.selection_fingerprint, computeFlexibleSnapshotContentFingerprint(appOk.approved));
+
+  const relOk = evaluateFlexiblePrescriptionReleaseAuth({
+    flexRx: appOk.approved,
+    patient: ckdPatient,
+    effectiveVisitId: 'vis_r9_01',
+    r5NutritionContract: r5c,
+  });
+  assert.equal(relOk.authorized, true);
+
+  // VI-02: Tampered draft requiring silent modification MUST reject with requires_clinician_reauthorization + corrected_draft
+  const banana = R8_BASELINE_FOODS.find(f => f.name_en.toLowerCase().includes('spinach') || f.name_en.toLowerCase().includes('banana')) || R8_BASELINE_FOODS[0];
+  const tamperedRules = draft.meal_rules.map((r, idx) =>
+    idx === 0
+      ? {
+          ...r,
+          authorized_options: [
+            ...r.authorized_options,
+            {
+              ...r.authorized_options[0],
+              food_id: banana.id,
+              name_bn: banana.name_bn,
+              name_en: banana.name_en,
+              raw_weight_g: 1500,
+              max_portion_g: 2000,
+              traffic_light: 'GREEN' as const,
+            },
+          ],
+        }
+      : r
+  );
+  const tamperedDraft = {
+    ...draft,
+    meal_rules: tamperedRules,
+    rules_fingerprint: computeFlexibleRulesFingerprint(tamperedRules),
+  };
+  tamperedDraft.selection_fingerprint = computeFlexibleSnapshotContentFingerprint(tamperedDraft);
+
+  const appReject = approveFlexiblePrescriptionSnapshot({
+    draft: tamperedDraft,
+    clinicianId: 'Dr. Tariqul Islam, MD',
+    clinicianRole: 'CLINICAL_DIRECTOR',
+    patient: ckdPatient,
+    visitId: 'vis_r9_01',
+    r5_contract: r5c,
+  });
+  assert.equal(appReject.ok, false);
+  if (appReject.ok) throw new Error('Expected tampered draft rejection');
+  assert.equal(appReject.requires_clinician_reauthorization, true);
+  assert.ok(appReject.corrected_draft);
+  assert.equal(appReject.corrected_draft.is_approved, false);
+  assert.equal(appReject.corrected_draft.status, 'draft');
+
+  // VI-03 & VI-04: Forging is_approved=true or excessive carb load blocks evaluateFlexiblePrescriptionReleaseAuth
+  const forgedApproved = { ...tamperedDraft, status: 'approved' as const, is_approved: true };
+  const relTampered = evaluateFlexiblePrescriptionReleaseAuth({
+    flexRx: forgedApproved,
+    patient: ckdPatient,
+    effectiveVisitId: 'vis_r9_01',
+    r5NutritionContract: r5c,
+  });
+  assert.equal(relTampered.authorized, false);
+
+  const highCarbRice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const carbExcessRules = draft.meal_rules.map((r, idx) =>
+    idx === 0
+      ? {
+          ...r,
+          carbohydrate_consistency_required: true,
+          authorized_options: [
+            {
+              ...r.authorized_options[0],
+              food_id: highCarbRice.id,
+              name_bn: highCarbRice.name_bn,
+              name_en: highCarbRice.name_en,
+              raw_weight_g: 220,
+              max_portion_g: 250,
+              traffic_light: 'GREEN' as const,
+            },
+          ],
+        }
+      : r
+  );
+  const carbSpace = validateFlexibleSelectionSpace({
+    patient: ckdPatient,
+    mealRules: carbExcessRules,
+    r5Contract: r5c,
+    allowNarrowing: false,
+  });
+  assert.equal(carbSpace.safetyCompliant, false);
+
+  // VI-05: Resubmitting explicit corrected_draft passes approval & release
+  const appCorrected = approveFlexiblePrescriptionSnapshot({
+    draft: appReject.corrected_draft,
+    clinicianId: 'Dr. Tariqul Islam, MD',
+    clinicianRole: 'CLINICAL_DIRECTOR',
+    patient: ckdPatient,
+    visitId: 'vis_r9_01',
+    r5_contract: r5c,
+  });
+  assert.equal(appCorrected.ok, true);
+
+  // VI-06: Missing selection_fingerprint fails evaluateFlexiblePrescriptionReleaseAuth
+  const noFp = { ...appOk.approved, selection_fingerprint: undefined };
+  assert.equal(
+    evaluateFlexiblePrescriptionReleaseAuth({
+      flexRx: noFp,
+      patient: ckdPatient,
+      effectiveVisitId: 'vis_r9_01',
+      r5NutritionContract: r5c,
+    }).authorized,
+    false
+  );
+});
+
+check('VII-01..VII-08: Strict ingredient reconciliation, zero trace-spice exemption, water fluid-limit & seasoning allowance', () => {
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const fish = R8_BASELINE_FOODS.find(f => f.id === 'f_09_0005')!;
+  const oil = R8_BASELINE_FOODS.find(f => f.id === 'f_13_0008') || R8_BASELINE_FOODS.find(f => f.category === 'fat_oil')!;
+  const saltedButter = R8_BASELINE_FOODS.find(f => f.id === 'f_13_0001')!;
+  const cumin = R8_BASELINE_FOODS.find(f => f.id === 'f_07_0008')!;
+  const chilli = R8_BASELINE_FOODS.find(f => f.id === 'f_07_0003')!;
+  const water = R8_BASELINE_FOODS.find(f => f.id === 'f_14_0010')!;
+
+  const plan: WeeklyDietPlan = {
+    plan_id: 'plan_vii',
+    patient_id: basePatient.id,
+    visit_id: 'vis_r9_01',
+    version: 1,
+    schema_version: 2,
+    status: 'approved',
+    is_approved: true,
+    overall_safety_status: 'SAFE',
+    target_macros: { calories: 1500, protein_g: 55, carbs_g: 190, fat_g: 40 },
+    created_at: '2026-11-30T00:00:00Z',
+    updated_at: '2026-11-30T00:00:00Z',
+    days: [{
+      day_number: 1,
+      day_name_bn: '১ম দিন',
+      day_name_en: 'Day 1',
+      safety_decision: 'SAFE',
+      summary: {} as any,
+      meals: [{
+        id: 'lunch',
+        meal_type: 'lunch',
+        title_bn: 'দুপুর',
+        title_en: 'Lunch',
+        target_time: '13:00',
+        meal_calories: 500,
+        meal_protein_g: 25,
+        meal_carbs_g: 75,
+        meal_fat_g: 6,
+        items: [
+          { id: 'it_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          { id: 'it_fish', food_id: fish.id, food_name_bn: fish.name_bn, food_name_en: fish.name_en, category: 'protein', raw_weight_g: 100, cooked_weight_g: 80, cooked_display_bn: '', cooked_display_en: '', kcal: 110, protein_g: 18, carbs_g: 0, fat_g: 2, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          { id: 'it_oil', food_id: oil.id, food_name_bn: oil.name_bn, food_name_en: oil.name_en, category: 'fat_oil', raw_weight_g: 5, cooked_weight_g: 5, cooked_display_bn: '', cooked_display_en: '', kcal: 45, protein_g: 0, carbs_g: 0, fat_g: 5, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+        ],
+      } as any],
+    }],
+  };
+
+  // VII-01: Unprescribed spice / salted butter strictly rejected in preparation_only + offers add_additional_recipe draft
+  for (const unprescribed of [saltedButter, cumin, chilli]) {
+    const res = applyRecipeToMealSafely({
+      weeklyDietPlan: plan,
+      dayNumber: 1,
+      mealId: 'lunch',
+      recipe: {
+        ...ALL_REVIEWED_BD_RECIPES[0],
+        recipe_id: `rec_unp_${unprescribed.id}`,
+        servings: 1,
+        final_cooked_yield_g: 0,
+        ingredients: [
+          { food_id: fish.id, raw_weight_g: 100, edible_portion_applied: true },
+          { food_id: unprescribed.id, raw_weight_g: 2, edible_portion_applied: true },
+        ],
+      },
+      prescribedServings: 1,
+      mode: 'preparation_only',
+      allocationLedger: [
+        { day_number: 1, meal_id: 'lunch', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 100 },
+      ],
+      patient: basePatient,
+    });
+    assert.equal(res.ok, false);
+    if (res.ok) throw new Error('Expected rejection');
+    assert.equal(res.suggestedModifiedDraft?.mode, 'add_additional_recipe');
+  }
+
+  // VII-02: Plain non-nutritive drinking water allowed when NO fluid limit, REJECTED under fluid restriction
+  const waterRecipe = {
+    ...ALL_REVIEWED_BD_RECIPES[0],
+    recipe_id: 'rec_water_fish',
+    servings: 1,
+    final_cooked_yield_g: 0,
+    ingredients: [
+      { food_id: fish.id, raw_weight_g: 100, edible_portion_applied: true },
+      { food_id: water.id, raw_weight_g: 120, edible_portion_applied: true },
+    ],
+  };
+  const waterOk = applyRecipeToMealSafely({
+    weeklyDietPlan: plan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: waterRecipe,
+    prescribedServings: 1,
+    mode: 'preparation_only',
+    allocationLedger: [
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 100 },
+    ],
+    patient: basePatient,
+  });
+  assert.equal(waterOk.ok, true);
+
+  const fluidRestrictedPatient = {
+    ...basePatient,
+    selected_conditions: ['ckd_stage_4' as any],
+    fluid_restriction_ml: 1000,
+  } as unknown as PatientProfile;
+  const r5FluidBase = buildR5NutritionAdjustmentContract({ patient: fluidRestrictedPatient });
+  const r5Fluid = {
+    ...r5FluidBase,
+    nutrient_constraints: {
+      ...r5FluidBase.nutrient_constraints,
+      fluid_ml_max: 1000,
+    },
+  };
+  const waterBlocked = applyRecipeToMealSafely({
+    weeklyDietPlan: plan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: waterRecipe,
+    prescribedServings: 1,
+    mode: 'preparation_only',
+    allocationLedger: [
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 100 },
+    ],
+    patient: fluidRestrictedPatient,
+    r5Contract: r5Fluid,
+  });
+  assert.equal(waterBlocked.ok, false);
+
+  // VII-03, VII-04, VII-05: Missing ledger, partial ledger, or imprecise weight rejected
+  const noLedger = applyRecipeToMealSafely({
+    weeklyDietPlan: plan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: { ...ALL_REVIEWED_BD_RECIPES[0], servings: 1, final_cooked_yield_g: 0, ingredients: [{ food_id: fish.id, raw_weight_g: 100, edible_portion_applied: true }] },
+    prescribedServings: 1,
+    mode: 'preparation_only',
+    patient: basePatient,
+  });
+  assert.equal(noLedger.ok, false);
+
+  const partialLedger = applyRecipeToMealSafely({
+    weeklyDietPlan: plan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: {
+      ...ALL_REVIEWED_BD_RECIPES[0],
+      servings: 1,
+      final_cooked_yield_g: 0,
+      ingredients: [
+        { food_id: fish.id, raw_weight_g: 100, edible_portion_applied: true },
+        { food_id: oil.id, raw_weight_g: 5, edible_portion_applied: true },
+      ],
+    },
+    prescribedServings: 1,
+    mode: 'preparation_only',
+    allocationLedger: [
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 100 },
+    ],
+    patient: basePatient,
+  });
+  assert.equal(partialLedger.ok, false);
+
+  const wrongWeightLedger = applyRecipeToMealSafely({
+    weeklyDietPlan: plan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: { ...ALL_REVIEWED_BD_RECIPES[0], servings: 1, final_cooked_yield_g: 0, ingredients: [{ food_id: fish.id, raw_weight_g: 100, edible_portion_applied: true }] },
+    prescribedServings: 1,
+    mode: 'preparation_only',
+    allocationLedger: [
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 95 },
+    ],
+    patient: basePatient,
+  });
+  assert.equal(wrongWeightLedger.ok, false);
+
+  // VII-06 & VII-07 & VII-08: Explicit clinician seasoning allowance passes up to cumulative limit; wrong day/meal rejected
+  const allowanceOk = applyRecipeToMealSafely({
+    weeklyDietPlan: plan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: {
+      ...ALL_REVIEWED_BD_RECIPES[0],
+      recipe_id: 'rec_cumin_allow',
+      servings: 1,
+      final_cooked_yield_g: 0,
+      ingredients: [
+        { food_id: fish.id, raw_weight_g: 100, edible_portion_applied: true },
+        { food_id: cumin.id, raw_weight_g: 1.5, edible_portion_applied: true },
+      ],
+    },
+    prescribedServings: 1,
+    mode: 'preparation_only',
+    allocationLedger: [
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 100 },
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'allow_cumin', clinician_seasoning_allowance_id: 'allow_cumin', food_id: cumin.id, food_name_en: cumin.name_en, prescribed_raw_g: 2, allocated_to_recipe_raw_g: 1.5 },
+    ],
+    authorizedSeasoningAllowances: [{ allowance_id: 'allow_cumin', food_id: cumin.id, food_name_en: cumin.name_en, max_raw_g: 2 }],
+    patient: basePatient,
+  });
+  assert.equal(allowanceOk.ok, true);
+
+  const wrongMealLedger = applyRecipeToMealSafely({
+    weeklyDietPlan: plan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: { ...ALL_REVIEWED_BD_RECIPES[0], servings: 1, final_cooked_yield_g: 0, ingredients: [{ food_id: fish.id, raw_weight_g: 100, edible_portion_applied: true }] },
+    prescribedServings: 1,
+    mode: 'preparation_only',
+    allocationLedger: [
+      { day_number: 1, meal_id: 'dinner', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 100 },
+    ],
+    patient: basePatient,
+  });
+  assert.equal(wrongMealLedger.ok, false);
+});
+
+check('VIII-01..VIII-10: Mandatory authorization provenance, role validation, Check 15 release gate & scaled patient report', () => {
+  const snap = getInitialR9PriceSnapshot();
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const fish = R8_BASELINE_FOODS.find(f => f.id === 'f_09_0005')!;
+  const oil = R8_BASELINE_FOODS.find(f => f.id === 'f_13_0008') || R8_BASELINE_FOODS.find(f => f.category === 'fat_oil')!;
+  const patientAuth = {
+    ...basePatient,
+    id: 'p_viii',
+    current_visit_id: 'vis_viii',
+    calculated: { bmr: 1200, tdee: 1650, target_calories: 1550, target_protein_g: 60, target_carbs_g: 230, target_fat_g: 25, is_unmeasured: false },
+  } as unknown as PatientProfile;
+
+  const planV1: WeeklyDietPlan = {
+    plan_id: 'plan_viii',
+    patient_id: patientAuth.id,
+    visit_id: 'vis_viii',
+    version: 1,
+    schema_version: 2,
+    status: 'approved',
+    is_approved: true,
+    approved_by: 'Dr. Tariqul Islam, MD',
+    overall_safety_status: 'SAFE',
+    target_macros: { calories: 1550, protein_g: 60, carbs_g: 230, fat_g: 25 },
+    created_at: '2026-11-30T00:00:00Z',
+    updated_at: '2026-11-30T00:00:00Z',
+    days: [{
+      day_number: 1,
+      day_name_bn: '১ম দিন',
+      day_name_en: 'Day 1',
+      safety_decision: 'SAFE',
+      summary: { calories: 1587, protein_g: 60.5, carbs_g: 228, fat_g: 22 } as any,
+      meals: [
+        {
+          id: 'breakfast',
+          meal_type: 'breakfast',
+          title_bn: 'সকাল',
+          title_en: 'Breakfast',
+          target_time: '08:00',
+          meal_calories: 544,
+          meal_protein_g: 18,
+          meal_carbs_g: 76,
+          meal_fat_g: 7,
+          items: [
+            { id: 'it_bk_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_bk_fish', food_id: fish.id, food_name_bn: fish.name_bn, food_name_en: fish.name_en, category: 'protein', raw_weight_g: 100, cooked_weight_g: 80, cooked_display_bn: '', cooked_display_en: '', kcal: 110, protein_g: 11.5, carbs_g: 0, fat_g: 2, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_bk_oil', food_id: oil.id, food_name_bn: oil.name_bn, food_name_en: oil.name_en, category: 'fat_oil', raw_weight_g: 10, cooked_weight_g: 10, cooked_display_bn: '', cooked_display_en: '', kcal: 90, protein_g: 0, carbs_g: 0, fat_g: 5, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          ],
+        } as any,
+        {
+          id: 'lunch',
+          meal_type: 'lunch',
+          title_bn: 'দুপুর',
+          title_en: 'Lunch',
+          target_time: '13:00',
+          meal_calories: 499,
+          meal_protein_g: 24.5,
+          meal_carbs_g: 76,
+          meal_fat_g: 7.4,
+          items: [
+            { id: 'it_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_fish', food_id: fish.id, food_name_bn: fish.name_bn, food_name_en: fish.name_en, category: 'protein', raw_weight_g: 100, cooked_weight_g: 80, cooked_display_bn: '', cooked_display_en: '', kcal: 110, protein_g: 18, carbs_g: 0, fat_g: 2, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_oil', food_id: oil.id, food_name_bn: oil.name_bn, food_name_en: oil.name_en, category: 'fat_oil', raw_weight_g: 5, cooked_weight_g: 5, cooked_display_bn: '', cooked_display_en: '', kcal: 45, protein_g: 0, carbs_g: 0, fat_g: 5, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          ],
+        } as any,
+        {
+          id: 'dinner',
+          meal_type: 'dinner',
+          title_bn: 'রাত',
+          title_en: 'Dinner',
+          target_time: '20:00',
+          meal_calories: 544,
+          meal_protein_g: 18,
+          meal_carbs_g: 76,
+          meal_fat_g: 7.4,
+          items: [
+            { id: 'it_dn_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_dn_fish', food_id: fish.id, food_name_bn: fish.name_bn, food_name_en: fish.name_en, category: 'protein', raw_weight_g: 100, cooked_weight_g: 80, cooked_display_bn: '', cooked_display_en: '', kcal: 110, protein_g: 11.5, carbs_g: 0, fat_g: 2, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_dn_oil', food_id: oil.id, food_name_bn: oil.name_bn, food_name_en: oil.name_en, category: 'fat_oil', raw_weight_g: 10, cooked_weight_g: 10, cooked_display_bn: '', cooked_display_en: '', kcal: 90, protein_g: 0, carbs_g: 0, fat_g: 5, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          ],
+        } as any,
+      ],
+    }],
+  };
+
+  // VIII-01: Missing or invalid prescribed_servings is never coerced to ?? 1 and is blocked at approval & projection
+  const noServingsUpsert = upsertPatientRecipeRecord([], {
+    patient_id: patientAuth.id,
+    visit_id: 'vis_viii',
+    plan_id: planV1.plan_id,
+    plan_version: 1,
+    source_diet_signature: computeDietChartSignature(planV1),
+    recipe: ALL_REVIEWED_BD_RECIPES[0],
+    origin: 'custom_builder',
+    allocation_mode: 'add_additional_recipe',
+    linked_day_number: 1,
+    linked_meal_id: 'lunch',
+    prescribed_servings: undefined as any,
+    status: 'draft',
+    is_approved: false,
+    include_in_patient_report: false,
+  });
+  assert.equal(noServingsUpsert.record.prescribed_servings, undefined);
+  assert.equal(
+    authorizeAndApprovePatientRecipe({
+      record: noServingsUpsert.record,
+      clinicianId: 'Dr. Tariqul Islam, MD',
+      clinicianRole: 'CLINICAL_DIRECTOR',
+      patient: patientAuth,
+      visitId: 'vis_viii',
+      weeklyDietPlan: planV1,
+    }).ok,
+    false
+  );
+  assert.equal(
+    validatePatientRecipeAuthorization({
+      mode: 'report_projection',
+      record: { ...noServingsUpsert.record, status: 'approved', is_approved: true, approved_by: 'Dr. Tariqul Islam, MD' },
+      patient: patientAuth,
+      visitId: 'vis_viii',
+      weeklyDietPlan: planV1,
+    }).ok,
+    false
+  );
+
+  // Build valid add_additional_recipe plan item + record
+  const recBatch = {
+    ...ALL_REVIEWED_BD_RECIPES[0],
+    recipe_id: 'rec_viii_batch',
+    servings: 4,
+    final_cooked_yield_g: 0,
+    ingredients: [{ food_id: fish.id, raw_weight_g: 200, edible_portion_applied: true }],
+  };
+  const addRes = applyRecipeToMealSafely({
+    weeklyDietPlan: planV1,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: recBatch,
+    prescribedServings: 1.5,
+    mode: 'add_additional_recipe',
+    patient: patientAuth,
+  });
+  assert.equal(addRes.ok, true);
+  if (!addRes.ok || !addRes.updatedPlan) throw new Error('Expected addRes success');
+  const planAddedApproved = approveWeeklyDietPlan(addRes.updatedPlan, 'Dr. Tariqul Islam, MD', 'Approve recipe item plan');
+  const sigAdded = computeDietChartSignature(planAddedApproved);
+
+  const recDraft = upsertPatientRecipeRecord([], {
+    patient_id: patientAuth.id,
+    visit_id: 'vis_viii',
+    plan_id: planAddedApproved.plan_id,
+    plan_version: planAddedApproved.version,
+    source_diet_signature: sigAdded,
+    recipe: recBatch,
+    origin: 'custom_builder',
+    allocation_mode: 'add_additional_recipe',
+    linked_day_number: 1,
+    linked_meal_id: 'lunch',
+    resulting_recipe_item_id: addRes.resultingRecipeItemId,
+    prescribed_servings: 1.5,
+    status: 'draft',
+    is_approved: false,
+    include_in_patient_report: false,
+  }).record;
+
+  // VIII-02 & VIII-06: Placeholder clinicians, ASSISTANT_DIETITIAN & legacy helper rejected
+  for (const badId of ['CLINICIAN_VERIFIED', 'DR_RECIPE_MD', 'doctor', 'ab']) {
+    const r = authorizeAndApprovePatientRecipe({
+      record: recDraft,
+      clinicianId: badId,
+      clinicianRole: 'CLINICAL_DIRECTOR',
+      patient: patientAuth,
+      visitId: 'vis_viii',
+      weeklyDietPlan: planAddedApproved,
+    });
+    assert.equal(r.ok, false);
+  }
+  assert.equal(
+    authorizeAndApprovePatientRecipe({
+      record: recDraft,
+      clinicianId: 'Assistant Demo User',
+      clinicianRole: 'ASSISTANT_DIETITIAN',
+      patient: patientAuth,
+      visitId: 'vis_viii',
+      weeklyDietPlan: planAddedApproved,
+    }).ok,
+    false
+  );
+  const legacyRes = approvePatientRecipeSnapshot(recDraft, 'Dr. Tariqul Islam, MD');
+  assert.equal(legacyRes.status, 'stale_needs_review');
+  assert.equal(legacyRes.is_approved, false);
+
+  // VIII-09 before recipe approval: Check 15 MUST block Patient Report when prescribed is_recipe_item lacks active approval
+  const relBlockedNoRec = validateReportReleaseEligibility({
+    patient: patientAuth,
+    plan: planAddedApproved,
+    weeklyDietPlan: planAddedApproved,
+    patientRecipeHistory: [recDraft],
+  });
+  assert.equal(relBlockedNoRec.isEligible, false);
+
+  // VIII-03 & VIII-04: Valid licensed clinician succeeds and stamps fingerprints
+  const authOk = authorizeAndApprovePatientRecipe({
+    record: recDraft,
+    clinicianId: 'Dr. Tariqul Islam, MD',
+    clinicianRole: 'CLINICAL_DIRECTOR',
+    patient: patientAuth,
+    visitId: 'vis_viii',
+    weeklyDietPlan: planAddedApproved,
+  });
+  assert.equal(authOk.ok, true);
+  if (!authOk.ok) throw new Error('Expected valid authorization');
+  assert.ok(authOk.record.authorized_recipe_fingerprint);
+  assert.ok(authOk.record.clinical_context_signature);
+
+  // VIII-04 missing resulting_recipe_item_id rejected
+  assert.equal(
+    authorizeAndApprovePatientRecipe({
+      record: { ...recDraft, resulting_recipe_item_id: undefined },
+      clinicianId: 'Dr. Tariqul Islam, MD',
+      clinicianRole: 'CLINICAL_DIRECTOR',
+      patient: patientAuth,
+      visitId: 'vis_viii',
+      weeklyDietPlan: planAddedApproved,
+    }).ok,
+    false
+  );
+
+  // VIII-05: Flexible-linked recipe validates provenance & authorized options
+  const r5Eight = buildR5NutritionAdjustmentContract({ patient: patientAuth });
+  const tlEight = resolveConflicts(
+    R8_BASELINE_FOODS,
+    patientAuth.selected_conditions,
+    [],
+    patientAuth.confirmed_allergies,
+    patientAuth.clinician_disallowed_foods,
+    [],
+    2,
+    r5Eight
+  );
+  const flexDraft = buildFlexiblePrescriptionDraft({
+    patient: patientAuth,
+    visitId: 'vis_viii',
+    mode: 'flexible',
+    trafficLight: tlEight as any,
+    r5_contract: r5Eight,
+    snapshot: snap,
+    division: 'Dhaka',
+  });
+  const flexApp = approveFlexiblePrescriptionSnapshot({
+    draft: flexDraft,
+    clinicianId: 'Dr. Tariqul Islam, MD',
+    clinicianRole: 'CLINICAL_DIRECTOR',
+    patient: patientAuth,
+    visitId: 'vis_viii',
+    r5_contract: r5Eight,
+  });
+  assert.equal(flexApp.ok, true);
+  if (!flexApp.ok) throw new Error('Expected flex approve');
+  const firstFlexOpt = flexApp.approved.meal_rules[0].authorized_options[0];
+  const flexLinkedRec = upsertPatientRecipeRecord([], {
+    patient_id: patientAuth.id,
+    visit_id: 'vis_viii',
+    plan_id: 'no_plan',
+    plan_version: 0,
+    source_diet_signature: 'flexible_mode',
+    flexible_prescription_id: flexApp.approved.prescription_id,
+    flexible_prescription_version: flexApp.approved.version,
+    flexible_selection_fingerprint: flexApp.approved.selection_fingerprint,
+    recipe: {
+      ...ALL_REVIEWED_BD_RECIPES[0],
+      recipe_id: 'rec_flex_1',
+      servings: 1,
+      final_cooked_yield_g: 0,
+      ingredients: [{ food_id: firstFlexOpt.food_id, raw_weight_g: Math.min(20, firstFlexOpt.max_portion_g), edible_portion_applied: true }],
+    },
+    origin: 'personalized_recommendation',
+    allocation_mode: 'add_additional_recipe',
+    linked_meal_id: flexApp.approved.meal_rules[0].meal_slot,
+    prescribed_servings: 1,
+    status: 'draft',
+    is_approved: false,
+    include_in_patient_report: false,
+  }).record;
+  assert.equal(
+    authorizeAndApprovePatientRecipe({
+      record: flexLinkedRec,
+      clinicianId: 'Dr. Tariqul Islam, MD',
+      clinicianRole: 'CLINICAL_DIRECTOR',
+      patient: patientAuth,
+      visitId: 'vis_viii',
+      flexiblePrescription: flexApp.approved,
+    }).ok,
+    true
+  );
+  assert.equal(
+    authorizeAndApprovePatientRecipe({
+      record: { ...flexLinkedRec, flexible_selection_fingerprint: 'tampered_fp' },
+      clinicianId: 'Dr. Tariqul Islam, MD',
+      clinicianRole: 'CLINICAL_DIRECTOR',
+      patient: patientAuth,
+      visitId: 'vis_viii',
+      flexiblePrescription: flexApp.approved,
+    }).ok,
+    false
+  );
+
+  // VIII-07 & VIII-08: Post-approval tampering & clinical context change fail report_projection validation
+  const tamperedApproved = {
+    ...authOk.record,
+    prescribed_servings: 2.5,
+  };
+  assert.equal(
+    validatePatientRecipeAuthorization({
+      mode: 'report_projection',
+      record: tamperedApproved,
+      patient: patientAuth,
+      visitId: 'vis_viii',
+      weeklyDietPlan: planAddedApproved,
+    }).ok,
+    false
+  );
+  const changedAllergyPatient = { ...patientAuth, confirmed_allergies: ['shrimp', 'rohu'] } as unknown as PatientProfile;
+  assert.equal(
+    validatePatientRecipeAuthorization({
+      mode: 'report_projection',
+      record: authOk.record,
+      patient: changedAllergyPatient,
+      visitId: 'vis_viii',
+      weeklyDietPlan: planAddedApproved,
+    }).ok,
+    false
+  );
+
+  // VIII-10: Scaled fractional patient output exactness (200g / 4 servings * 1.5 = 75g) + 0 kcal leak
+  const projOk = buildPatientReportProjection({
+    patient: patientAuth,
+    dietChart: planAddedApproved.days[0].meals,
+    weeklyDietPlan: planAddedApproved,
+    r9Config: {
+      enable_r9_intelligence: true,
+      clinician_only_analysis_mode: false,
+      selected_division: 'Dhaka',
+      prescription_mode: 'structured',
+      use_regional_market_prices: false,
+      show_affordability_classification: false,
+      enable_nutrient_cost_intelligence: false,
+      enable_budget_optimization: false,
+      enable_family_kitchen: false,
+      generate_grocery_list: false,
+      enable_meal_prep_planning: false,
+      enable_what_if_simulator: false,
+      include_affordability_in_patient_report: false,
+      report_sections: {
+        structured_diet_chart: true,
+        flexible_food_selection_guide: false,
+        food_sensitivity_tolerance_guide: true,
+        traffic_light_guide: true,
+        food_exchange_guide: true,
+        individual_portion_guide: true,
+        affordability_labels: false,
+        budget_guidance: false,
+        family_kitchen_instructions: false,
+        grocery_list: false,
+        meal_preparation_instructions: false,
+        recipe_and_prep_guide: true,
+      },
+      patient_id: patientAuth.id,
+      visit_id: 'vis_viii',
+      config_version: 1,
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    },
+    patientRecipeHistory: [authOk.record],
+  });
+  assert.equal(projOk.is_released, true, projOk.release_eligibility.blocking_reasons_en.join(' | '));
+  assert.equal(projOk.r9_patient_recipes_guide?.length, 1);
+  assert.equal(projOk.r9_patient_recipes_guide?.[0].ingredients_display[0].raw_g, 75);
+  assert.equal((projOk.r9_patient_recipes_guide?.[0] as any).kcal, undefined);
+});
+
+check('IX-01..IX-10: Two-phase atomic recipe persistence, rollback/crash recovery & replacement recipe lifecycle', () => {
+  const rice = R8_BASELINE_FOODS.find(f => f.id === 'f_01_0012')!;
+  const fish = R8_BASELINE_FOODS.find(f => f.id === 'f_09_0005')!;
+  const oil = R8_BASELINE_FOODS.find(f => f.id === 'f_13_0008') || R8_BASELINE_FOODS.find(f => f.category === 'fat_oil')!;
+
+  const createMemStorage = (opts?: { failWriteKey?: string; corruptReadKey?: string; failRollbackKey?: string }): RecipeStorageAdapter & { dump: Record<string, any> } => {
+    const store: Record<string, string> = {};
+    let rollbackPhase = false;
+    return {
+      dump: store,
+      getItem<T = any>(key: string): T | null {
+        const raw = store[key];
+        if (!raw) return null;
+        return JSON.parse(raw) as T;
+      },
+      setItem(key: string, value: any): boolean {
+        const txActive = Boolean(store[PENDING_RECIPE_TX_KEY]);
+        if (rollbackPhase && opts?.failRollbackKey === key) return false;
+        if (txActive && !rollbackPhase && opts?.failWriteKey === key) {
+          rollbackPhase = true;
+          return false;
+        }
+        if (txActive && !rollbackPhase && opts?.corruptReadKey === key) {
+          rollbackPhase = true;
+          store[key] = JSON.stringify([]);
+          return true;
+        }
+        store[key] = JSON.stringify(value);
+        return true;
+      },
+      removeItem(key: string): boolean {
+        delete store[key];
+        return true;
+      },
+    };
+  };
+
+  const patientIx = {
+    ...basePatient,
+    id: 'p_ix',
+    current_visit_id: 'vis_ix',
+    calculated: { bmr: 1200, tdee: 1650, target_calories: 1550, target_protein_g: 60, target_carbs_g: 230, target_fat_g: 25, is_unmeasured: false },
+  } as unknown as PatientProfile;
+
+  const planV1: WeeklyDietPlan = {
+    plan_id: 'plan_ix',
+    patient_id: 'p_ix',
+    visit_id: 'vis_ix',
+    version: 1,
+    schema_version: 2,
+    status: 'approved',
+    is_approved: true,
+    approved_by: 'Dr. Tariqul Islam, MD',
+    overall_safety_status: 'SAFE',
+    target_macros: { calories: 1550, protein_g: 60, carbs_g: 230, fat_g: 25 },
+    created_at: '2026-11-30T00:00:00Z',
+    updated_at: '2026-11-30T00:00:00Z',
+    days: [{
+      day_number: 1,
+      day_name_bn: '১ম দিন',
+      day_name_en: 'Day 1',
+      safety_decision: 'SAFE',
+      summary: { calories: 1587, protein_g: 60.5, carbs_g: 228, fat_g: 22 } as any,
+      meals: [
+        {
+          id: 'breakfast',
+          meal_type: 'breakfast',
+          title_bn: 'সকাল',
+          title_en: 'Breakfast',
+          target_time: '08:00',
+          meal_calories: 544,
+          meal_protein_g: 18,
+          meal_carbs_g: 76,
+          meal_fat_g: 7,
+          items: [
+            { id: 'it_bk_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_bk_fish', food_id: fish.id, food_name_bn: fish.name_bn, food_name_en: fish.name_en, category: 'protein', raw_weight_g: 100, cooked_weight_g: 80, cooked_display_bn: '', cooked_display_en: '', kcal: 110, protein_g: 11.5, carbs_g: 0, fat_g: 2, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_bk_oil', food_id: oil.id, food_name_bn: oil.name_bn, food_name_en: oil.name_en, category: 'fat_oil', raw_weight_g: 10, cooked_weight_g: 10, cooked_display_bn: '', cooked_display_en: '', kcal: 90, protein_g: 0, carbs_g: 0, fat_g: 5, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          ],
+        } as any,
+        {
+          id: 'lunch',
+          meal_type: 'lunch',
+          title_bn: 'দুপুর',
+          title_en: 'Lunch',
+          target_time: '13:00',
+          meal_calories: 499,
+          meal_protein_g: 24.5,
+          meal_carbs_g: 76,
+          meal_fat_g: 7.4,
+          items: [
+            { id: 'it_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_fish', food_id: fish.id, food_name_bn: fish.name_bn, food_name_en: fish.name_en, category: 'protein', raw_weight_g: 100, cooked_weight_g: 80, cooked_display_bn: '', cooked_display_en: '', kcal: 110, protein_g: 18, carbs_g: 0, fat_g: 2, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_oil', food_id: oil.id, food_name_bn: oil.name_bn, food_name_en: oil.name_en, category: 'fat_oil', raw_weight_g: 5, cooked_weight_g: 5, cooked_display_bn: '', cooked_display_en: '', kcal: 45, protein_g: 0, carbs_g: 0, fat_g: 5, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          ],
+        } as any,
+        {
+          id: 'dinner',
+          meal_type: 'dinner',
+          title_bn: 'রাত',
+          title_en: 'Dinner',
+          target_time: '20:00',
+          meal_calories: 544,
+          meal_protein_g: 18,
+          meal_carbs_g: 76,
+          meal_fat_g: 7.4,
+          items: [
+            { id: 'it_dn_rice', food_id: rice.id, food_name_bn: rice.name_bn, food_name_en: rice.name_en, category: 'grain', raw_weight_g: 100, cooked_weight_g: 250, cooked_display_bn: '', cooked_display_en: '', kcal: 344, protein_g: 6.5, carbs_g: 76, fat_g: 0.4, fiber_g: 3, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_dn_fish', food_id: fish.id, food_name_bn: fish.name_bn, food_name_en: fish.name_en, category: 'protein', raw_weight_g: 100, cooked_weight_g: 80, cooked_display_bn: '', cooked_display_en: '', kcal: 110, protein_g: 11.5, carbs_g: 0, fat_g: 2, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+            { id: 'it_dn_oil', food_id: oil.id, food_name_bn: oil.name_bn, food_name_en: oil.name_en, category: 'fat_oil', raw_weight_g: 10, cooked_weight_g: 10, cooked_display_bn: '', cooked_display_en: '', kcal: 90, protein_g: 0, carbs_g: 0, fat_g: 5, fiber_g: 0, prep_note_bn: '', prep_note_en: '', traffic_status: 'GREEN', is_locked: false, alternatives: [] } as any,
+          ],
+        } as any,
+      ],
+    }],
+  };
+
+  const replaceRecipe = {
+    ...ALL_REVIEWED_BD_RECIPES[0],
+    recipe_id: 'rec_ix_fish_curry',
+    servings: 2,
+    final_cooked_yield_g: 0,
+    ingredients: [
+      { food_id: fish.id, raw_weight_g: 200, edible_portion_applied: true },
+      { food_id: oil.id, raw_weight_g: 10, edible_portion_applied: true },
+    ],
+  };
+  const repApply = applyRecipeToMealSafely({
+    weeklyDietPlan: planV1,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: replaceRecipe,
+    prescribedServings: 1,
+    mode: 'replace_meal_items',
+    sourceItemIdsToReplace: ['it_fish', 'it_oil'],
+    allocationLedger: [
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 100 },
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_oil', food_id: oil.id, food_name_en: oil.name_en, prescribed_raw_g: 5, allocated_to_recipe_raw_g: 5 },
+    ],
+    patient: patientIx,
+  });
+  assert.equal(repApply.ok, true);
+  if (!repApply.ok || !repApply.updatedPlan) throw new Error('Expected replace_meal_items success');
+  const planV2 = repApply.updatedPlan;
+  const sigV2 = computeDietChartSignature(planV2);
+  const upV2 = upsertPatientRecipeRecord([], {
+    patient_id: 'p_ix',
+    visit_id: 'vis_ix',
+    plan_id: planV2.plan_id,
+    plan_version: planV2.version,
+    source_diet_signature: sigV2,
+    recipe: replaceRecipe,
+    origin: 'diet_chart_derived',
+    allocation_mode: 'replace_meal_items',
+    linked_day_number: 1,
+    linked_meal_id: 'lunch',
+    linked_source_item_ids: ['it_fish', 'it_oil'],
+    allocation_ledger: [
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_fish', food_id: fish.id, food_name_en: fish.name_en, prescribed_raw_g: 100, allocated_to_recipe_raw_g: 100 },
+      { day_number: 1, meal_id: 'lunch', source_item_id: 'it_oil', food_id: oil.id, food_name_en: oil.name_en, prescribed_raw_g: 5, allocated_to_recipe_raw_g: 5 },
+    ],
+    prescribed_servings: 1,
+    resulting_recipe_item_id: repApply.resultingRecipeItemId,
+    original_plan_id: planV1.plan_id,
+    original_plan_version: planV1.version,
+    original_source_items_snapshot: repApply.originalSourceItemsSnapshot,
+    status: 'draft',
+    is_approved: false,
+    include_in_patient_report: false,
+  });
+
+  // IX-01: Clean atomic tx commits both & removes journal
+  const cleanStore = createMemStorage();
+  cleanStore.setItem(getWeeklyPlanStorageKey('p_ix', 'vis_ix'), planV1);
+  cleanStore.setItem(RECIPE_HISTORY_STORAGE_KEY, []);
+  const txOk = executeAtomicRecipeApplicationTransaction({
+    storage: cleanStore,
+    patientId: 'p_ix',
+    visitId: 'vis_ix',
+    nextPlan: planV2,
+    nextHistory: upV2.list,
+    expectedRecordId: upV2.record.history_id,
+  });
+  assert.equal(txOk.ok, true);
+  assert.equal(cleanStore.getItem(PENDING_RECIPE_TX_KEY), null);
+  assert.equal(cleanStore.getItem<WeeklyDietPlan>(getWeeklyPlanStorageKey('p_ix', 'vis_ix'))?.version, planV2.version);
+  assert.equal(cleanStore.getItem<any[]>(RECIPE_HISTORY_STORAGE_KEY)?.length, 1);
+
+  // IX-02: History write failure rolls back planKey cleanly to pre-tx planV1
+  const failHistStore = createMemStorage({ failWriteKey: RECIPE_HISTORY_STORAGE_KEY });
+  failHistStore.setItem(getWeeklyPlanStorageKey('p_ix', 'vis_ix'), planV1);
+  failHistStore.setItem(RECIPE_HISTORY_STORAGE_KEY, []);
+  const txRb = executeAtomicRecipeApplicationTransaction({
+    storage: failHistStore,
+    patientId: 'p_ix',
+    visitId: 'vis_ix',
+    nextPlan: planV2,
+    nextHistory: upV2.list,
+    expectedRecordId: upV2.record.history_id,
+  });
+  assert.equal(txRb.ok, false);
+  if (txRb.ok) throw new Error('Expected rollback');
+  assert.equal(txRb.rolledBack, true);
+  assert.equal(txRb.recoveryRequired, false);
+  assert.equal(failHistStore.getItem<WeeklyDietPlan>(getWeeklyPlanStorageKey('p_ix', 'vis_ix'))?.version, 1);
+
+  // IX-03: Corrupted history read-back also triggers atomic rollback
+  const corruptStore = createMemStorage({ corruptReadKey: RECIPE_HISTORY_STORAGE_KEY });
+  corruptStore.setItem(getWeeklyPlanStorageKey('p_ix', 'vis_ix'), planV1);
+  const txCorrupt = executeAtomicRecipeApplicationTransaction({
+    storage: corruptStore,
+    patientId: 'p_ix',
+    visitId: 'vis_ix',
+    nextPlan: planV2,
+    nextHistory: upV2.list,
+    expectedRecordId: upV2.record.history_id,
+  });
+  assert.equal(txCorrupt.ok, false);
+  if (txCorrupt.ok) throw new Error('Expected corrupt read-back rollback');
+  assert.equal(txCorrupt.rolledBack, true);
+
+  // IX-04: Crash recovery rolls back orphaned prepared journal cleanly on startup
+  const crashStore = createMemStorage();
+  crashStore.setItem(getWeeklyPlanStorageKey('p_ix', 'vis_ix'), planV2);
+  crashStore.setItem(RECIPE_HISTORY_STORAGE_KEY, []);
+  crashStore.setItem(PENDING_RECIPE_TX_KEY, {
+    tx_id: 'tx_crash_1',
+    patient_id: 'p_ix',
+    visit_id: 'vis_ix',
+    status: 'prepared',
+    plan_key: getWeeklyPlanStorageKey('p_ix', 'vis_ix'),
+    history_key: RECIPE_HISTORY_STORAGE_KEY,
+    before: { plan: planV1, history: [] },
+    after: { plan: planV2, history: upV2.list },
+    created_at: '2026-11-30T00:00:00Z',
+  });
+  const crashedRec = recoverPendingRecipeTransaction(crashStore, 'p_ix', 'vis_ix');
+  assert.equal(crashedRec.recovered, true);
+  assert.equal(crashedRec.recoveryRequired, false);
+  assert.equal(crashStore.getItem<WeeklyDietPlan>(getWeeklyPlanStorageKey('p_ix', 'vis_ix'))?.version, 1);
+  assert.equal(crashStore.getItem(PENDING_RECIPE_TX_KEY), null);
+
+  // IX-05: Failed rollback verification triggers recoveryRequired & blocks both tx & report release
+  const brokenRbStore = createMemStorage({ failWriteKey: RECIPE_HISTORY_STORAGE_KEY, failRollbackKey: RECIPE_HISTORY_STORAGE_KEY });
+  brokenRbStore.setItem(getWeeklyPlanStorageKey('p_ix', 'vis_ix'), planV1);
+  const txCrit = executeAtomicRecipeApplicationTransaction({
+    storage: brokenRbStore,
+    patientId: 'p_ix',
+    visitId: 'vis_ix',
+    nextPlan: planV2,
+    nextHistory: upV2.list,
+    expectedRecordId: upV2.record.history_id,
+  });
+  assert.equal(txCrit.ok, false);
+  if (txCrit.ok) throw new Error('Expected critical recovery block');
+  assert.equal(txCrit.recoveryRequired, true);
+  assert.equal(hasUnresolvedRecipeRecoveryState(brokenRbStore, 'p_ix', 'vis_ix'), true);
+  assert.equal(
+    validateReportReleaseEligibility({ patient: patientIx, plan: planV1, weeklyDietPlan: planV1, recipeRecoveryRequired: true }).isEligible,
+    false
+  );
+  assert.equal(clearRecipeRecoveryState(brokenRbStore, 'p_ix', 'vis_ix'), true);
+  assert.equal(Boolean(brokenRbStore.getItem(getRecipeRecoveryFlagKey('p_ix', 'vis_ix'))), false);
+
+  // IX-06..IX-10: Replacement lifecycle -> approve v2 -> genuine plan v3 reapproval -> Check 15 release + multi-visit immutability
+  const recApprovedV2 = authorizeAndApprovePatientRecipe({
+    record: upV2.record,
+    clinicianId: 'Dr. Tariqul Islam, MD',
+    clinicianRole: 'CLINICAL_DIRECTOR',
+    patient: patientIx,
+    visitId: 'vis_ix',
+    weeklyDietPlan: planV2,
+  });
+  assert.equal(recApprovedV2.ok, true);
+  if (!recApprovedV2.ok) throw new Error('Expected v2 replacement approval');
+
+  const priorVisitRec = {
+    ...recApprovedV2.record,
+    history_id: 'rec_prior_vis',
+    visit_id: 'vis_prev',
+    plan_id: 'plan_ix_prev',
+    plan_version: 2,
+  };
+  const planV3 = approveWeeklyDietPlan(planV2, 'Dr. Tariqul Islam, MD', 'Genuine v3 reapproval');
+  assert.equal(planV3.version, 3);
+  assert.equal(planV3.is_approved, true);
+
+  const reconciled = reconcileApprovedRecipesOnPlanApproval({
+    records: [recApprovedV2.record, priorVisitRec],
+    patientId: 'p_ix',
+    visitId: 'vis_ix',
+    previousPlanVersion: planV2.version,
+    approvedPlan: planV3,
+    patient: patientIx,
+  });
+  assert.equal(reconciled.reboundCount, 1);
+  assert.equal(reconciled.staledCount, 0);
+  const reboundV3 = reconciled.updatedRecords.find(r => r.history_id === recApprovedV2.record.history_id)!;
+  assert.equal(reboundV3.plan_version, 3);
+  assert.equal(reboundV3.original_plan_id, 'plan_ix');
+  assert.equal(reboundV3.original_plan_version, 1);
+  assert.equal(reconciled.updatedRecords.find(r => r.history_id === 'rec_prior_vis')?.plan_version, 2);
+
+  // IX-08: Patient Report Check 15 + scaled gram quantities after genuine plan reapproval (200/2*1=100g fish, 10/2*1=5g oil)
+  const projV3 = buildPatientReportProjection({
+    patient: patientIx,
+    dietChart: planV3.days[0].meals,
+    weeklyDietPlan: planV3,
+    r9Config: {
+      enable_r9_intelligence: true,
+      clinician_only_analysis_mode: false,
+      selected_division: 'Dhaka',
+      prescription_mode: 'structured',
+      use_regional_market_prices: false,
+      show_affordability_classification: false,
+      enable_nutrient_cost_intelligence: false,
+      enable_budget_optimization: false,
+      enable_family_kitchen: false,
+      generate_grocery_list: false,
+      enable_meal_prep_planning: false,
+      enable_what_if_simulator: false,
+      include_affordability_in_patient_report: false,
+      report_sections: {
+        structured_diet_chart: true,
+        flexible_food_selection_guide: false,
+        food_sensitivity_tolerance_guide: true,
+        traffic_light_guide: true,
+        food_exchange_guide: true,
+        individual_portion_guide: true,
+        affordability_labels: false,
+        budget_guidance: false,
+        family_kitchen_instructions: false,
+        grocery_list: false,
+        meal_preparation_instructions: false,
+        recipe_and_prep_guide: true,
+      },
+      patient_id: patientIx.id,
+      visit_id: 'vis_ix',
+      config_version: 1,
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    },
+    patientRecipeHistory: [reboundV3],
+  });
+  assert.equal(projV3.is_released, true, projV3.release_eligibility.blocking_reasons_en.join(' | '));
+  assert.equal(projV3.r9_patient_recipes_guide?.[0].ingredients_display.find(i => i.name_en.includes('Rohu') || i.raw_g === 100)?.raw_g, 100);
+  assert.equal(projV3.r9_patient_recipes_guide?.[0].ingredients_display.find(i => i.raw_g === 5)?.raw_g, 5);
+
+  // IX-09: If meal item weights changed before v3 approval, reconcile marks recipe stale instead of rebinding
+  const modifiedBeforeApprove = {
+    ...planV3,
+    days: planV3.days.map(d => ({
+      ...d,
+      meals: d.meals.map(m => ({
+        ...m,
+        items: m.items.map(it => (it.id === 'it_rice' ? { ...it, raw_weight_g: 150 } : it)),
+      })),
+    })),
+  };
+  const staleRecon = reconcileApprovedRecipesOnPlanApproval({
+    records: [recApprovedV2.record],
+    patientId: 'p_ix',
+    visitId: 'vis_ix',
+    previousPlanVersion: planV2.version,
+    approvedPlan: modifiedBeforeApprove,
+    patient: patientIx,
+  });
+  assert.equal(staleRecon.reboundCount, 0);
+  assert.equal(staleRecon.staledCount, 1);
+  assert.equal(staleRecon.updatedRecords[0].status, 'stale_needs_review');
+  assert.equal(staleRecon.updatedRecords[0].is_approved, false);
 });
 
 console.log(`\nALL R9 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);

@@ -591,6 +591,7 @@ export interface DietChartMealItem {
     preparation_method?: string;
     cooked_yield_g?: number | null;
     is_nutrition_incomplete?: boolean;
+    requires_r9_history_authorization?: boolean;
     ingredients_snapshot: Array<{ food_id: string; raw_weight_g: number }>;
   };
 }

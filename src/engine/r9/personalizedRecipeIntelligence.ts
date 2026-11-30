@@ -467,6 +467,10 @@ function reconcileLedgerAndScaledIngredients(options: {
   const neededByFood = new Map<string, number>();
   let addedCookingWaterMl = 0;
 
+  const hasActiveFluidLimit =
+    typeof r5Contract?.nutrient_constraints?.fluid_ml_max === 'number' &&
+    Number.isFinite(r5Contract.nutrient_constraints.fluid_ml_max);
+
   for (const ing of recipe.ingredients) {
     const f = foodMap.get(ing.food_id);
     if (!f) {
@@ -475,13 +479,15 @@ function reconcileLedgerAndScaledIngredients(options: {
     const scaledG = ing.raw_weight_g * scaleToPatient;
     if (isPlainNonNutritiveCookingWater(f)) {
       addedCookingWaterMl += scaledG;
-      continue;
+      if (!hasActiveFluidLimit) {
+        continue;
+      }
     }
     neededByFood.set(ing.food_id, (neededByFood.get(ing.food_id) || 0) + scaledG);
   }
 
   // Water is non-nutritive cooking input ONLY within fluid limits
-  if (addedCookingWaterMl > 0 && r5Contract?.nutrient_constraints?.fluid_ml_max !== undefined) {
+  if (addedCookingWaterMl > 0 && hasActiveFluidLimit && r5Contract?.nutrient_constraints?.fluid_ml_max !== undefined) {
     if (addedCookingWaterMl > r5Contract.nutrient_constraints.fluid_ml_max) {
       return {
         ok: false,
@@ -855,6 +861,7 @@ export function applyRecipeToMealSafely(options: {
       preparation_method: recipe.preparation_method,
       cooked_yield_g: recipe.final_cooked_yield_g,
       is_nutrition_incomplete: analysis.is_nutrition_incomplete,
+      requires_r9_history_authorization: true,
       ingredients_snapshot: recipe.ingredients.map(i => ({ food_id: i.food_id, raw_weight_g: i.raw_weight_g })),
     },
   };
@@ -1206,8 +1213,8 @@ export function validatePatientRecipeAuthorization(options: {
     }
   }
 
-  // Branch A: Flexible Prescription-linked recipe (does not require a structured 7-day plan)
-  const isFlexibleLinked = Boolean(record.flexible_prescription_id);
+  // Branch A: Flexible Prescription-linked recipe (standalone flexible mode without a structured 7-day plan)
+  const isFlexibleLinked = Boolean(record.flexible_prescription_id) && (!record.plan_id || record.plan_id === 'no_plan');
   if (isFlexibleLinked) {
     if (
       !record.flexible_prescription_id ||

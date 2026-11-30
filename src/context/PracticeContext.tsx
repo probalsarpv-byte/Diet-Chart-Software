@@ -619,6 +619,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return [];
   });
   const [recipeRecoveryRequired, setRecipeRecoveryRequired] = useState<boolean>(false);
+  const [isStorageHydrated, setIsStorageHydrated] = useState<boolean>(false);
 
   const [customRecipesMap, setCustomRecipesMap] = useState<Record<string, R8Recipe[]>>(() => {
     try {
@@ -1554,6 +1555,8 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     } catch (e) {
       console.warn("LocalStorage access issue:", e);
+    } finally {
+      setIsStorageHydrated(true);
     }
   }, []);
 
@@ -3233,24 +3236,23 @@ function createTypedPlanningContextFallback(
   }, [flexibleRxMap, activeR9ConfigKey]);
 
   const invalidateFlexibleRx = useCallback((reason: string) => {
-    setFlexibleRxMap(prev => {
-      const cur = prev[activeR9ConfigKey];
-      if (!cur || !cur.is_approved) return prev;
-      const updated = {
-        ...prev,
-        [activeR9ConfigKey]: {
-          ...cur,
-          status: 'requires_review' as const,
-          is_approved: false,
-          invalidated_at: new Date().toISOString(),
-          invalidation_reason: reason,
-          updated_at: new Date().toISOString(),
-        },
-      };
-      safeStorage.setItem('shuddho_flexible_rx', updated);
-      return updated;
-    });
-  }, [activeR9ConfigKey]);
+    const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
+    const cur = baseMap[activeR9ConfigKey];
+    if (!cur || !cur.is_approved) return;
+    const updated = {
+      ...baseMap,
+      [activeR9ConfigKey]: {
+        ...cur,
+        status: 'requires_review' as const,
+        is_approved: false,
+        invalidated_at: new Date().toISOString(),
+        invalidation_reason: reason,
+        updated_at: new Date().toISOString(),
+      },
+    };
+    safeStorage.setItem('shuddho_flexible_rx', updated);
+    setFlexibleRxMap(updated);
+  }, [flexibleRxMap, activeR9ConfigKey]);
 
   const getStoredAssessmentLabsForVisit = useCallback(
     (patientId?: string, visitId?: string) => {
@@ -3288,15 +3290,13 @@ function createTypedPlanningContextFallback(
       existingVersion: activeFlexibleRx?.version || 0,
       foodPool: allFoods,
     });
-    setFlexibleRxMap(prev => {
-      const updated = { ...prev, [activeR9ConfigKey]: draft };
-      if (!safeStorage.setItem('shuddho_flexible_rx', updated)) {
-        return prev;
-      }
-      return updated;
-    });
+    const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
+    const updated = { ...baseMap, [activeR9ConfigKey]: draft };
+    if (safeStorage.setItem('shuddho_flexible_rx', updated)) {
+      setFlexibleRxMap(updated);
+    }
     return draft;
-  }, [patient, currentVisit, getStoredAssessmentLabsForVisit, activeR9Config, weeklyDietPlan, trafficLight, r5NutritionContract, r9PriceSnapshot, activeFlexibleRx?.version, allFoods, activeR9ConfigKey]);
+  }, [patient, currentVisit, getStoredAssessmentLabsForVisit, activeR9Config, weeklyDietPlan, trafficLight, r5NutritionContract, r9PriceSnapshot, activeFlexibleRx?.version, allFoods, flexibleRxMap, activeR9ConfigKey]);
 
   const liveFlexibleContextSignature = useMemo(() => {
     if (!patient?.id) return '';
@@ -3317,7 +3317,7 @@ function createTypedPlanningContextFallback(
   }, [patient, currentVisit, getStoredAssessmentLabsForVisit, r5NutritionContract, weeklyDietPlan]);
 
   useEffect(() => {
-    if (!activeFlexibleRx || !activeFlexibleRx.is_approved || !liveFlexibleContextSignature) return;
+    if (!isStorageHydrated || !activeFlexibleRx || !activeFlexibleRx.is_approved || !liveFlexibleContextSignature) return;
     if (
       activeFlexibleRx.patient_id === patient?.id &&
       activeFlexibleRx.clinical_context_signature &&
@@ -3325,7 +3325,7 @@ function createTypedPlanningContextFallback(
     ) {
       invalidateFlexibleRx('Clinical context (labs, allergies, R5 limits, targets, or diet plan) changed after sign-off.');
     }
-  }, [activeFlexibleRx, liveFlexibleContextSignature, patient?.id, invalidateFlexibleRx]);
+  }, [isStorageHydrated, activeFlexibleRx, liveFlexibleContextSignature, patient?.id, invalidateFlexibleRx]);
 
   const approveFlexibleRx = useCallback((clinicianId?: string, overrideDraft?: R9FlexiblePrescriptionSnapshot): R9FlexibleApprovalResult => {
     if (!currentClinician && (!clinicianId || clinicianId.trim().length < 3)) {
@@ -3359,14 +3359,16 @@ function createTypedPlanningContextFallback(
     });
     if (!res.ok) {
       if (res.corrected_draft) {
-        const draftMap = { ...flexibleRxMap, [activeR9ConfigKey]: res.corrected_draft };
+        const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
+        const draftMap = { ...baseMap, [activeR9ConfigKey]: res.corrected_draft };
         if (safeStorage.setItem('shuddho_flexible_rx', draftMap)) {
           setFlexibleRxMap(draftMap);
         }
       }
       return res;
     }
-    const nextMap = { ...flexibleRxMap, [activeR9ConfigKey]: res.approved };
+    const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
+    const nextMap = { ...baseMap, [activeR9ConfigKey]: res.approved };
     if (!safeStorage.setItem('shuddho_flexible_rx', nextMap)) {
       return { ok: false, code: 'validation_failed', reason: 'Local persistence verification failed while saving Flexible Prescription.' };
     }
@@ -3392,15 +3394,14 @@ function createTypedPlanningContextFallback(
       config_version: activeR9Config.config_version + 1,
       updated_at: new Date().toISOString(),
     };
-    setR9ConfigsMap(prev => {
-      const updated = { ...prev, [activeR9ConfigKey]: nextConfig };
-      safeStorage.setItem('shuddho_r9_configs', updated);
-      return updated;
-    });
+    const baseConfigs = safeStorage.getItem<Record<string, R9PatientVisitConfig>>('shuddho_r9_configs') || r9ConfigsMap;
+    const updatedConfigs = { ...baseConfigs, [activeR9ConfigKey]: nextConfig };
+    safeStorage.setItem('shuddho_r9_configs', updatedConfigs);
+    setR9ConfigsMap(updatedConfigs);
     if (modeChanged) {
       invalidateFlexibleRx('Prescription mode changed; reauthorization required.');
     }
-  }, [activeR9Config, activeR9ConfigKey, invalidateFlexibleRx]);
+  }, [activeR9Config, r9ConfigsMap, activeR9ConfigKey, invalidateFlexibleRx]);
 
   const applyR9ProposalAsDraft = useCallback((proposal: R9ProposalSubmission): R9ProposalApplyResult => {
     const activeVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';
@@ -3544,7 +3545,7 @@ function createTypedPlanningContextFallback(
 
   // Automatic staleness detection whenever underlying Diet Plan changes for active visit/plan (historical visits remain immutable)
   useEffect(() => {
-    if (!patient?.id || activeDietSignature === 'no_plan' || !weeklyDietPlan) return;
+    if (!isStorageHydrated || !patient?.id || activeDietSignature === 'no_plan' || !weeklyDietPlan) return;
     const activeVisitId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
     setAllRecipeHistory(prev => {
       const updated = markStalePatientRecipesForDietChange(
@@ -3560,11 +3561,11 @@ function createTypedPlanningContextFallback(
       if (!safeStorage.setItem('shuddho_recipe_history', updated)) return prev;
       return updated;
     });
-  }, [patient?.id, patient?.current_visit_id, currentVisit?.visit_id, currentVisit?.id, weeklyDietPlan, activeDietSignature]);
+  }, [isStorageHydrated, patient?.id, patient?.current_visit_id, currentVisit?.visit_id, currentVisit?.id, weeklyDietPlan, activeDietSignature]);
 
   // Startup / visit-switch transaction recovery for pending two-phase recipe writes
   useEffect(() => {
-    if (!patient?.id || typeof window === 'undefined') return;
+    if (!isStorageHydrated || !patient?.id || typeof window === 'undefined') return;
     const activeVId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
     const recRes = recoverPendingRecipeTransaction(safeStorage, patient.id, activeVId);
     if (recRes.recovered) {
@@ -3579,7 +3580,7 @@ function createTypedPlanningContextFallback(
     setRecipeRecoveryRequired(
       recRes.recoveryRequired || hasUnresolvedRecipeRecoveryState(safeStorage, patient.id, activeVId)
     );
-  }, [patient?.id, patient?.current_visit_id, currentVisit?.visit_id, currentVisit?.id]);
+  }, [isStorageHydrated, patient?.id, patient?.current_visit_id, currentVisit?.visit_id, currentVisit?.id]);
 
   const derivePatientRecipesFromDiet = useCallback((dayNumber?: number): R9DietChartRecipeCandidate[] => {
     if (!weeklyDietPlan || !patient?.id) return [];
@@ -3659,9 +3660,9 @@ function createTypedPlanningContextFallback(
       original_plan_id: applyRes.mode === 'replace_meal_items' ? weeklyDietPlan.plan_id : undefined,
       original_plan_version: applyRes.mode === 'replace_meal_items' ? weeklyDietPlan.version : undefined,
       original_source_items_snapshot: applyRes.originalSourceItemsSnapshot,
-      flexible_prescription_id: activeFlexibleRx?.prescription_id,
-      flexible_prescription_version: activeFlexibleRx?.version,
-      flexible_selection_fingerprint: activeFlexibleRx?.selection_fingerprint,
+      flexible_prescription_id: activeR9Config.prescription_mode === 'flexible' ? activeFlexibleRx?.prescription_id : undefined,
+      flexible_prescription_version: activeR9Config.prescription_mode === 'flexible' ? activeFlexibleRx?.version : undefined,
+      flexible_selection_fingerprint: activeR9Config.prescription_mode === 'flexible' ? activeFlexibleRx?.selection_fingerprint : undefined,
       status: 'draft',
       is_approved: false,
       include_in_patient_report: false,

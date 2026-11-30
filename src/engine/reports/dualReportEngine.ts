@@ -392,7 +392,7 @@ export interface ReleaseEligibilityResult {
   blockingReasons_bn: string[];
 }
 
-function evaluateFlexiblePrescriptionReleaseAuth(options: {
+export function evaluateFlexiblePrescriptionReleaseAuth(options: {
   flexRx?: R9FlexiblePrescriptionSnapshot | null;
   patient?: PatientProfile;
   effectiveVisitId?: string;
@@ -880,21 +880,12 @@ export function validateReportReleaseEligibility(options: {
     for (const entry of prescribedRecipeItems) {
       const it = entry.item;
       const ref = it.recipe_reference;
-      if (!ref || !Array.isArray(ref.ingredients_snapshot) || ref.ingredients_snapshot.length === 0) {
+      if (!ref || !Array.isArray(ref.ingredients_snapshot) || ref.ingredients_snapshot.length === 0 || !(ref.prescribed_servings > 0)) {
         blockingReasons.push(
           `Prescribed recipe item "${it.food_name_en || it.food_id}" lacks complete ingredient provenance metadata.`
         );
         blockingReasons_bn.push(
           `নির্ধারিত রেসিপি "${it.food_name_bn || it.food_name_en || it.food_id}"-এর উপাদানগত তথ্য অসম্পূর্ণ।`
-        );
-        continue;
-      }
-      if (ref.is_nutrition_incomplete) {
-        blockingReasons.push(
-          `Prescribed recipe item "${it.food_name_en || it.food_id}" has incomplete nutritional data and cannot be released.`
-        );
-        blockingReasons_bn.push(
-          `নির্ধারিত রেসিপি "${it.food_name_bn || it.food_name_en || it.food_id}"-এর পুষ্টিগুণ তথ্য অসম্পূর্ণ থাকায় প্রকাশযোগ্য নয়।`
         );
         continue;
       }
@@ -911,12 +902,14 @@ export function validateReportReleaseEligibility(options: {
                 (rec.allocation_mode === 'replace_meal_items' || rec.allocation_mode === 'add_additional_recipe')))
         );
         if (!matched) {
-          blockingReasons.push(
-            `Prescribed recipe "${it.food_name_en || it.food_id}" lacks an active Patient Recipe History approval record.`
-          );
-          blockingReasons_bn.push(
-            `নির্ধারিত রেসিপি "${it.food_name_bn || it.food_name_en || it.food_id}"-এর অনুমোদিত রেসিপি রেকর্ড পাওয়া যায়নি।`
-          );
+          if (ref.requires_r9_history_authorization) {
+            blockingReasons.push(
+              `Prescribed recipe "${it.food_name_en || it.food_id}" lacks an active Patient Recipe History approval record.`
+            );
+            blockingReasons_bn.push(
+              `নির্ধারিত রেসিপি "${it.food_name_bn || it.food_name_en || it.food_id}"-এর অনুমোদিত রেসিপি রেকর্ড পাওয়া যায়নি।`
+            );
+          }
         } else {
           const authCheck = validatePatientRecipeAuthorization({
             mode: 'report_projection',

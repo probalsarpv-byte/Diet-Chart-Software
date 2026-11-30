@@ -74,3 +74,33 @@ Closure Commit Sequence: `55fe3d7` (`R9-I`) -> `785d097` (`R9-II/III`) -> `62f94
 | R4 Browser Regression | `npm.cmd run test:r4:browser` | **24/24 PASS, 0 FAIL** |
 
 - **Final Closure Decision:** **GO — R8/R9 DEFINITIVE ENGINEERING CLOSURE**
+
+---
+
+## 5. Final Targeted Safety & Data Integrity Closure (Findings VI–IX)
+
+Starting Reviewed Commit: `644669e5a9d3d50e1ada88a048a1249b9525d735`  
+Patch Commit Sequence: `91a8cd3` (Finding VI) -> `69da76b` (Findings VII & VIII) -> `afd3934` (Finding IX) -> Commit 4 (Verification & Docs)
+
+| Finding | Priority | Verified Defective Pathways Closed | Primary Files |
+| --- | --- | --- | --- |
+| **Finding VI (`91a8cd3`)** | P0 | Eliminated silent narrowing inside clinician approval & report release: added `selection_fingerprint` (`computeFlexibleSnapshotContentFingerprint` / `computeFlexibleRulesFingerprint`), enforced `allowNarrowing: false` in `approveFlexiblePrescriptionSnapshot` and `evaluateFlexiblePrescriptionReleaseAuth`, rejected auto-narrowing drafts with `requires_clinician_reauthorization` + unapproved `corrected_draft`, and enforced `carbohydrate_consistency_required` consistency bounds. | `src/types/r9Affordability.ts`, `src/engine/r9/affordabilityOptimizer.ts`, `src/engine/reports/dualReportEngine.ts`, `src/context/PracticeContext.tsx`, `src/components/tabs/PrecisionNutritionR9Workspace.tsx` |
+| **Finding VII (`69da76b`)** | P0 | Removed `isTraceSpice` blanket exemption from `applyRecipeToMealSafely`; allowed unledgered plain non-nutritive drinking water (`f_14_0010`) strictly when no `fluid_ml_max` limit is active; enforced 100% ingredient-to-ledger coverage against `targetMeal.items` or explicit `R9AuthorizedSeasoningAllowance` entries with `<= 0.01g` precision and cumulative allocation tracking (`reconcileLedgerAndScaledIngredients`), returning `suggestedModifiedDraft` (`add_additional_recipe`) when prep-only rejects. | `src/types/r9RecipeIntelligence.ts`, `src/engine/r9/personalizedRecipeIntelligence.ts`, `src/context/PracticeContext.tsx` |
+| **Finding VIII (`69da76b`)** | P0 | Replaced split validation with unified `validatePatientRecipeAuthorization` (`approval` & `report_projection`), stamped `authorized_recipe_fingerprint` & `clinical_context_signature`, eliminated `?? 1` / `\|\| 1` `prescribed_servings` fallbacks, restricted legacy `approvePatientRecipeSnapshot` to always return non-releasable `stale_needs_review`, gated Flexible-linked vs Structured recipes cleanly (`plan_id === 'no_plan'`), added Check 15 release gating across `validateReportReleaseEligibility` -> `composeR6Prescription` -> `buildPatientReportProjection` (preserving backward compatibility with R8 direct plan inclusions via `requires_r9_history_authorization`), and hid approve buttons on stale records in UI. | `src/types/index.ts`, `src/types/r9RecipeIntelligence.ts`, `src/engine/r9/personalizedRecipeIntelligence.ts`, `src/engine/r6PrescriptionComposer.ts`, `src/engine/reports/dualReportEngine.ts`, `src/components/tabs/FoodKnowledgeWorkspace.tsx` |
+| **Finding IX (`afd3934`)** | P0 | Implemented two-phase journaled atomic persistence (`executeAtomicRecipeApplicationTransaction`, `shuddho_tx_recipe_pending`, `recoverPendingRecipeTransaction`, `hasUnresolvedRecipeRecoveryState`), automatic rollback on partial write or corrupted read-back, recovery-required blocking on rollback verification failure, deferred React `isStorageHydrated` + synchronous `safeStorage` write ordering in `PracticeContext`, and `reconcileApprovedRecipesOnPlanApproval` so genuine Diet Plan reapproval cleanly rebinds unchanged approved replacement recipes while preserving immutable `original_plan_id` / `original_plan_version` / historical visits. | `src/engine/r9/personalizedRecipeIntelligence.ts`, `src/context/PracticeContext.tsx`, `src/components/tabs/ReportTab.tsx` |
+
+### Final Patch Verification Matrix (Post-Final-Edit on Fresh `out/` Build)
+
+| Check | Command | Exact Observed Result |
+| --- | --- | --- |
+| TypeScript Check | `npx.cmd tsc --noEmit` | **PASS (exit 0)** |
+| Production Static Build | `npm.cmd run build` | **PASS (exit 0)** — `out/`, `7/7` static pages |
+| Full Unit & Safety Suite | `npm.cmd test` | **PASS (exit 0 across all package scripts `p0`..`r9`)** (`test:r8` **33/33**, `test:r9` **18/18** covering `R9-A..H`, `R9-C..G`, `F01–F08`, `R01–R10`, `N01–N12`, `M01–M09`, `P01–P07`, `VI-01..VI-06`, `VII-01..VII-08`, `VIII-01..VIII-10`, `IX-01..IX-10`) |
+| R9 Browser & Chromium A4 PDF | `npm.cmd run test:r9:browser` | **63/63 PASS, 0 FAIL** (`886,934` bytes, `21` pages PDF; unprescribed prep-only rejection, valid prep-only & `replace_meal_items`, Recipe History approvals, un-reapproved plan block, genuine plan reapproval, exact numerical ingredient grams, full reload release & recipe persistence, `0px` mobile overflow, `0` uncaught errors) |
+| R8 Browser & PDF Regression | `npm.cmd run test:r8:browser` | **38/38 PASS, 0 FAIL** (`856,297` bytes, `19` pages PDF) |
+| R7 Browser & PDF Regression | `npm.cmd run test:r7:browser` | **47/47 PASS, 0 FAIL** |
+| R6 Browser & PDF Regression | `npm.cmd run test:r6:browser` | **49/49 PASS, 0 FAIL** |
+| R5 Browser Regression | `npm.cmd run test:r5:browser` | **37/37 PASS, 0 FAIL** |
+| R4 Browser Regression | `npm.cmd run test:r4:browser` | **24/24 PASS, 0 FAIL** |
+
+- **Final Engineering Closure Decision:** **GO — R9 FINAL ENGINEERING CLOSURE**

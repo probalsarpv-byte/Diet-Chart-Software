@@ -274,44 +274,120 @@ async function runR9BrowserE2E() {
     await page.waitForTimeout(300);
     assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Approved'), 'Hybrid Flexible Prescription reauthorized after draft mutation');
 
-    // 4. R9-G Diet Chart-Derived Recipe Generation & Patient Recipe History Approval
+    // 4. R9-G & Findings VII/VIII/IX Browser Verification:
+    //    (a) Reject unprescribed preparation_only from recommendations
+    //    (b) Valid preparation_only + replace_meal_items derivation
+    //    (c) Approve recipe history records, verify un-reapproved plan blocks release
+    //    (d) Genuine Diet Plan reapproval + reauthorize Flexible Rx -> authorized Patient Report & reload persistence
     await page.locator('[data-testid="nav-tab-food_knowledge"]').first().click();
     await page.waitForTimeout(450);
     await page.locator('[data-testid="r8-tab-recipes"]').click();
     await page.waitForTimeout(300);
+
+    // Unprescribed ingredient preparation_only rejection via Recommended Save to History
+    await page.locator('[data-testid="r9-recipe-subtab-recommended"]').click();
+    await page.waitForTimeout(250);
+    const saveRecBtn = page.locator('[data-testid="r9-recipe-recommendations-panel"] button:has-text("Save to History")').first();
+    if ((await saveRecBtn.count()) > 0) {
+      await saveRecBtn.click();
+      await page.waitForTimeout(250);
+      const studioMsgText = await page.locator('[data-testid="r8-recipe-studio"]').innerText();
+      assert(
+        studioMsgText.includes('Allocation Ledger') || studioMsgText.includes('reconciliation') || studioMsgText.includes('unprescribed'),
+        'UI strictly rejects unprescribed/unledgered preparation_only recipe application'
+      );
+    }
+
     await page.locator('[data-testid="r9-recipe-subtab-diet-derived"]').click();
     await page.waitForTimeout(350);
     assert((await page.locator('[data-testid="r9-diet-derived-recipes-panel"]').count()) > 0, 'R9-G Diet Chart-Derived Recipes panel mounted');
+    const replaceBtns = page.locator('[data-testid^="r9-derive-replace-"]');
+    const replaceBtnCount = await replaceBtns.count();
+    assert(replaceBtnCount > 0, 'Replace Matched Meal Items button available on derived recipe');
+    const targetReplaceBtn = replaceBtnCount > 1 ? replaceBtns.last() : replaceBtns.first();
+    await targetReplaceBtn.click();
+    await page.waitForTimeout(350);
+    const replaceStudioText = await page.locator('[data-testid="r8-recipe-studio"]').innerText();
+    assert(
+      replaceStudioText.includes('invalidated'),
+      `Valid replace_meal_items application replaces meal item and invalidates Diet Plan approval (got: ${replaceStudioText.slice(0, 220)})`
+    );
+
+    // Refresh Diet Chart-derived candidates on updated plan, then apply valid preparation_only on an intact meal
+    await page.locator('[data-testid="r9-recipe-subtab-diet-derived"]').click();
+    await page.waitForTimeout(300);
     const prepOnlyBtn = page.locator('[data-testid^="r9-derive-prep-only-"]').first();
     assert((await prepOnlyBtn.count()) > 0, 'R9-G Diet Chart derived at least one safe recipe candidate');
     await prepOnlyBtn.click();
     await page.waitForTimeout(300);
+    assert(
+      (await page.locator('[data-testid="r8-recipe-studio"]').innerText()).includes('Cooking Instructions Only'),
+      'Valid preparation_only application succeeds cleanly'
+    );
+
     await page.locator('[data-testid="r9-recipe-subtab-history"]').click();
     await page.waitForTimeout(300);
     assert((await page.locator('[data-testid="r9-recipe-history-panel"]').count()) > 0, 'R9-G Patient Recipe History panel mounted');
-    const approveRecBtn = page.locator('[data-testid="r9-approve-recipe-history-btn"]').first();
-    assert((await approveRecBtn.count()) > 0, 'R9-G Approve Recipe for Patient Report button ready');
-    await approveRecBtn.click();
-    await page.waitForTimeout(300);
-    assert((await page.locator('[data-testid="r9-recipe-history-panel"]').innerText()).includes('approved'), 'Patient Recipe History approved for report inclusion');
+    const initialApproveCount = await page.locator('[data-testid="r9-approve-recipe-history-btn"]').count();
+    assert(initialApproveCount >= 1, 'R9-G Approve Recipe for Patient Report button ready');
+    for (let step = 0; step < Math.min(initialApproveCount, 5); step++) {
+      const btn = page.locator('[data-testid="r9-approve-recipe-history-btn"]').first();
+      if ((await btn.count()) === 0) break;
+      await btn.click();
+      await page.waitForTimeout(300);
+    }
+    assert(
+      (await page.locator('[data-testid="r9-approve-recipe-history-btn"]').count()) === 0,
+      'All Patient Recipe History entries approved cleanly without sticky pending buttons'
+    );
+    assert((await page.locator('[data-testid="r9-recipe-history-panel"]').innerText()).includes('approved'), 'All Patient Recipe History entries approved for report inclusion');
 
-    // Verify Hybrid Patient Report + Approved Recipes + U21 Privacy + Chromium A4 PDF
+    // Verify Patient Report stays BLOCKED until modified Diet Plan is genuinely reapproved
+    await page.locator('[data-testid="nav-tab-report"]').first().click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-testid="btn-mode-patient"]').first().click();
+    await page.waitForTimeout(350);
+    assert(
+      (await page.locator('[data-testid="patient-projection-view"] [data-testid="patient-release-approved-banner"]').count()) === 0,
+      'Patient report strictly BLOCKED after replace_meal_items until genuine Diet Plan reapproval'
+    );
+
+    // Genuine Diet Plan reapproval (rebinds approved replacement recipe & clears dirty flag)
+    await page.locator('[data-testid="nav-tab-diet"]').first().click();
+    await page.waitForTimeout(500);
+    const approveBtnAfterRecipe = page.locator('[data-testid="btn-approve-weekly-plan"]');
+    assert((await approveBtnAfterRecipe.count()) > 0, 'Approve Weekly Plan button enabled after recipe replacement');
+    await approveBtnAfterRecipe.first().click();
+    await page.waitForTimeout(250);
+    await page.locator('[data-testid="input-clinician-id"]').fill('DR_R9_E2E_MD');
+    await page.locator('[data-testid="btn-submit-approval"]').click();
+    await page.waitForTimeout(700);
+    assert((await page.locator('[data-testid="badge-approved-plan"]').count()) > 0, 'Diet Plan genuinely reapproved after recipe replacement');
+
+    // Reauthorize Hybrid Flexible Rx after Diet Plan replacement update
+    await page.locator('[data-testid="nav-tab-precision_affordability"]').first().click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-testid="r9-authorize-flexible-btn"]').click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Approved'), 'Hybrid Flexible Rx reauthorized cleanly after recipe replacement plan approval');
+
+    // Verify Hybrid Patient Report + Approved Recipes + exact gram quantities + U21 Privacy + Chromium A4 PDF
     await page.locator('[data-testid="nav-tab-report"]').first().click();
     await page.waitForTimeout(450);
     await page.locator('[data-testid="btn-mode-patient"]').first().click();
     await page.waitForTimeout(450);
     const patientView = page.locator('[data-testid="patient-projection-view"]');
-    assert((await patientView.locator('[data-testid="patient-release-approved-banner"]').count()) > 0, 'Patient report reaches RELEASED state');
+    assert((await patientView.locator('[data-testid="patient-release-approved-banner"]').count()) > 0, 'Patient report reaches RELEASED state after recipe history + genuine Diet Plan reapproval');
     assert((await patientView.locator('[data-testid="r9-flexible-selection-guide"]').count()) > 0, 'Hybrid mode renders Flexible Food Selection Guide on Patient Report');
     assert((await patientView.locator('[data-testid="r9-patient-recipes-section"]').count()) > 0, 'Hybrid Patient Report renders Approved Patient Recipes section');
 
     const patientText = await patientView.innerText();
     assert(!/\b\d+\s*kcal\b/i.test(patientText), 'U21 Privacy: Hybrid Patient Report leaks 0 kcal');
-    assert(!patientText.includes('DR_RECIPE_MD') && !patientText.includes('DR_R9_FLEX_MD'), 'Zero hardcoded placeholder clinician strings in rendered report');
+    assert(!patientText.includes('DR_RECIPE_MD') && !patientText.includes('DR_R9_FLEX_MD') && !patientText.includes('CLINICIAN_VERIFIED'), 'Zero hardcoded placeholder clinician strings in rendered report');
 
-    // Verify Patient Recipe section renders prescribed patient portion cleanly without kcal leakage
+    // Verify Patient Recipe section renders prescribed patient numerical ingredient gram quantities
     const recipesSectionText = await patientView.locator('[data-testid="r9-patient-recipes-section"]').innerText();
-    assert(recipesSectionText.includes('g'), 'Approved recipe displays prescribed gram quantities');
+    assert(/\d+(?:\.\d+)?g\b/i.test(recipesSectionText), 'Approved recipe displays exact numerical gram ingredient quantities');
 
     const pdfPath = path.join(os.tmpdir(), 'shuddho-r9-pdf', 'r9_hybrid_prescription.pdf');
     fs.mkdirSync(path.dirname(pdfPath), { recursive: true });
@@ -341,9 +417,10 @@ async function runR9BrowserE2E() {
     await page.locator('[data-testid="nav-tab-precision_affordability"]').first().click();
     await page.waitForTimeout(250);
     await page.locator('[data-testid="r9-mode-btn-hybrid"]').click();
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(250);
     await page.locator('[data-testid="r9-authorize-flexible-btn"]').click();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(350);
+    assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Approved'), 'Hybrid Mode reauthorized cleanly before reload');
 
     // Reload persistence of R9 opt-in configuration, Family Kitchen CRUD & Patient Recipe History
     await page.reload({ waitUntil: 'networkidle' });
@@ -361,6 +438,16 @@ async function runR9BrowserE2E() {
     await page.locator('[data-testid="r9-recipe-subtab-history"]').click();
     await page.waitForTimeout(250);
     assert((await page.locator('[data-testid="r9-recipe-history-panel"]').innerText()).includes('approved'), 'Approved Patient Recipe History persists across reload');
+
+    // Reload persistence of Patient Report authorized recipes & exact quantities
+    await page.locator('[data-testid="nav-tab-report"]').first().click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-testid="btn-mode-patient"]').first().click();
+    await page.waitForTimeout(350);
+    const reloadBannerCount = await page.locator('[data-testid="patient-projection-view"] [data-testid="patient-release-approved-banner"]').count();
+    const reloadViewText = reloadBannerCount === 0 ? await page.locator('[data-testid="patient-projection-view"]').innerText() : '';
+    assert(reloadBannerCount > 0, `Released Patient Report persists cleanly across reload (view: ${reloadViewText.slice(0, 350)})`);
+    assert((await page.locator('[data-testid="patient-projection-view"] [data-testid="r9-patient-recipes-section"]').count()) > 0, 'Authorized Patient Recipes section persists cleanly across reload');
 
     // 390px Mobile overflow check
     await page.setViewportSize({ width: 390, height: 844 });

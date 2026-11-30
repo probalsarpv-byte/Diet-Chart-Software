@@ -928,7 +928,7 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
                           />
                           <span>Report</span>
                         </label>
-                        {!rec.is_approved && (
+                        {!rec.is_approved && rec.status === 'draft' && (
                           <button
                             type="button"
                             data-testid="r9-approve-recipe-history-btn"
