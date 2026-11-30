@@ -77,6 +77,7 @@ import {
   upsertPatientRecipeRecord,
 } from '@/engine/r9/personalizedRecipeIntelligence';
 import {
+  R9AuthorizedSeasoningAllowance,
   R9DietChartRecipeCandidate,
   R9PatientRecipeRecord,
   R9RecipeAllocationMode,
@@ -374,8 +375,9 @@ export interface PracticeContextType {
     mode: R9RecipeAllocationMode;
     sourceItemIdsToReplace?: string[];
     allocationLedger?: R9PatientRecipeRecord['allocation_ledger'];
+    authorizedSeasoningAllowances?: R9AuthorizedSeasoningAllowance[];
     origin?: R9PatientRecipeRecord['origin'];
-  }) => { ok: boolean; error?: string; record?: R9PatientRecipeRecord };
+  }) => { ok: boolean; error?: string; record?: R9PatientRecipeRecord; suggestedModifiedDraft?: { mode: 'add_additional_recipe'; recipe: R8Recipe; prescribedServings: number } };
   approvePatientRecipeHistory: (
     historyId: string,
     clinicianId?: string
@@ -3529,8 +3531,9 @@ function createTypedPlanningContextFallback(
     mode: R9RecipeAllocationMode;
     sourceItemIdsToReplace?: string[];
     allocationLedger?: R9PatientRecipeRecord['allocation_ledger'];
+    authorizedSeasoningAllowances?: R9AuthorizedSeasoningAllowance[];
     origin?: R9PatientRecipeRecord['origin'];
-  }): { ok: boolean; error?: string; record?: R9PatientRecipeRecord } => {
+  }): { ok: boolean; error?: string; record?: R9PatientRecipeRecord; suggestedModifiedDraft?: { mode: 'add_additional_recipe'; recipe: R8Recipe; prescribedServings: number } } => {
     if (!weeklyDietPlan || !patient?.id) {
       return { ok: false, error: 'No active patient or weekly diet plan.' };
     }
@@ -3544,6 +3547,7 @@ function createTypedPlanningContextFallback(
       mode: options.mode,
       sourceItemIdsToReplace: options.sourceItemIdsToReplace,
       allocationLedger: options.allocationLedger,
+      authorizedSeasoningAllowances: options.authorizedSeasoningAllowances,
       existingHistory: allRecipeHistory,
       patient,
       r5Contract: r5NutritionContract,
@@ -3551,7 +3555,7 @@ function createTypedPlanningContextFallback(
       foodPool: allFoods,
     });
     if (!applyRes.ok) {
-      return { ok: false, error: applyRes.error };
+      return { ok: false, error: applyRes.error, suggestedModifiedDraft: applyRes.suggestedModifiedDraft };
     }
 
     const resultingPlan = applyRes.updatedPlan || weeklyDietPlan;
@@ -3581,6 +3585,13 @@ function createTypedPlanningContextFallback(
       linked_source_item_ids: options.sourceItemIdsToReplace,
       allocation_ledger: options.allocationLedger,
       prescribed_servings: options.prescribedServings,
+      resulting_recipe_item_id: applyRes.resultingRecipeItemId,
+      original_plan_id: applyRes.mode === 'replace_meal_items' ? weeklyDietPlan.plan_id : undefined,
+      original_plan_version: applyRes.mode === 'replace_meal_items' ? weeklyDietPlan.version : undefined,
+      original_source_items_snapshot: applyRes.originalSourceItemsSnapshot,
+      flexible_prescription_id: activeFlexibleRx?.prescription_id,
+      flexible_prescription_version: activeFlexibleRx?.version,
+      flexible_selection_fingerprint: activeFlexibleRx?.selection_fingerprint,
       status: 'draft',
       is_approved: false,
       include_in_patient_report: false,
@@ -3591,7 +3602,7 @@ function createTypedPlanningContextFallback(
     setAllRecipeHistory(upserted.list);
 
     return { ok: true, record: upserted.record };
-  }, [weeklyDietPlan, patient, currentVisit, allRecipeHistory, r5NutritionContract, trafficLight, allFoods, persistWeeklyPlan, invalidateFlexibleRx]);
+  }, [weeklyDietPlan, patient, currentVisit, allRecipeHistory, activeFlexibleRx, r5NutritionContract, trafficLight, allFoods, persistWeeklyPlan, invalidateFlexibleRx]);
 
   const approvePatientRecipeHistory = useCallback((historyId: string, clinicianId?: string) => {
     if (!patient?.id) {

@@ -1144,7 +1144,7 @@ check('R9-G: Personalized Clinical Recipe Intelligence, Diet Chart Derivation, L
   assert.equal(c0.safety.is_safe_for_patient, true);
   assert.ok(c0.allocation_ledger.length >= 2);
 
-  // 3) Preparation-only mode NEVER mutates Diet Plan or duplicates calories
+  // 3) Preparation-only mode NEVER mutates Diet Plan or duplicates calories (requires valid allocationLedger)
   const prepRes = applyRecipeToMealSafely({
     weeklyDietPlan: dietPlan,
     dayNumber: 1,
@@ -1152,6 +1152,7 @@ check('R9-G: Personalized Clinical Recipe Intelligence, Diet Chart Derivation, L
     recipe: c0.recipe,
     prescribedServings: 1,
     mode: 'preparation_only',
+    allocationLedger: c0.allocation_ledger,
     patient: basePatient,
   });
   assert.equal(prepRes.ok, true);
@@ -1209,6 +1210,8 @@ check('R9-G: Personalized Clinical Recipe Intelligence, Diet Chart Derivation, L
     allocation_mode: 'preparation_only',
     linked_day_number: 1,
     linked_meal_id: 'lunch',
+    allocation_ledger: c0.allocation_ledger,
+    prescribed_servings: 1,
     status: 'draft',
     is_approved: false,
     include_in_patient_report: false,
@@ -1225,6 +1228,8 @@ check('R9-G: Personalized Clinical Recipe Intelligence, Diet Chart Derivation, L
     allocation_mode: 'preparation_only',
     linked_day_number: 1,
     linked_meal_id: 'lunch',
+    allocation_ledger: c0.allocation_ledger,
+    prescribed_servings: 1,
     status: 'draft',
     is_approved: false,
     include_in_patient_report: false,
@@ -1232,7 +1237,17 @@ check('R9-G: Personalized Clinical Recipe Intelligence, Diet Chart Derivation, L
   assert.equal(upDup.deduplicated, true);
   assert.equal(upDup.list.length, 1);
 
-  const approvedRec = approvePatientRecipeSnapshot(up1.record, 'DR_R9G_MD');
+  const authApproved = authorizeAndApprovePatientRecipe({
+    record: up1.record,
+    clinicianId: 'Dr. Tariqul Islam, MD',
+    clinicianRole: 'CLINICAL_DIRECTOR',
+    patient: basePatient,
+    visitId: 'vis_r9_01',
+    weeklyDietPlan: dietPlan,
+  });
+  assert.equal(authApproved.ok, true);
+  if (!authApproved.ok) throw new Error('Expected authorized recipe approval');
+  const approvedRec = authApproved.record;
   assert.equal(approvedRec.is_approved, true);
   assert.equal(approvedRec.include_in_patient_report, true);
 
@@ -1661,17 +1676,32 @@ check('R01–R10 & N01–N12: Scoped recipe authorization, cumulative oil ledger
   });
   assert.equal(dupReplace.ok, false);
 
-  // R07: Edited recipe ingredients/servings creates new version (deduplicated === false, version === 2)
-  const sig = computeDietChartSignature(plan);
+  // R07: Apply add_additional_recipe and bind resulting_recipe_item_id; edited recipe creates new version
+  const addApply = applyRecipeToMealSafely({
+    weeklyDietPlan: plan,
+    dayNumber: 1,
+    mealId: 'lunch',
+    recipe: batchRecipe,
+    prescribedServings: 1.5,
+    mode: 'add_additional_recipe',
+    patient: basePatient,
+  });
+  assert.equal(addApply.ok, true);
+  if (!addApply.ok || !addApply.updatedPlan) throw new Error('Expected add_additional_recipe plan update');
+  const planWithAdded = addApply.updatedPlan;
+  const sig = computeDietChartSignature(planWithAdded);
   const recV1 = upsertPatientRecipeRecord([], {
     patient_id: basePatient.id,
     visit_id: 'vis_r9_01',
-    plan_id: plan.plan_id,
-    plan_version: 1,
+    plan_id: planWithAdded.plan_id,
+    plan_version: planWithAdded.version,
     source_diet_signature: sig,
     recipe: batchRecipe,
     origin: 'custom_builder',
     allocation_mode: 'add_additional_recipe',
+    linked_day_number: 1,
+    linked_meal_id: 'lunch',
+    resulting_recipe_item_id: addApply.resultingRecipeItemId,
     prescribed_servings: 1.5,
     status: 'draft',
     is_approved: false,
@@ -1681,12 +1711,15 @@ check('R01–R10 & N01–N12: Scoped recipe authorization, cumulative oil ledger
   const recV2 = upsertPatientRecipeRecord(recV1.list, {
     patient_id: basePatient.id,
     visit_id: 'vis_r9_01',
-    plan_id: plan.plan_id,
-    plan_version: 1,
+    plan_id: planWithAdded.plan_id,
+    plan_version: planWithAdded.version,
     source_diet_signature: sig,
     recipe: editedBatchRecipe,
     origin: 'custom_builder',
     allocation_mode: 'add_additional_recipe',
+    linked_day_number: 1,
+    linked_meal_id: 'lunch',
+    resulting_recipe_item_id: addApply.resultingRecipeItemId,
     prescribed_servings: 1.5,
     status: 'draft',
     is_approved: false,
@@ -1696,11 +1729,11 @@ check('R01–R10 & N01–N12: Scoped recipe authorization, cumulative oil ledger
   assert.equal(recV2.record.recipe_version, 2);
 
   // R01..R06: Wrong-patient, wrong-visit, stale, assistant dietitian, newly introduced allergy rejected!
-  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim', clinicianRole: 'CLINICAL_DIRECTOR', patient: { ...basePatient, id: 'other_p' }, visitId: 'vis_r9_01', weeklyDietPlan: plan }).ok, false);
-  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim', clinicianRole: 'CLINICAL_DIRECTOR', patient: basePatient, visitId: 'wrong_vis', weeklyDietPlan: plan }).ok, false);
-  assert.equal(authorizeAndApprovePatientRecipe({ record: { ...recV1.record, status: 'stale_needs_review' }, clinicianId: 'Dr. A. Karim', clinicianRole: 'CLINICAL_DIRECTOR', patient: basePatient, visitId: 'vis_r9_01', weeklyDietPlan: plan }).ok, false);
-  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Asst User', clinicianRole: 'ASSISTANT_DIETITIAN', patient: basePatient, visitId: 'vis_r9_01', weeklyDietPlan: plan }).ok, false);
-  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim', clinicianRole: 'CLINICAL_DIRECTOR', patient: { ...basePatient, confirmed_allergies: ['sarpunti'] }, visitId: 'vis_r9_01', weeklyDietPlan: plan }).ok, false);
+  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim, MD', clinicianRole: 'CLINICAL_DIRECTOR', patient: { ...basePatient, id: 'other_p' }, visitId: 'vis_r9_01', weeklyDietPlan: planWithAdded }).ok, false);
+  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim, MD', clinicianRole: 'CLINICAL_DIRECTOR', patient: basePatient, visitId: 'wrong_vis', weeklyDietPlan: planWithAdded }).ok, false);
+  assert.equal(authorizeAndApprovePatientRecipe({ record: { ...recV1.record, status: 'stale_needs_review' }, clinicianId: 'Dr. A. Karim, MD', clinicianRole: 'CLINICAL_DIRECTOR', patient: basePatient, visitId: 'vis_r9_01', weeklyDietPlan: planWithAdded }).ok, false);
+  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Asst User', clinicianRole: 'ASSISTANT_DIETITIAN', patient: basePatient, visitId: 'vis_r9_01', weeklyDietPlan: planWithAdded }).ok, false);
+  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim, MD', clinicianRole: 'CLINICAL_DIRECTOR', patient: { ...basePatient, confirmed_allergies: ['sarpunti'] }, visitId: 'vis_r9_01', weeklyDietPlan: planWithAdded }).ok, false);
 
   const authRec = authorizeAndApprovePatientRecipe({
     record: recV1.record,
@@ -1708,7 +1741,7 @@ check('R01–R10 & N01–N12: Scoped recipe authorization, cumulative oil ledger
     clinicianRole: 'CLINICAL_DIRECTOR',
     patient: basePatient,
     visitId: 'vis_r9_01',
-    weeklyDietPlan: plan,
+    weeklyDietPlan: planWithAdded,
   });
   assert.equal(authRec.ok, true);
   if (!authRec.ok) throw new Error('Expected valid recipe authorization');
@@ -1751,7 +1784,7 @@ check('R01–R10 & N01–N12: Scoped recipe authorization, cumulative oil ledger
   const exactRep = buildPatientReportProjection({
     patient: basePatient,
     dietChart: [],
-    weeklyDietPlan: plan,
+    weeklyDietPlan: planWithAdded,
     r9PriceSnapshot: snap,
     r9Config: reportCfg,
     patientRecipeHistory: [

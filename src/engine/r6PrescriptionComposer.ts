@@ -35,6 +35,7 @@ import {
   R9FlexiblePrescriptionSnapshot,
   R9PatientVisitConfig,
 } from '../types/r9Affordability';
+import { R9PatientRecipeRecord } from '../types/r9RecipeIntelligence';
 import { 
   buildStructuredTrafficLightGuide, 
   validateReportReleaseEligibility 
@@ -1355,6 +1356,8 @@ export function composeR6Prescription(options: {
   isDietPlanDirty?: boolean;
   r9Config?: R9PatientVisitConfig | null;
   flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
+  patientRecipeHistory?: R9PatientRecipeRecord[] | null;
+  recipeRecoveryRequired?: boolean;
 }): R6PrescriptionMasterPayload {
   const {
     patient,
@@ -1370,7 +1373,9 @@ export function composeR6Prescription(options: {
     r5NutritionContract,
     isDietPlanDirty,
     r9Config,
-    flexiblePrescription
+    flexiblePrescription,
+    patientRecipeHistory,
+    recipeRecoveryRequired
   } = options;
 
   const visitId = visit?.visit_id || visit?.id || patient.current_visit_id || 'vis_current';
@@ -1394,7 +1399,9 @@ export function composeR6Prescription(options: {
     r4Protocol,
     supplements,
     r9Config,
-    flexiblePrescription
+    flexiblePrescription,
+    patientRecipeHistory,
+    recipeRecoveryRequired
   });
 
   const isApproved = Boolean(weeklyDietPlan && weeklyDietPlan.status === 'approved' && weeklyDietPlan.is_approved === true);

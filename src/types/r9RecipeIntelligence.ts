@@ -26,6 +26,15 @@ export interface R9IngredientAllocationEntry {
   prescribed_raw_g: number;
   allocated_to_recipe_raw_g: number;
   shared_kitchen_seasoning?: boolean;
+  clinician_seasoning_allowance_id?: string;
+}
+
+export interface R9AuthorizedSeasoningAllowance {
+  allowance_id: string;
+  food_id: string;
+  food_name_en?: string;
+  max_raw_g: number;
+  consumes_fluid_ml?: number;
 }
 
 export interface R9DietChartRecipeCandidate {
@@ -72,6 +81,20 @@ export interface R9PatientRecipeRecord {
   linked_source_item_ids?: string[];
   allocation_ledger?: R9IngredientAllocationEntry[];
   prescribed_servings?: number;
+  authorized_recipe_fingerprint?: string;
+  flexible_prescription_id?: string;
+  flexible_prescription_version?: number;
+  flexible_selection_fingerprint?: string;
+  resulting_recipe_item_id?: string;
+  original_plan_id?: string;
+  original_plan_version?: number;
+  original_source_items_snapshot?: Array<{
+    item_id: string;
+    food_id: string;
+    food_name_en: string;
+    raw_weight_g: number;
+  }>;
+  reconciliation_status?: 'valid' | 'requires_review';
   status: R9PatientRecipeHistoryStatus;
   is_approved: boolean;
   approved_by?: string;

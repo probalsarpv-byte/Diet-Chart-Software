@@ -13,6 +13,7 @@ import { R7LabIntelligenceSummary } from '../../types/r7Laboratory';
 import { R8Recipe } from '../../types/r8FoodKnowledge';
 import { R9PatientVisitConfig, R9PriceSnapshot, R9FlexiblePrescriptionSnapshot } from '../../types/r9Affordability';
 import {
+  R9AuthorizedSeasoningAllowance,
   R9DietChartRecipeCandidate,
   R9IngredientAllocationEntry,
   R9PatientRecipeRecord,
@@ -23,11 +24,14 @@ import { ALL_REVIEWED_BD_RECIPES } from '../../data/r8RecipesData';
 import { R8_BASELINE_FOODS } from '../r8/foodFoundation';
 import { computeRecipeAnalysis } from '../r8/recipeEngine';
 import { evaluateDailyPlanConstraints } from '../r8/substitutionEngine';
+import { evaluatePatientFoodEligibility } from '../r8/knowledgeNetwork';
+import { validateClinicianCredentials } from '../longitudinal/comparisonEngine';
+import { computeFlexibleRulesFingerprint, computeFlexibleSnapshotContentFingerprint } from './affordabilityOptimizer';
 import { buildR5NutritionAdjustmentContract } from '../r5NutritionContract';
 import { evaluateR7LaboratoryIntelligence } from '../r7/biomarkerIntelligence';
 import { calculateServingCostFromPrice } from './priceNormalization';
 import { resolveFoodMarketPrice } from './priceResolution';
-import { createPlanMealItem, evaluateWeeklyPlanClinicalSafety, invalidateWeeklyPlanApproval, recalculateDayPlan } from '../weeklyPlanner';
+import { calculateMealTotals, createPlanMealItem, evaluateWeeklyPlanClinicalSafety, invalidateWeeklyPlanApproval, recalculateDayPlan } from '../weeklyPlanner';
 
 export function computeRecipeClinicalContextSignature(options: {
   patient: Partial<PatientProfile>;
@@ -377,6 +381,260 @@ export function recommendPersonalizedRecipes(options: {
  * - add_additional_recipe: appends as a new recipe item cleanly.
  * Mutating modes re-evaluate daily & weekly safety and invalidate prior Diet Plan approval.
  */
+function isPlainNonNutritiveCookingWater(food: FoodItem): boolean {
+  if (food.id === 'f_14_0010') return true;
+  return /^water,\s*drinking$/i.test((food.name_en || '').trim()) && (food.per_100g?.kcal ?? 0) === 0;
+}
+
+export function validateAuthorizedClinicianContext(options: {
+  clinicianId?: string;
+  clinicianRole?: string;
+}): { ok: true } | { ok: false; reason: string } {
+  const { clinicianId, clinicianRole } = options;
+  if (!clinicianId || !validateClinicianCredentials(clinicianId)) {
+    return { ok: false, reason: 'Valid licensed clinician identity is required.' };
+  }
+  const normalizedId = clinicianId.trim().toLowerCase();
+  const blockedPlaceholderIds = new Set([
+    'dr_recipe_md',
+    'dr_r9_flex_md',
+    'dr_r9g_md',
+    'clinician_verified',
+    'dr_1',
+    'arbitrary',
+    'arbitrary_clinician',
+    'placeholder',
+    'unknown',
+  ]);
+  if (blockedPlaceholderIds.has(normalizedId) || /^dr_[a-z0-9_]+_md$/i.test(clinicianId.trim())) {
+    return {
+      ok: false,
+      reason: `Hardcoded or arbitrary clinician identifier ("${clinicianId}") cannot bypass credential verification.`,
+    };
+  }
+  if (clinicianRole === 'ASSISTANT_DIETITIAN') {
+    return {
+      ok: false,
+      reason: 'Assistant Dietitians are not authorized to approve clinical patient recipes.',
+    };
+  }
+  const allowedRoles = new Set(['CLINICAL_DIRECTOR', 'CLINICAL_DIETITIAN', 'DIETITIAN', 'PHYSICIAN']);
+  if (!clinicianRole || !allowedRoles.has(clinicianRole)) {
+    return {
+      ok: false,
+      reason: 'Verified clinical role (e.g., CLINICAL_DIRECTOR or CLINICAL_DIETITIAN) is required for authorization.',
+    };
+  }
+  return { ok: true };
+}
+
+function reconcileLedgerAndScaledIngredients(options: {
+  recipe: R8Recipe;
+  prescribedServings: number;
+  dayNumber: number;
+  mealId: string;
+  mealItems: Array<{ id: string; food_id: string; food_name_en: string; raw_weight_g: number }>;
+  allocationLedger?: R9IngredientAllocationEntry[];
+  authorizedSeasoningAllowances?: R9AuthorizedSeasoningAllowance[];
+  existingHistory?: R9PatientRecipeRecord[];
+  excludeHistoryId?: string;
+  patientId: string;
+  visitId: string;
+  r5Contract?: R5NutritionAdjustmentContract;
+  foodMap: Map<string, FoodItem>;
+  requireStrictLedger: boolean;
+  historicalSourceSnapshot?: Array<{ item_id: string; food_id: string; food_name_en: string; raw_weight_g: number }>;
+}): { ok: true } | { ok: false; error: string } {
+  const {
+    recipe,
+    prescribedServings,
+    dayNumber,
+    mealId,
+    mealItems,
+    allocationLedger,
+    authorizedSeasoningAllowances = [],
+    existingHistory = [],
+    excludeHistoryId,
+    patientId,
+    visitId,
+    r5Contract,
+    foodMap,
+    requireStrictLedger,
+    historicalSourceSnapshot,
+  } = options;
+
+  const scaleToPatient = prescribedServings / recipe.servings;
+  const neededByFood = new Map<string, number>();
+  let addedCookingWaterMl = 0;
+
+  for (const ing of recipe.ingredients) {
+    const f = foodMap.get(ing.food_id);
+    if (!f) {
+      return { ok: false, error: `Unrecognized recipe ingredient "${ing.food_id}".` };
+    }
+    const scaledG = ing.raw_weight_g * scaleToPatient;
+    if (isPlainNonNutritiveCookingWater(f)) {
+      addedCookingWaterMl += scaledG;
+      continue;
+    }
+    neededByFood.set(ing.food_id, (neededByFood.get(ing.food_id) || 0) + scaledG);
+  }
+
+  // Water is non-nutritive cooking input ONLY within fluid limits
+  if (addedCookingWaterMl > 0 && r5Contract?.nutrient_constraints?.fluid_ml_max !== undefined) {
+    if (addedCookingWaterMl > r5Contract.nutrient_constraints.fluid_ml_max) {
+      return {
+        ok: false,
+        error: `Added cooking water (${addedCookingWaterMl.toFixed(0)} mL) exceeds prescribed fluid ceiling (${r5Contract.nutrient_constraints.fluid_ml_max} mL).`,
+      };
+    }
+  }
+
+  if (neededByFood.size === 0 && !requireStrictLedger) {
+    return { ok: true };
+  }
+  if (!allocationLedger || allocationLedger.length === 0) {
+    if (requireStrictLedger && neededByFood.size > 0) {
+      return {
+        ok: false,
+        error: 'Mandatory Ingredient Allocation Ledger is missing; preparation-only or ledger-bound recipes require explicit allocation provenance.',
+      };
+    }
+    return { ok: true };
+  }
+
+  const activePriorRecords = existingHistory.filter(
+    rec =>
+      rec.history_id !== excludeHistoryId &&
+      rec.patient_id === patientId &&
+      rec.visit_id === visitId &&
+      rec.status !== 'archived' &&
+      rec.status !== 'stale_needs_review' &&
+      rec.linked_day_number === dayNumber &&
+      rec.linked_meal_id === mealId &&
+      Boolean(rec.allocation_ledger?.length)
+  );
+  const priorAllocatedBySource = new Map<string, number>();
+  for (const prevRec of activePriorRecords) {
+    for (const ent of prevRec.allocation_ledger || []) {
+      const key = ent.clinician_seasoning_allowance_id
+        ? `allow:${ent.clinician_seasoning_allowance_id}`
+        : `item:${ent.source_item_id}`;
+      priorAllocatedBySource.set(
+        key,
+        (priorAllocatedBySource.get(key) || 0) + (Number(ent.allocated_to_recipe_raw_g) || 0)
+      );
+    }
+  }
+
+  const allowanceMap = new Map(authorizedSeasoningAllowances.map(a => [a.allowance_id, a]));
+  const availableSources = historicalSourceSnapshot && historicalSourceSnapshot.length > 0
+    ? historicalSourceSnapshot.map(s => ({ id: s.item_id, food_id: s.food_id, food_name_en: s.food_name_en, raw_weight_g: s.raw_weight_g }))
+    : mealItems;
+
+  const seenSourceEntries = new Set<string>();
+  const newAllocBySource = new Map<string, { alloc: number; maxG: number; name: string }>();
+  const allocatedByFood = new Map<string, number>();
+
+  for (const ent of allocationLedger) {
+    if (ent.day_number !== dayNumber || ent.meal_id !== mealId) {
+      return {
+        ok: false,
+        error: `Allocation ledger entry for Day ${ent.day_number} ${ent.meal_id} does not match target Day ${dayNumber} ${mealId}.`,
+      };
+    }
+    if (!Number.isFinite(ent.allocated_to_recipe_raw_g) || ent.allocated_to_recipe_raw_g <= 0) {
+      return { ok: false, error: `Invalid allocation weight (${ent.allocated_to_recipe_raw_g}) for "${ent.food_name_en}".` };
+    }
+    if (!Number.isFinite(ent.prescribed_raw_g) || ent.prescribed_raw_g <= 0) {
+      return { ok: false, error: `Invalid prescribed_raw_g (${ent.prescribed_raw_g}) in allocation ledger for "${ent.food_name_en}".` };
+    }
+
+    const allowanceId = ent.clinician_seasoning_allowance_id || (allowanceMap.has(ent.source_item_id) ? ent.source_item_id : undefined);
+    const dedupKey = `${allowanceId ? `allow:${allowanceId}` : `item:${ent.source_item_id}`}:${ent.food_id}`;
+    if (seenSourceEntries.has(dedupKey)) {
+      return { ok: false, error: `Duplicate allocation ledger entry for "${dedupKey}".` };
+    }
+    seenSourceEntries.add(dedupKey);
+
+    if (allowanceId) {
+      const allow = allowanceMap.get(allowanceId);
+      if (!allow || allow.food_id !== ent.food_id) {
+        return {
+          ok: false,
+          error: `Unrecognized or mismatched clinician seasoning allowance "${allowanceId}" for "${ent.food_name_en}".`,
+        };
+      }
+      if (Math.abs(allow.max_raw_g - ent.prescribed_raw_g) > 0.01) {
+        return {
+          ok: false,
+          error: `Seasoning allowance prescribed weight mismatch (${ent.prescribed_raw_g}g vs authorized ${allow.max_raw_g}g).`,
+        };
+      }
+      const key = `allow:${allowanceId}`;
+      const cur = newAllocBySource.get(key) || { alloc: 0, maxG: allow.max_raw_g, name: allow.food_name_en || ent.food_name_en };
+      cur.alloc += ent.allocated_to_recipe_raw_g;
+      newAllocBySource.set(key, cur);
+    } else {
+      const mealItem = availableSources.find(it => it.id === ent.source_item_id && it.food_id === ent.food_id);
+      if (!mealItem) {
+        return {
+          ok: false,
+          error: `Allocation ledger references nonexistent or mismatched meal item "${ent.source_item_id}" (${ent.food_id}).`,
+        };
+      }
+      if (Math.abs((mealItem.raw_weight_g || 0) - ent.prescribed_raw_g) > 0.01) {
+        return {
+          ok: false,
+          error: `Allocation ledger prescribed_raw_g (${ent.prescribed_raw_g}g) does not match actual meal item (${mealItem.raw_weight_g}g).`,
+        };
+      }
+      const key = `item:${ent.source_item_id}`;
+      const cur = newAllocBySource.get(key) || { alloc: 0, maxG: mealItem.raw_weight_g, name: mealItem.food_name_en };
+      cur.alloc += ent.allocated_to_recipe_raw_g;
+      newAllocBySource.set(key, cur);
+    }
+
+    allocatedByFood.set(ent.food_id, (allocatedByFood.get(ent.food_id) || 0) + ent.allocated_to_recipe_raw_g);
+  }
+
+  for (const [srcKey, info] of Array.from(newAllocBySource.entries())) {
+    const prior = priorAllocatedBySource.get(srcKey) || 0;
+    const cumulative = prior + info.alloc;
+    if (cumulative > info.maxG + 0.001) {
+      return {
+        ok: false,
+        error: `Ingredient allocation exceedance: "${info.name}" cumulative allocated ${cumulative.toFixed(2)}g exceeds prescribed ${info.maxG}g.`,
+      };
+    }
+  }
+
+  if (requireStrictLedger) {
+    for (const [fid, neededG] of Array.from(neededByFood.entries())) {
+      const allocG = allocatedByFood.get(fid) || 0;
+      const fname = foodMap.get(fid)?.name_en || fid;
+      if (Math.abs(allocG - neededG) > 0.01) {
+        return {
+          ok: false,
+          error: `Unreconciled preparation-only ingredient "${fname}": actual scaled recipe uses ${neededG.toFixed(2)}g while allocation ledger accounts for ${allocG.toFixed(2)}g.`,
+        };
+      }
+    }
+    for (const [fid, allocG] of Array.from(allocatedByFood.entries())) {
+      const neededG = neededByFood.get(fid) || 0;
+      if (Math.abs(allocG - neededG) > 0.01) {
+        const fname = foodMap.get(fid)?.name_en || fid;
+        return {
+          ok: false,
+          error: `Ledger mismatch for "${fname}": allocated ${allocG.toFixed(2)}g does not match actual scaled recipe (${neededG.toFixed(2)}g).`,
+        };
+      }
+    }
+  }
+
+  return { ok: true };
+}
+
 export function applyRecipeToMealSafely(options: {
   weeklyDietPlan: WeeklyDietPlan;
   dayNumber: number;
@@ -386,20 +644,39 @@ export function applyRecipeToMealSafely(options: {
   mode: R9RecipeAllocationMode;
   sourceItemIdsToReplace?: string[];
   allocationLedger?: R9IngredientAllocationEntry[];
+  authorizedSeasoningAllowances?: R9AuthorizedSeasoningAllowance[];
   existingHistory?: R9PatientRecipeRecord[];
   patient: Partial<PatientProfile>;
   r5Contract?: R5NutritionAdjustmentContract;
   trafficLight?: TrafficLightResult;
   foodPool?: FoodItem[];
 }):
-  | { ok: true; updatedPlan: WeeklyDietPlan | null; mode: R9RecipeAllocationMode; message_en: string }
-  | { ok: false; error: string } {
+  | {
+      ok: true;
+      updatedPlan: WeeklyDietPlan | null;
+      mode: R9RecipeAllocationMode;
+      resultingRecipeItemId?: string;
+      originalSourceItemsSnapshot?: Array<{ item_id: string; food_id: string; food_name_en: string; raw_weight_g: number }>;
+      message_en: string;
+    }
+  | {
+      ok: false;
+      error: string;
+      suggestedModifiedDraft?: {
+        mode: 'add_additional_recipe';
+        recipe: R8Recipe;
+        prescribedServings: number;
+      };
+    } {
   const { weeklyDietPlan, dayNumber, mealId, recipe, prescribedServings, mode, patient, r5Contract, trafficLight } = options;
   const pool = options.foodPool || R8_BASELINE_FOODS;
   const foodMap = new Map(pool.map(f => [f.id, f]));
 
   if (!patient.id || weeklyDietPlan.patient_id !== patient.id) {
     return { ok: false, error: 'Patient context mismatch.' };
+  }
+  if (!weeklyDietPlan.plan_id || !Number.isFinite(weeklyDietPlan.version) || weeklyDietPlan.version < 1 || !weeklyDietPlan.visit_id) {
+    return { ok: false, error: 'WeeklyDietPlan is missing mandatory plan_id, version, or visit_id identity.' };
   }
   if (typeof prescribedServings !== 'number' || !Number.isFinite(prescribedServings) || prescribedServings <= 0 || prescribedServings > 12) {
     return { ok: false, error: `Invalid prescribedServings (${prescribedServings}); must be finite and > 0 (max 12).` };
@@ -438,84 +715,38 @@ export function applyRecipeToMealSafely(options: {
     };
   }
 
-  // Enforce cumulative Ingredient Allocation Ledger cap (prevents unprescribed oil/ingredients in preparation_only or double allocation across recipes)
-  const scaleToPatient = prescribedServings / recipe.servings;
-  const activePriorRecords = (options.existingHistory || []).filter(
-    rec =>
-      rec.patient_id === patient.id &&
-      rec.visit_id === weeklyDietPlan.visit_id &&
-      rec.status !== 'archived' &&
-      rec.status !== 'stale_needs_review' &&
-      rec.linked_day_number === dayNumber &&
-      rec.linked_meal_id === mealId &&
-      Boolean(rec.allocation_ledger?.length)
-  );
-  const priorAllocatedBySource = new Map<string, number>();
-  for (const prevRec of activePriorRecords) {
-    for (const ent of prevRec.allocation_ledger || []) {
-      priorAllocatedBySource.set(
-        ent.source_item_id,
-        (priorAllocatedBySource.get(ent.source_item_id) || 0) + (Number(ent.allocated_to_recipe_raw_g) || 0)
-      );
-    }
-  }
-
-  if (options.allocationLedger && options.allocationLedger.length > 0) {
-    const newAllocBySource = new Map<string, number>();
-    for (const ent of options.allocationLedger) {
-      if (ent.day_number !== dayNumber || ent.meal_id !== mealId) {
-        return { ok: false, error: `Allocation ledger entry for Day ${ent.day_number} ${ent.meal_id} does not match target Day ${dayNumber} ${mealId}.` };
-      }
-      const mealItem = targetMeal.items.find(it => it.id === ent.source_item_id && it.food_id === ent.food_id);
-      if (!mealItem) {
-        return { ok: false, error: `Allocation ledger references nonexistent or mismatched meal item "${ent.source_item_id}" (${ent.food_id}).` };
-      }
-      if (!Number.isFinite(ent.allocated_to_recipe_raw_g) || ent.allocated_to_recipe_raw_g <= 0) {
-        return { ok: false, error: `Invalid allocation weight for "${ent.food_name_en}".` };
-      }
-      newAllocBySource.set(ent.source_item_id, (newAllocBySource.get(ent.source_item_id) || 0) + ent.allocated_to_recipe_raw_g);
-    }
-    for (const [srcId, newAlloc] of Array.from(newAllocBySource.entries())) {
-      const mealItem = targetMeal.items.find(it => it.id === srcId)!;
-      const cumulative = (priorAllocatedBySource.get(srcId) || 0) + newAlloc;
-      if (cumulative > mealItem.raw_weight_g + 0.05) {
-        return {
-          ok: false,
-          error: `Ingredient allocation exceedance: "${mealItem.food_name_en}" cumulative allocated ${cumulative.toFixed(1)}g exceeds prescribed ${mealItem.raw_weight_g}g.`,
-        };
-      }
-    }
+  const ledgerCheck = reconcileLedgerAndScaledIngredients({
+    recipe,
+    prescribedServings,
+    dayNumber,
+    mealId,
+    mealItems: targetMeal.items,
+    allocationLedger: options.allocationLedger,
+    authorizedSeasoningAllowances: options.authorizedSeasoningAllowances,
+    existingHistory: options.existingHistory,
+    patientId: patient.id,
+    visitId: weeklyDietPlan.visit_id,
+    r5Contract,
+    foodMap,
+    requireStrictLedger: mode === 'preparation_only',
+  });
+  if (!ledgerCheck.ok) {
+    return {
+      ok: false,
+      error: ledgerCheck.error,
+      ...(mode === 'preparation_only'
+        ? {
+            suggestedModifiedDraft: {
+              mode: 'add_additional_recipe' as const,
+              recipe: JSON.parse(JSON.stringify(recipe)),
+              prescribedServings,
+            },
+          }
+        : {}),
+    };
   }
 
   if (mode === 'preparation_only') {
-    // Reject unprescribed non-spice/non-herb caloric ingredients in preparation_only mode (e.g., extra oil/butter/grains)
-    const mealFoodTotals = new Map<string, number>();
-    for (const it of targetMeal.items) {
-      mealFoodTotals.set(it.food_id, (mealFoodTotals.get(it.food_id) || 0) + (it.raw_weight_g || 0));
-    }
-    const recipeNeedByFood = new Map<string, number>();
-    for (const ing of recipe.ingredients) {
-      const f = foodMap.get(ing.food_id);
-      const isTraceSpice =
-        f &&
-        (f.category === 'spice_herb' || (f.per_100g.kcal ?? 0) <= 5) &&
-        ing.raw_weight_g * scaleToPatient <= 10;
-      if (isTraceSpice) continue;
-      recipeNeedByFood.set(
-        ing.food_id,
-        (recipeNeedByFood.get(ing.food_id) || 0) + ing.raw_weight_g * scaleToPatient
-      );
-    }
-    for (const [fid, neededG] of Array.from(recipeNeedByFood.entries())) {
-      const prescribedTotal = mealFoodTotals.get(fid) || 0;
-      if (prescribedTotal <= 0 || neededG > prescribedTotal + 0.5) {
-        const fname = foodMap.get(fid)?.name_en || fid;
-        return {
-          ok: false,
-          error: `Preparation-only mode cannot include unprescribed or excess "${fname}" (${neededG.toFixed(1)}g needed vs ${prescribedTotal}g prescribed in meal).`,
-        };
-      }
-    }
     return {
       ok: true,
       updatedPlan: null,
@@ -524,6 +755,7 @@ export function applyRecipeToMealSafely(options: {
     };
   }
 
+  let originalSourceItemsSnapshot: Array<{ item_id: string; food_id: string; food_name_en: string; raw_weight_g: number }> | undefined;
   if (mode === 'replace_meal_items') {
     const rawIds = options.sourceItemIdsToReplace || [];
     if (rawIds.length === 0) {
@@ -533,10 +765,18 @@ export function applyRecipeToMealSafely(options: {
     if (replaceSet.size !== rawIds.length) {
       return { ok: false, error: 'Duplicate source item IDs in replace_meal_items.' };
     }
+    originalSourceItemsSnapshot = [];
     for (const reqId of rawIds) {
-      if (!targetMeal.items.some(it => it.id === reqId)) {
+      const srcIt = targetMeal.items.find(it => it.id === reqId);
+      if (!srcIt) {
         return { ok: false, error: `Replacement source item "${reqId}" does not exist in Day ${dayNumber} meal "${mealId}".` };
       }
+      originalSourceItemsSnapshot.push({
+        item_id: srcIt.id,
+        food_id: srcIt.food_id,
+        food_name_en: srcIt.food_name_en,
+        raw_weight_g: srcIt.raw_weight_g,
+      });
     }
     const lockedHit = targetMeal.items.find(it => replaceSet.has(it.id) && it.is_locked);
     if (lockedHit) {
@@ -582,10 +822,11 @@ export function applyRecipeToMealSafely(options: {
     : null;
 
   const replaceSet = new Set(mode === 'replace_meal_items' ? (options.sourceItemIdsToReplace || []) : []);
+  const resultingRecipeItemId = `rec_item_${recipe.recipe_id}_${Date.now()}`;
 
   const recipeItem: any = {
     ...(baseTemplate || {}),
-    id: `rec_item_${recipe.recipe_id}_${Date.now()}`,
+    id: resultingRecipeItemId,
     food_id: recipe.recipe_id,
     food_name_en: recipe.name_en,
     food_name_bn: recipe.name_bn,
@@ -623,7 +864,18 @@ export function applyRecipeToMealSafely(options: {
     const nextMeals = d.meals.map(m => {
       if (m.id !== mealId) return m;
       const kept = m.items.filter(it => !replaceSet.has(it.id));
-      return { ...m, items: [...kept, recipeItem] };
+      const nextItems = [...kept, recipeItem];
+      const mealTotals = calculateMealTotals(nextItems, pool);
+      return {
+        ...m,
+        items: nextItems,
+        meal_calories: mealTotals.meal_calories,
+        meal_protein_g: mealTotals.meal_protein_g,
+        meal_carbs_g: mealTotals.meal_carbs_g,
+        meal_fat_g: mealTotals.meal_fat_g,
+        meal_gl: mealTotals.meal_gl,
+        meal_pral: mealTotals.meal_pral,
+      };
     });
     return recalculateDayPlan(
       { ...d, meals: nextMeals },
@@ -672,13 +924,46 @@ export function applyRecipeToMealSafely(options: {
     r5Contract
   );
   if (!weeklySafety.is_eligible_for_approval || weeklySafety.overall_decision === 'HARD_STOP') {
-    return { ok: false, error: weeklySafety.unresolved_hard_stops[0] || 'Weekly plan clinical safety failed.' };
+    const priorRecalculatedPlan: WeeklyDietPlan = {
+      ...weeklyDietPlan,
+      days: weeklyDietPlan.days.map(d =>
+        d.day_number === dayNumber
+          ? recalculateDayPlan(d, authoritativeMacros, patient as PatientProfile, pool)
+          : d
+      ),
+    };
+    const priorSafety = evaluateWeeklyPlanClinicalSafety(
+      patient as PatientProfile,
+      priorRecalculatedPlan,
+      pool,
+      undefined,
+      r5Contract
+    );
+    const priorHasDeficit = priorSafety.unresolved_hard_stops.some(s => s.includes('Nutritional Deficit:'));
+    const priorDayCalories =
+      priorRecalculatedPlan.days.find(d => d.day_number === dayNumber)?.summary?.calories ?? 0;
+    const nextDayCalories = targetUpdatedDay.summary?.calories ?? 0;
+    const blockingStops = weeklySafety.unresolved_hard_stops.filter(msg => {
+      if (
+        msg.includes('Nutritional Deficit:') &&
+        priorHasDeficit &&
+        (mode === 'add_additional_recipe' || nextDayCalories >= priorDayCalories)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (blockingStops.length > 0 || (weeklySafety.overall_decision === 'HARD_STOP' && weeklySafety.unresolved_hard_stops.length === 0)) {
+      return { ok: false, error: blockingStops[0] || weeklySafety.unresolved_hard_stops[0] || 'Weekly plan clinical safety failed.' };
+    }
   }
 
   return {
     ok: true,
     updatedPlan: candidatePlan,
     mode,
+    resultingRecipeItemId,
+    originalSourceItemsSnapshot,
     message_en:
       mode === 'replace_meal_items'
         ? `Replaced ${replaceSet.size} prescribed item(s) with "${recipe.name_en}" in Diet Plan draft (prior approval invalidated for clinical review).`
@@ -686,19 +971,27 @@ export function applyRecipeToMealSafely(options: {
   };
 }
 
-function computeRecipeContentFingerprint(incoming: {
+export function computeRecipeContentFingerprint(incoming: {
   recipe: R8Recipe;
   prescribed_servings?: number;
+  allocation_mode?: R9RecipeAllocationMode;
+  linked_day_number?: number;
+  linked_meal_id?: string;
   linked_source_item_ids?: string[];
   allocation_ledger?: R9IngredientAllocationEntry[];
 }): string {
   return JSON.stringify({
+    recipe_id: incoming.recipe.recipe_id,
+    recipe_ver: incoming.recipe.version || '1.0',
     name_en: incoming.recipe.name_en,
     name_bn: incoming.recipe.name_bn,
     prep: incoming.recipe.preparation_method,
     servings: incoming.recipe.servings,
     yield_g: incoming.recipe.final_cooked_yield_g || 0,
-    prescribed_servings: incoming.prescribed_servings ?? 1,
+    prescribed_servings: incoming.prescribed_servings,
+    mode: incoming.allocation_mode,
+    day: incoming.linked_day_number ?? null,
+    meal: incoming.linked_meal_id ?? null,
     ings: incoming.recipe.ingredients.map(i => `${i.food_id}:${i.raw_weight_g}`),
     srcIds: [...(incoming.linked_source_item_ids || [])].sort(),
     ledger: (incoming.allocation_ledger || []).map(l => `${l.source_item_id}:${l.food_id}:${l.allocated_to_recipe_raw_g}`),
@@ -721,6 +1014,8 @@ export function upsertPatientRecipeRecord(
       r.visit_id === incoming.visit_id &&
       r.plan_id === incoming.plan_id &&
       r.plan_version === incoming.plan_version &&
+      r.flexible_prescription_id === incoming.flexible_prescription_id &&
+      r.flexible_prescription_version === incoming.flexible_prescription_version &&
       r.recipe.recipe_id === incoming.recipe.recipe_id &&
       r.linked_day_number === incoming.linked_day_number &&
       r.linked_meal_id === incoming.linked_meal_id &&
@@ -740,7 +1035,6 @@ export function upsertPatientRecipeRecord(
 
   const created: R9PatientRecipeRecord = {
     ...incoming,
-    prescribed_servings: incoming.prescribed_servings ?? 1,
     recipe: JSON.parse(JSON.stringify(incoming.recipe)),
     history_id: `rec_hist_${incoming.patient_id}_${incoming.recipe.recipe_id}_v${nextVer}_${Date.now()}`,
     recipe_version: nextVer,
@@ -783,31 +1077,50 @@ export function markStalePatientRecipesForDietChange(
   });
 }
 
-export function authorizeAndApprovePatientRecipe(options: {
+/**
+ * Shared authoritative validation boundary used symmetrically for:
+ * - Recipe History authorization (authorizeAndApprovePatientRecipe / PracticeContext)
+ * - Current Patient Report projection & Print/PDF release gating (dualReportEngine)
+ * Rejects incomplete metadata, missing prescribed_servings, unverified clinicians, or unreconciled allocations.
+ */
+export function validatePatientRecipeAuthorization(options: {
   record: R9PatientRecipeRecord;
-  clinicianId: string;
+  mode: 'approval' | 'report_projection';
+  clinicianId?: string;
   clinicianRole?: string;
   patient: Partial<PatientProfile>;
   visitId: string;
   weeklyDietPlan?: WeeklyDietPlan | null;
   flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
+  authorizedSeasoningAllowances?: R9AuthorizedSeasoningAllowance[];
+  existingHistory?: R9PatientRecipeRecord[];
   r5Contract?: R5NutritionAdjustmentContract;
   r7LabSummary?: R7LabIntelligenceSummary;
   trafficLight?: TrafficLightResult;
   foodPool?: FoodItem[];
-}): { ok: true; record: R9PatientRecipeRecord } | { ok: false; reason: string } {
-  const { record, clinicianId, clinicianRole, patient, visitId, weeklyDietPlan, flexiblePrescription, trafficLight } = options;
+}): { ok: true; clinicalContextSignature: string; contentFingerprint: string } | { ok: false; reason: string } {
+  const { record, mode, patient, visitId, weeklyDietPlan, flexiblePrescription, trafficLight } = options;
   const pool = options.foodPool || R8_BASELINE_FOODS;
   const foodMap = new Map(pool.map(f => [f.id, f]));
 
-  if (!clinicianId || clinicianId.trim().length < 3 || clinicianId === 'CLINICIAN_VERIFIED' || clinicianId === 'DR_RECIPE_MD') {
-    return { ok: false, reason: 'Valid licensed clinician credentials required to authorize patient recipes.' };
+  const actorId = mode === 'approval' ? options.clinicianId : record.approved_by;
+  const actorRole = mode === 'approval' ? options.clinicianRole : record.approval_role;
+  const credCheck = validateAuthorizedClinicianContext({ clinicianId: actorId, clinicianRole: actorRole });
+  if (!credCheck.ok) {
+    return { ok: false, reason: credCheck.reason };
   }
-  if (clinicianRole === 'ASSISTANT_DIETITIAN') {
-    return { ok: false, reason: 'Assistant Dietitians are not authorized to approve clinical patient recipes.' };
-  }
-  if (!record.history_id || !record.recipe?.recipe_id || !record.patient_id || !record.visit_id || record.recipe_version < 1) {
-    return { ok: false, reason: 'Recipe history record is missing mandatory identity/version metadata.' };
+
+  if (
+    !record.history_id ||
+    !record.recipe?.recipe_id ||
+    !record.patient_id ||
+    !record.visit_id ||
+    typeof record.recipe_version !== 'number' ||
+    !Number.isInteger(record.recipe_version) ||
+    record.recipe_version < 1 ||
+    !['preparation_only', 'replace_meal_items', 'add_additional_recipe'].includes(record.allocation_mode)
+  ) {
+    return { ok: false, reason: 'Recipe record is missing mandatory identity, version, or allocation_mode metadata.' };
   }
   if (!patient.id || record.patient_id !== patient.id) {
     return { ok: false, reason: `Patient mismatch: recipe belongs to ${record.patient_id}, active patient is ${patient.id || 'none'}.` };
@@ -815,57 +1128,49 @@ export function authorizeAndApprovePatientRecipe(options: {
   if (!visitId || record.visit_id !== visitId) {
     return { ok: false, reason: `Visit mismatch: recipe belongs to visit ${record.visit_id}, active visit is ${visitId || 'none'}.` };
   }
-  if (record.status === 'stale_needs_review' || record.status === 'archived') {
-    return { ok: false, reason: `Cannot approve ${record.status} recipe ("${record.stale_reason || 'Diet or clinical context changed'}"). Regenerate or re-reconcile first.` };
+
+  if (mode === 'approval') {
+    if (record.status === 'stale_needs_review' || record.status === 'archived') {
+      return {
+        ok: false,
+        reason: `Cannot approve ${record.status} recipe ("${record.stale_reason || 'Diet or clinical context changed'}"). Re-reconcile first.`,
+      };
+    }
+  } else {
+    if (!record.is_approved || record.status !== 'approved' || !record.approved_at || record.reconciliation_status === 'requires_review') {
+      return { ok: false, reason: 'Recipe is unapproved, stale, or requires clinical reconciliation.' };
+    }
   }
-  const servings = Number(record.recipe.servings);
-  const prescribed = Number(record.prescribed_servings ?? 1);
-  if (!Number.isFinite(servings) || servings <= 0 || !Number.isFinite(prescribed) || prescribed <= 0 || prescribed > 12) {
-    return { ok: false, reason: 'Recipe servings and prescribed servings must be positive finite numbers.' };
+
+  const baseServings = Number(record.recipe.servings);
+  const prescribed = record.prescribed_servings;
+  if (
+    typeof baseServings !== 'number' ||
+    !Number.isFinite(baseServings) ||
+    baseServings <= 0 ||
+    typeof prescribed !== 'number' ||
+    !Number.isFinite(prescribed) ||
+    prescribed <= 0 ||
+    prescribed > 12
+  ) {
+    return { ok: false, reason: 'Explicit positive finite base servings and prescribed_servings are required (zero implicit 1x defaults).' };
   }
   if (!Array.isArray(record.recipe.ingredients) || record.recipe.ingredients.length === 0) {
-    return { ok: false, reason: 'Recipe has no ingredients.' };
+    return { ok: false, reason: 'Recipe has empty ingredients list.' };
   }
   for (const ing of record.recipe.ingredients) {
-    if (!foodMap.has(ing.food_id) || !Number.isFinite(ing.raw_weight_g) || ing.raw_weight_g <= 0) {
+    if (!foodMap.has(ing.food_id) || typeof ing.raw_weight_g !== 'number' || !Number.isFinite(ing.raw_weight_g) || ing.raw_weight_g <= 0) {
       return { ok: false, reason: `Recipe contains invalid or unrecognized ingredient "${ing.food_id}".` };
     }
   }
 
-  // Re-verify Diet Plan link & signature if tied to a structured plan
-  const isPlanLinked = record.origin === 'diet_chart_derived' || Boolean(record.plan_id);
-  if (isPlanLinked) {
-    if (!weeklyDietPlan || weeklyDietPlan.patient_id !== patient.id || weeklyDietPlan.visit_id !== visitId) {
-      return { ok: false, reason: 'No matching active weekly Diet Plan for patient/visit.' };
-    }
-    if (record.plan_id && weeklyDietPlan.plan_id !== record.plan_id) {
-      return { ok: false, reason: 'Recipe references a different Diet Plan ID; regenerate against active plan.' };
-    }
-    if (record.plan_version !== undefined && weeklyDietPlan.version !== record.plan_version) {
-      return { ok: false, reason: `Recipe bound to Diet Plan v${record.plan_version}, current plan is v${weeklyDietPlan.version}.` };
-    }
-    const liveSig = computeDietChartSignature(weeklyDietPlan);
-    if (record.source_diet_signature !== liveSig) {
-      return { ok: false, reason: 'Diet Chart has changed since this recipe was derived; regenerate and verify allocations before approval.' };
-    }
-    if (record.linked_day_number !== undefined && record.linked_meal_id) {
-      const targetDay = weeklyDietPlan.days.find(d => d.day_number === record.linked_day_number);
-      const targetMeal = targetDay?.meals.find(m => m.id === record.linked_meal_id);
-      if (!targetDay || !targetMeal) {
-        return { ok: false, reason: `Linked Day ${record.linked_day_number} meal "${record.linked_meal_id}" no longer exists.` };
-      }
-      if (record.allocation_ledger?.length) {
-        for (const ent of record.allocation_ledger) {
-          const matchedItem = targetMeal.items.find(it => it.id === ent.source_item_id && it.food_id === ent.food_id);
-          if (!matchedItem || ent.allocated_to_recipe_raw_g > matchedItem.raw_weight_g + 0.05) {
-            return { ok: false, reason: `Allocated ingredient "${ent.food_name_en}" no longer matches active meal prescription.` };
-          }
-        }
-      }
-    }
-  } else if (flexiblePrescription) {
-    if (flexiblePrescription.patient_id !== patient.id || flexiblePrescription.visit_id !== visitId) {
-      return { ok: false, reason: 'Flexible prescription patient/visit mismatch.' };
+  const contentFingerprint = computeRecipeContentFingerprint(record);
+  if (mode === 'report_projection' || record.authorized_recipe_fingerprint) {
+    if (!record.authorized_recipe_fingerprint || record.authorized_recipe_fingerprint !== contentFingerprint) {
+      return {
+        ok: false,
+        reason: 'Recipe content fingerprint missing or modified since last authorization; reauthorization required.',
+      };
     }
   }
 
@@ -875,12 +1180,212 @@ export function authorizeAndApprovePatientRecipe(options: {
   if (r7Summary.blocks_patient_release) {
     return {
       ok: false,
-      reason: r7Summary.blocking_reasons_en?.[0] || 'Critical R7 lab safety gate blocks recipe approval.',
+      reason: r7Summary.blocking_reasons_en?.[0] || 'Critical R7 lab safety gate blocks recipe authorization.',
     };
   }
   const r5c =
     options.r5Contract ||
     buildR5NutritionAdjustmentContract({ patient: patient as PatientProfile });
+  if (r5c.acute_escalation?.block_release) {
+    return {
+      ok: false,
+      reason: r5c.acute_escalation.message_en || 'Acute clinical escalation blocks recipe authorization.',
+    };
+  }
+  const liveCtxSig = computeRecipeClinicalContextSignature({
+    patient,
+    r5Contract: r5c,
+    r7LabSummary: r7Summary,
+  });
+  if (mode === 'report_projection') {
+    if (!record.clinical_context_signature || record.clinical_context_signature !== liveCtxSig) {
+      return {
+        ok: false,
+        reason: 'Clinical context signature is missing or changed since recipe authorization.',
+      };
+    }
+  }
+
+  // Branch A: Flexible Prescription-linked recipe (does not require a structured 7-day plan)
+  const isFlexibleLinked = Boolean(record.flexible_prescription_id);
+  if (isFlexibleLinked) {
+    if (
+      !record.flexible_prescription_id ||
+      typeof record.flexible_prescription_version !== 'number' ||
+      !Number.isFinite(record.flexible_prescription_version) ||
+      !record.flexible_selection_fingerprint
+    ) {
+      return { ok: false, reason: 'Flexible-linked recipe is missing flexible_prescription_id, version, or selection_fingerprint.' };
+    }
+    if (!flexiblePrescription || flexiblePrescription.prescription_id !== record.flexible_prescription_id) {
+      return { ok: false, reason: 'Active matching Flexible Prescription is required.' };
+    }
+    if (!flexiblePrescription.is_approved || flexiblePrescription.status !== 'approved') {
+      return { ok: false, reason: 'Linked Flexible Prescription is not clinically approved.' };
+    }
+    if (flexiblePrescription.patient_id !== patient.id || flexiblePrescription.visit_id !== visitId) {
+      return { ok: false, reason: 'Linked Flexible Prescription patient/visit mismatch.' };
+    }
+    if (flexiblePrescription.version !== record.flexible_prescription_version) {
+      return { ok: false, reason: 'Linked Flexible Prescription version changed; re-reconcile flexible recipe.' };
+    }
+    const expectedFlexFp = computeFlexibleSnapshotContentFingerprint(flexiblePrescription);
+    if (!flexiblePrescription.selection_fingerprint || flexiblePrescription.selection_fingerprint !== expectedFlexFp || record.flexible_selection_fingerprint !== expectedFlexFp) {
+      return { ok: false, reason: 'Linked Flexible Prescription selection fingerprint mismatch.' };
+    }
+    // Verify EVERY non-water recipe ingredient & scaled portion belongs to the authorized flexible rules
+    const scaleToPatient = prescribed / baseServings;
+    const candidateRules = record.linked_meal_id
+      ? flexiblePrescription.meal_rules.filter(r => r.meal_slot === record.linked_meal_id)
+      : flexiblePrescription.meal_rules;
+    const allowedOptions = candidateRules.flatMap(r => r.authorized_options);
+    for (const ing of record.recipe.ingredients) {
+      const f = foodMap.get(ing.food_id)!;
+      if (isPlainNonNutritiveCookingWater(f)) continue;
+      const scaledG = ing.raw_weight_g * scaleToPatient;
+      const optMatch = allowedOptions.find(o => o.food_id === ing.food_id);
+      if (!optMatch) {
+        return { ok: false, reason: `Ingredient "${f.name_en}" is not authorized within the linked Flexible Prescription.` };
+      }
+      if (scaledG > optMatch.max_portion_g + 0.01) {
+        return {
+          ok: false,
+          reason: `Ingredient "${f.name_en}" scaled weight (${scaledG.toFixed(1)}g) exceeds Flexible Prescription maximum (${optMatch.max_portion_g}g).`,
+        };
+      }
+    }
+  } else {
+    // Branch B: Structured Diet Chart-linked recipe — ALL metadata mandatory (never optional)
+    if (
+      !record.plan_id ||
+      typeof record.plan_version !== 'number' ||
+      !Number.isFinite(record.plan_version) ||
+      record.plan_version < 1 ||
+      !record.source_diet_signature ||
+      record.source_diet_signature === 'no_plan' ||
+      record.linked_day_number === undefined ||
+      !record.linked_meal_id
+    ) {
+      return {
+        ok: false,
+        reason: 'Structured recipe authorization requires complete plan_id, plan_version, source_diet_signature, linked_day_number, and linked_meal_id.',
+      };
+    }
+    if (!weeklyDietPlan || weeklyDietPlan.patient_id !== patient.id || weeklyDietPlan.visit_id !== visitId) {
+      return { ok: false, reason: 'No matching active weekly Diet Plan for patient/visit.' };
+    }
+    if (weeklyDietPlan.plan_id !== record.plan_id || weeklyDietPlan.version !== record.plan_version) {
+      return {
+        ok: false,
+        reason: `Recipe bound to Diet Plan ${record.plan_id} v${record.plan_version}, active plan is ${weeklyDietPlan.plan_id} v${weeklyDietPlan.version}.`,
+      };
+    }
+    const liveSig = computeDietChartSignature(weeklyDietPlan);
+    if (record.source_diet_signature !== liveSig) {
+      return { ok: false, reason: 'Diet Chart changed since recipe derivation; regenerate and verify allocations before authorization.' };
+    }
+    const targetDay = weeklyDietPlan.days.find(d => d.day_number === record.linked_day_number);
+    const targetMeal = targetDay?.meals.find(m => m.id === record.linked_meal_id);
+    if (!targetDay || !targetMeal) {
+      return { ok: false, reason: `Linked Day ${record.linked_day_number} meal "${record.linked_meal_id}" not found.` };
+    }
+
+    if (record.allocation_mode === 'preparation_only') {
+      const ledgerCheck = reconcileLedgerAndScaledIngredients({
+        recipe: record.recipe,
+        prescribedServings: prescribed,
+        dayNumber: record.linked_day_number,
+        mealId: record.linked_meal_id,
+        mealItems: targetMeal.items,
+        allocationLedger: record.allocation_ledger,
+        authorizedSeasoningAllowances: options.authorizedSeasoningAllowances,
+        existingHistory: options.existingHistory,
+        excludeHistoryId: record.history_id,
+        patientId: patient.id,
+        visitId,
+        r5Contract: r5c,
+        foodMap,
+        requireStrictLedger: true,
+      });
+      if (!ledgerCheck.ok) {
+        return { ok: false, reason: ledgerCheck.error };
+      }
+    } else if (record.allocation_mode === 'replace_meal_items') {
+      // Replacement lifecycle: verify resulting composite recipe item in current meal AND immutable source provenance!
+      if (
+        !record.original_plan_id ||
+        typeof record.original_plan_version !== 'number' ||
+        !Array.isArray(record.original_source_items_snapshot) ||
+        record.original_source_items_snapshot.length === 0 ||
+        !record.resulting_recipe_item_id
+      ) {
+        return {
+          ok: false,
+          reason: 'Replacement recipe requires immutable original_plan_id, original_plan_version, original_source_items_snapshot, and resulting_recipe_item_id.',
+        };
+      }
+      const compositeItem = targetMeal.items.find(
+        it =>
+          it.id === record.resulting_recipe_item_id &&
+          it.is_recipe_item &&
+          it.recipe_reference?.recipe_id === record.recipe.recipe_id
+      );
+      if (!compositeItem) {
+        return {
+          ok: false,
+          reason: `Resulting composite recipe item "${record.resulting_recipe_item_id}" not found in active Day ${record.linked_day_number} meal "${record.linked_meal_id}".`,
+        };
+      }
+      if (
+        Math.abs((compositeItem.recipe_reference?.prescribed_servings ?? 0) - prescribed) > 0.001 ||
+        Math.abs((compositeItem.recipe_reference?.recipe_servings_base ?? 0) - baseServings) > 0.001
+      ) {
+        return { ok: false, reason: 'Resulting composite meal item serving ratio does not match recipe history record.' };
+      }
+      if (record.allocation_ledger?.length) {
+        const provLedgerCheck = reconcileLedgerAndScaledIngredients({
+          recipe: record.recipe,
+          prescribedServings: prescribed,
+          dayNumber: record.linked_day_number,
+          mealId: record.linked_meal_id,
+          mealItems: targetMeal.items,
+          allocationLedger: record.allocation_ledger,
+          authorizedSeasoningAllowances: options.authorizedSeasoningAllowances,
+          existingHistory: options.existingHistory,
+          excludeHistoryId: record.history_id,
+          patientId: patient.id,
+          visitId,
+          r5Contract: r5c,
+          foodMap,
+          requireStrictLedger: false,
+          historicalSourceSnapshot: record.original_source_items_snapshot,
+        });
+        if (!provLedgerCheck.ok) {
+          return { ok: false, reason: provLedgerCheck.error };
+        }
+      }
+    } else if (record.allocation_mode === 'add_additional_recipe') {
+      if (!record.resulting_recipe_item_id) {
+        return { ok: false, reason: 'Additional recipe requires resulting_recipe_item_id referencing the active meal item.' };
+      }
+      const addedItem = targetMeal.items.find(
+        it =>
+          it.id === record.resulting_recipe_item_id &&
+          it.is_recipe_item &&
+          it.recipe_reference?.recipe_id === record.recipe.recipe_id
+      );
+      if (!addedItem) {
+        return {
+          ok: false,
+          reason: `Added composite recipe item "${record.resulting_recipe_item_id}" not found in Day ${record.linked_day_number} meal "${record.linked_meal_id}".`,
+        };
+      }
+      if (Math.abs((addedItem.recipe_reference?.prescribed_servings ?? 0) - prescribed) > 0.001) {
+        return { ok: false, reason: 'Added composite meal item servings do not match recipe record.' };
+      }
+    }
+  }
+
   const analysis = computeRecipeAnalysis(record.recipe, {
     foods: pool,
     patient: patient as PatientProfile,
@@ -894,13 +1399,57 @@ export function authorizeAndApprovePatientRecipe(options: {
     };
   }
 
-  const nowIso = new Date().toISOString();
-  const ctxSig = computeRecipeClinicalContextSignature({
-    patient,
-    r5Contract: r5c,
-    r7LabSummary: r7Summary,
-  });
+  // Daily hard nutrient limits check across ingredients if active hard limits exist
+  if (r5c.nutrient_constraints.potassium_mg_max || r5c.nutrient_constraints.sodium_mg_max || r5c.nutrient_constraints.phosphorus_mg_max) {
+    const scaleToPatient = prescribed / baseServings;
+    const recipeDailyEval = evaluateDailyPlanConstraints({
+      daily_items: record.recipe.ingredients.map((ing, idx) => ({
+        item_id: `ing_${idx}_${ing.food_id}`,
+        meal_id: record.linked_meal_id || 'recipe',
+        food_id: ing.food_id,
+        raw_weight_g: ing.raw_weight_g * scaleToPatient,
+      })),
+      patient,
+      r5_nutrition_contract: r5c,
+      r7_lab_summary: r7Summary,
+      foodPool: pool,
+    });
+    if (recipeDailyEval.hard_limit_violations_en.length > 0 || recipeDailyEval.indeterminate_reasons_en.length > 0) {
+      return {
+        ok: false,
+        reason: [...recipeDailyEval.hard_limit_violations_en, ...recipeDailyEval.indeterminate_reasons_en][0],
+      };
+    }
+  }
 
+  return { ok: true, clinicalContextSignature: liveCtxSig, contentFingerprint };
+}
+
+export function authorizeAndApprovePatientRecipe(options: {
+  record: R9PatientRecipeRecord;
+  clinicianId: string;
+  clinicianRole?: string;
+  patient: Partial<PatientProfile>;
+  visitId: string;
+  weeklyDietPlan?: WeeklyDietPlan | null;
+  flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
+  authorizedSeasoningAllowances?: R9AuthorizedSeasoningAllowance[];
+  existingHistory?: R9PatientRecipeRecord[];
+  r5Contract?: R5NutritionAdjustmentContract;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  trafficLight?: TrafficLightResult;
+  foodPool?: FoodItem[];
+}): { ok: true; record: R9PatientRecipeRecord } | { ok: false; reason: string } {
+  const { record, clinicianId, clinicianRole } = options;
+  const check = validatePatientRecipeAuthorization({
+    ...options,
+    mode: 'approval',
+  });
+  if (!check.ok) {
+    return { ok: false, reason: check.reason };
+  }
+
+  const nowIso = new Date().toISOString();
   return {
     ok: true,
     record: {
@@ -911,7 +1460,9 @@ export function authorizeAndApprovePatientRecipe(options: {
       approved_by: clinicianId,
       approval_role: clinicianRole,
       approved_at: nowIso,
-      clinical_context_signature: ctxSig,
+      clinical_context_signature: check.clinicalContextSignature,
+      authorized_recipe_fingerprint: check.contentFingerprint,
+      reconciliation_status: 'valid',
       stale_reason: undefined,
       include_in_patient_report: true,
       updated_at: nowIso,
@@ -919,38 +1470,22 @@ export function authorizeAndApprovePatientRecipe(options: {
   };
 }
 
+/**
+ * Legacy status-only approval helper — restricted so it CANNOT bypass clinical authorization
+ * or produce releasable recipes. Always forces reconciliation/review.
+ */
 export function approvePatientRecipeSnapshot(
   record: R9PatientRecipeRecord,
-  clinicianId: string
+  _clinicianId: string
 ): R9PatientRecipeRecord {
-  if (
-    !clinicianId ||
-    clinicianId.trim().length < 3 ||
-    !record.patient_id ||
-    !record.visit_id ||
-    record.status === 'stale_needs_review' ||
-    record.status === 'archived'
-  ) {
-    return {
-      ...record,
-      is_approved: false,
-      include_in_patient_report: false,
-      stale_reason:
-        record.stale_reason ||
-        'Blocked: stale/archived/unscoped recipe records cannot be blindly approved without live reconciliation.',
-      updated_at: new Date().toISOString(),
-    };
-  }
-  const nowIso = new Date().toISOString();
   return {
     ...record,
-    recipe: JSON.parse(JSON.stringify(record.recipe)),
-    status: 'approved',
-    is_approved: true,
-    approved_by: clinicianId,
-    approved_at: nowIso,
-    stale_reason: undefined,
-    include_in_patient_report: true,
-    updated_at: nowIso,
+    status: 'stale_needs_review',
+    is_approved: false,
+    include_in_patient_report: false,
+    reconciliation_status: 'requires_review',
+    stale_reason:
+      'Legacy status-only approval cannot produce releasable clinical recipes; use authorizeAndApprovePatientRecipe with verified clinician credentials and live context.',
+    updated_at: new Date().toISOString(),
   };
 }

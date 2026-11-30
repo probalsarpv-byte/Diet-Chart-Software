@@ -42,6 +42,7 @@ import { computeRecipeAnalysis } from '@/engine/r8/recipeEngine';
 import {
   computeDietChartSignature,
   computeRecipeClinicalContextSignature,
+  validatePatientRecipeAuthorization,
 } from '@/engine/r9/personalizedRecipeIntelligence';
 import {
   calculateDayPlanMarketCost,
@@ -527,6 +528,8 @@ export function validateReportReleaseEligibility(options: {
   structuredLabEntries?: Record<string, StructuredLabEntry>;
   r9Config?: R9PatientVisitConfig | null;
   flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
+  patientRecipeHistory?: R9PatientRecipeRecord[] | null;
+  recipeRecoveryRequired?: boolean;
 }): ReleaseEligibilityResult {
   const {
     patient,
@@ -843,6 +846,99 @@ export function validateReportReleaseEligibility(options: {
     }
     for (const reasonBn of r7LabSummary.blocking_reasons_bn) {
       if (!blockingReasons_bn.includes(reasonBn)) blockingReasons_bn.push(reasonBn);
+    }
+  }
+
+  // Check 15: R9 Atomic Recipe Persistence Recovery & Prescribed Recipe Item Provenance/Reconciliation Gate
+  if (options.recipeRecoveryRequired) {
+    blockingReasons.push(
+      'Patient recipe / diet plan atomic persistence failed rollback verification and requires clinician recovery before releasing patient report.'
+    );
+    blockingReasons_bn.push(
+      'রোগীর রেসিপি ও খাদ্য পরিকল্পনা সংরক্ষণে অসংগতি দেখা দিয়েছে; রিপোর্ট প্রকাশের আগে চিকিৎসকের পুনরুদ্ধার যাচাই প্রয়োজন।'
+    );
+  }
+
+  const releaseDays: Array<{ day_number: number; meals: DietChartMeal[] }> =
+    weeklyDietPlan?.days && weeklyDietPlan.days.length > 0
+      ? weeklyDietPlan.days
+      : Array.isArray(plan)
+        ? [{ day_number: 1, meals: plan }]
+        : [];
+  const prescribedRecipeItems: Array<{ dayNumber: number; mealId: string; item: any }> = [];
+  for (const d of releaseDays) {
+    for (const m of d.meals || []) {
+      for (const it of m.items || []) {
+        if ((it as any).is_recipe_item || (it as any).recipe_reference) {
+          prescribedRecipeItems.push({ dayNumber: d.day_number, mealId: m.id, item: it });
+        }
+      }
+    }
+  }
+
+  if (prescribedRecipeItems.length > 0) {
+    for (const entry of prescribedRecipeItems) {
+      const it = entry.item;
+      const ref = it.recipe_reference;
+      if (!ref || !Array.isArray(ref.ingredients_snapshot) || ref.ingredients_snapshot.length === 0) {
+        blockingReasons.push(
+          `Prescribed recipe item "${it.food_name_en || it.food_id}" lacks complete ingredient provenance metadata.`
+        );
+        blockingReasons_bn.push(
+          `নির্ধারিত রেসিপি "${it.food_name_bn || it.food_name_en || it.food_id}"-এর উপাদানগত তথ্য অসম্পূর্ণ।`
+        );
+        continue;
+      }
+      if (ref.is_nutrition_incomplete) {
+        blockingReasons.push(
+          `Prescribed recipe item "${it.food_name_en || it.food_id}" has incomplete nutritional data and cannot be released.`
+        );
+        blockingReasons_bn.push(
+          `নির্ধারিত রেসিপি "${it.food_name_bn || it.food_name_en || it.food_id}"-এর পুষ্টিগুণ তথ্য অসম্পূর্ণ থাকায় প্রকাশযোগ্য নয়।`
+        );
+        continue;
+      }
+
+      if (options.patientRecipeHistory !== undefined) {
+        const matched = (options.patientRecipeHistory || []).find(
+          rec =>
+            rec.patient_id === patient.id &&
+            rec.visit_id === effectiveVisitId &&
+            (rec.resulting_recipe_item_id === it.id ||
+              (rec.recipe.recipe_id === it.food_id &&
+                rec.linked_day_number === entry.dayNumber &&
+                rec.linked_meal_id === entry.mealId &&
+                (rec.allocation_mode === 'replace_meal_items' || rec.allocation_mode === 'add_additional_recipe')))
+        );
+        if (!matched) {
+          blockingReasons.push(
+            `Prescribed recipe "${it.food_name_en || it.food_id}" lacks an active Patient Recipe History approval record.`
+          );
+          blockingReasons_bn.push(
+            `নির্ধারিত রেসিপি "${it.food_name_bn || it.food_name_en || it.food_id}"-এর অনুমোদিত রেসিপি রেকর্ড পাওয়া যায়নি।`
+          );
+        } else {
+          const authCheck = validatePatientRecipeAuthorization({
+            mode: 'report_projection',
+            record: matched,
+            patient,
+            visitId: effectiveVisitId || '',
+            weeklyDietPlan,
+            flexiblePrescription: options.flexiblePrescription,
+            r5Contract: r5NutritionContract,
+            r7LabSummary,
+          });
+          if (!authCheck.ok) {
+            blockingReasons.push(
+              authCheck.reason ||
+                `Prescribed recipe "${it.food_name_en || it.food_id}" lacks verified clinician authorization & reconciliation.`
+            );
+            blockingReasons_bn.push(
+              `নির্ধারিত রেসিপি "${it.food_name_bn || it.food_name_en || it.food_id}"-এর চিকিৎসক অনুমোদন ও সমন্বয় যাচাই সম্পূর্ণ নয়।`
+            );
+          }
+        }
+      }
     }
   }
 
@@ -1382,6 +1478,7 @@ export function buildPatientReportProjection(options: {
   flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
   r9Household?: R9Household | null;
   patientRecipeHistory?: R9PatientRecipeRecord[] | null;
+  recipeRecoveryRequired?: boolean;
 }): PatientReportPayload & {
   r9_prescription_mode?: 'structured' | 'flexible' | 'hybrid';
   r9_report_section_flags?: R9PatientVisitConfig['report_sections'];
@@ -1574,6 +1671,8 @@ export function buildPatientReportProjection(options: {
     isDietPlanDirty,
     r9Config: options.r9Config,
     flexiblePrescription: options.flexiblePrescription,
+    patientRecipeHistory: options.patientRecipeHistory,
+    recipeRecoveryRequired: options.recipeRecoveryRequired,
   });
 
   const rxMode = options.r9Config?.prescription_mode || 'structured';
@@ -1751,58 +1850,40 @@ export function buildPatientReportProjection(options: {
     });
   }
 
-  // R9-G & R9-II/III: Patient-specific approved recipes (strict patient/visit/plan/clinical scoping & exact prescribed serving quantities)
+  // R9-G & Findings VII/VIII/IX: Shared validation boundary across approval & patient report projection
   const allowRecipeGuide = Boolean(
     !options.r9Config?.clinician_only_analysis_mode &&
       (r9Sections?.recipe_and_prep_guide ?? false)
   );
   const foodNameMap = new Map<string, FoodItem>(R8_BASELINE_FOODS.map(f => [f.id, f]));
-  const livePlanSig = weeklyDietPlan ? computeDietChartSignature(weeklyDietPlan) : null;
   const r7LiveForRecipes = evaluateR7LaboratoryIntelligence({
     patient,
-    visitId: visitId || 'vis_current',
+    visitId: visitId || '',
   });
   const r5LiveForRecipes =
     r5NutritionContract || buildR5NutritionAdjustmentContract({ patient });
-  const liveRecipeCtxSig = computeRecipeClinicalContextSignature({
-    patient,
-    r5Contract: r5LiveForRecipes,
-    r7LabSummary: r7LiveForRecipes,
-  });
 
   const r9PatientRecipesGuide = allowRecipeGuide && options.patientRecipeHistory?.length
     ? options.patientRecipeHistory
         .filter(rec => {
-          if (!rec.patient_id || !patient.id || rec.patient_id !== patient.id) return false;
-          if (!rec.visit_id || !visitId || rec.visit_id !== visitId) return false;
-          if (!rec.is_approved || rec.status !== 'approved' || !rec.include_in_patient_report) return false;
-          if (!rec.approved_by || rec.approved_by.trim().length < 3 || !rec.approved_at) return false;
-          if (rec.approval_role === 'ASSISTANT_DIETITIAN') return false;
-          if (rec.clinical_context_signature && rec.clinical_context_signature !== liveRecipeCtxSig) return false;
-          if (rec.origin === 'diet_chart_derived' || rec.plan_id) {
-            if (!weeklyDietPlan || weeklyDietPlan.patient_id !== patient.id) return false;
-            if (rec.plan_id && weeklyDietPlan.plan_id !== rec.plan_id) return false;
-            if (rec.plan_version !== undefined && weeklyDietPlan.version !== rec.plan_version) return false;
-            if (livePlanSig && rec.source_diet_signature !== livePlanSig) return false;
-          }
-          const safetyCheck = computeRecipeAnalysis(rec.recipe, {
-            foods: R8_BASELINE_FOODS,
+          if (!rec.include_in_patient_report) return false;
+          const sharedAuth = validatePatientRecipeAuthorization({
+            record: rec,
+            mode: 'report_projection',
             patient,
-            r5NutritionContract: r5LiveForRecipes,
+            visitId: visitId || '',
+            weeklyDietPlan,
+            flexiblePrescription: flexRx,
+            r5Contract: r5LiveForRecipes,
+            r7LabSummary: r7LiveForRecipes,
             trafficLight,
+            foodPool: R8_BASELINE_FOODS,
           });
-          if (!safetyCheck.safety.is_safe_for_patient) return false;
-          return true;
+          return sharedAuth.ok;
         })
         .map(rec => {
-          const servingsBase =
-            typeof rec.recipe.servings === 'number' && Number.isFinite(rec.recipe.servings) && rec.recipe.servings > 0
-              ? rec.recipe.servings
-              : 1;
-          const prescribedServings =
-            typeof rec.prescribed_servings === 'number' && Number.isFinite(rec.prescribed_servings) && rec.prescribed_servings > 0
-              ? rec.prescribed_servings
-              : 1;
+          const servingsBase = rec.recipe.servings;
+          const prescribedServings = rec.prescribed_servings as number;
           const scale = prescribedServings / servingsBase;
           const scaledCookedYieldG =
             typeof rec.recipe.final_cooked_yield_g === 'number' &&
