@@ -22,9 +22,10 @@ export interface MealTimingEvaluation {
   first_meal_minutes?: number;
   last_meal_minutes?: number;
   scheduled_intake_window_hours: number; // Duration from first meal to last meal
-  scheduled_overnight_fast_hours: number; // Duration from last meal to next day's first meal
+  scheduled_overnight_fast_hours: number; // Duration from last meal to next cycle's first meal
   permitted_eating_window_hours?: number; // Configured window (e.g. 8.0 for 12:00 PM - 08:00 PM)
   is_intake_within_permitted_window: boolean;
+  spans_midnight?: boolean;
   timing_discrepancies: string[];
   timing_discrepancies_bn: string[];
 }
@@ -170,65 +171,72 @@ export function evaluateMealScheduleTiming(
     };
   }
 
-  // Sort meals by chronological minutes from midnight
-  const sorted = [...parsedMeals].sort((a, b) => a.parsed.totalMinutes - b.parsed.totalMinutes);
+  const parsedWindowStart = options?.eatingWindowStart ? parseTimeString(options.eatingWindowStart) : null;
+  const parsedWindowEnd = options?.eatingWindowEnd ? parseTimeString(options.eatingWindowEnd) : null;
+  const spansMidnight = Boolean(
+    parsedWindowStart &&
+    parsedWindowEnd &&
+    parsedWindowStart.totalMinutes > parsedWindowEnd.totalMinutes
+  );
+  const anchorMinutes = spansMidnight && parsedWindowStart ? parsedWindowStart.totalMinutes : 0;
+  const toRelativeMinutes = (totalMinutes: number) => (totalMinutes - anchorMinutes + 1440) % 1440;
+
+  // Sort meals chronologically along the 24h cycle (respecting overnight midnight rollover when eating window spans midnight)
+  const sorted = [...parsedMeals].sort(
+    (a, b) => toRelativeMinutes(a.parsed.totalMinutes) - toRelativeMinutes(b.parsed.totalMinutes)
+  );
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
 
-  // Calculate intake span (first meal to last meal)
-  let intakeSpanMinutes = last.parsed.totalMinutes - first.parsed.totalMinutes;
+  // Calculate intake span (first meal to last meal, modulo 1440 for overnight windows)
+  const intakeSpanMinutes =
+    toRelativeMinutes(last.parsed.totalMinutes) - toRelativeMinutes(first.parsed.totalMinutes);
   const intakeSpanHours = Math.round((intakeSpanMinutes / 60) * 10) / 10;
 
-  // Calculate overnight fasting interval (last meal to next day's first meal)
-  const overnightFastMinutes = (1440 - last.parsed.totalMinutes) + first.parsed.totalMinutes;
+  // Calculate fasting interval (last meal to next cycle's first meal)
+  const overnightFastMinutes = 1440 - intakeSpanMinutes;
   const overnightFastHours = Math.round((overnightFastMinutes / 60) * 10) / 10;
 
   // Check permitted eating window if provided
   let permittedHours: number | undefined;
   let isWithinPermitted = true;
 
-  if (options?.eatingWindowStart && options?.eatingWindowEnd) {
-    const windowStart = parseTimeString(options.eatingWindowStart);
-    const windowEnd = parseTimeString(options.eatingWindowEnd);
+  if (parsedWindowStart && parsedWindowEnd) {
+    let winDiff = parsedWindowEnd.totalMinutes - parsedWindowStart.totalMinutes;
+    if (winDiff < 0) winDiff += 1440;
+    permittedHours = Math.round((winDiff / 60) * 10) / 10;
 
-    if (windowStart && windowEnd) {
-      let winDiff = windowEnd.totalMinutes - windowStart.totalMinutes;
-      if (winDiff < 0) winDiff += 1440;
-      permittedHours = Math.round((winDiff / 60) * 10) / 10;
+    // Verify each caloric meal is within window boundaries
+    for (const item of parsedMeals) {
+      const itemMins = item.parsed.totalMinutes;
+      const isCaloric = item.meal.meal_calories > 0 || (item.meal.items && item.meal.items.length > 0);
+      if (isCaloric) {
+        let inWindow = false;
+        if (parsedWindowStart.totalMinutes <= parsedWindowEnd.totalMinutes) {
+          inWindow = itemMins >= parsedWindowStart.totalMinutes && itemMins <= parsedWindowEnd.totalMinutes;
+        } else {
+          // Window spans midnight (e.g. 06:00 PM - 04:00 AM shift worker)
+          inWindow = itemMins >= parsedWindowStart.totalMinutes || itemMins <= parsedWindowEnd.totalMinutes;
+        }
 
-      // Verify each caloric meal is within window boundaries
-      for (const item of parsedMeals) {
-        const itemMins = item.parsed.totalMinutes;
-        const isCaloric = item.meal.meal_calories > 0 || (item.meal.items && item.meal.items.length > 0);
-        if (isCaloric) {
-          // Check if itemMins falls strictly inside [windowStart, windowEnd]
-          let inWindow = false;
-          if (windowStart.totalMinutes <= windowEnd.totalMinutes) {
-            inWindow = itemMins >= windowStart.totalMinutes && itemMins <= windowEnd.totalMinutes;
-          } else {
-            // Window spans midnight
-            inWindow = itemMins >= windowStart.totalMinutes || itemMins <= windowEnd.totalMinutes;
-          }
-
-          if (!inWindow) {
-            isWithinPermitted = false;
-            discrepancies.push(
-              `Caloric intake "${item.meal.title_en}" (${item.parsed.display12h}) is outside the designated eating window (${options.eatingWindowStart} - ${options.eatingWindowEnd}).`
-            );
-            discrepancies_bn.push(
-              `খাবার "${item.meal.title_bn}" (${item.parsed.display12h}) অনুমোদিত খাওয়ার উইন্ডোর (${options.eatingWindowStart} - ${options.eatingWindowEnd}) বাইরে নির্ধারিত।`
-            );
-          }
+        if (!inWindow) {
+          isWithinPermitted = false;
+          discrepancies.push(
+            `Caloric intake "${item.meal.title_en}" (${item.parsed.display12h}) is outside the designated eating window (${options?.eatingWindowStart} - ${options?.eatingWindowEnd}).`
+          );
+          discrepancies_bn.push(
+            `খাবার "${item.meal.title_bn}" (${item.parsed.display12h}) অনুমোদিত খাওয়ার উইন্ডোর (${options?.eatingWindowStart} - ${options?.eatingWindowEnd}) বাইরে নির্ধারিত।`
+          );
         }
       }
     }
   }
 
-  // Validate chronological progression of raw meal array
+  // Validate chronological progression of raw meal array using cycle-relative minutes
   for (let i = 0; i < parsedMeals.length - 1; i++) {
     const current = parsedMeals[i];
     const next = parsedMeals[i + 1];
-    if (next.parsed.totalMinutes < current.parsed.totalMinutes) {
+    if (toRelativeMinutes(next.parsed.totalMinutes) < toRelativeMinutes(current.parsed.totalMinutes)) {
       discrepancies.push(
         `Meal ordering inconsistency: "${next.meal.title_en}" (${next.parsed.display12h}) is scheduled before earlier meal "${current.meal.title_en}" (${current.parsed.display12h}).`
       );
@@ -250,6 +258,7 @@ export function evaluateMealScheduleTiming(
     scheduled_overnight_fast_hours: overnightFastHours,
     permitted_eating_window_hours: permittedHours,
     is_intake_within_permitted_window: isWithinPermitted,
+    spans_midnight: spansMidnight,
     timing_discrepancies: discrepancies,
     timing_discrepancies_bn: discrepancies_bn
   };

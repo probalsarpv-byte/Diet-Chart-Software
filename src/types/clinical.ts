@@ -305,7 +305,96 @@ export interface DiscretionaryFatAndSaltSchedule {
   added_sodium_mg: number; // 1g salt ~ 393 mg sodium
 }
 
-// ── 12. Fasting Safety Eligibility Model ───────────────────────────
+// ── 12. Fasting Safety Eligibility, Circadian, Menstrual & Mental Health Models (R9.1-D) ──
+export type FastingDecisionCategory =
+  | 'eligible_for_consideration'
+  | 'eligible_with_precautions'
+  | 'clinical_review_required'
+  | 'not_recommended'
+  | 'contraindicated'
+  | 'insufficient_information';
+
+export interface DynamicFastingDayOverride {
+  is_fasting: boolean;
+  regimen_type?: 'none' | 'circadian_12_12' | 'time_restricted_14_10' | 'intermittent_fasting_16_8' | 'time_restricted_18_6' | 'custom';
+  planned_fasting_hours?: number;
+  eating_window_start?: string;
+  eating_window_end?: string;
+  reason?: string;
+}
+
+export interface DynamicFastingRegimenConfig {
+  is_prescribed_fasting: boolean;
+  regimen_type: 'none' | 'circadian_12_12' | 'time_restricted_14_10' | 'intermittent_fasting_16_8' | 'time_restricted_18_6' | 'custom';
+  planned_fasting_hours: number;
+  eating_window_start: string;
+  eating_window_end: string;
+  is_shift_work_overnight?: boolean;
+  day_specific_overrides?: Record<number, DynamicFastingDayOverride>;
+  clinician_override_approved?: boolean;
+}
+
+export type MenstrualCycleStatus =
+  | 'not_applicable'
+  | 'regular'
+  | 'irregular'
+  | 'pcos_pattern'
+  | 'amenorrhea_absent'
+  | 'frequent_short_cycles'
+  | 'perimenopause'
+  | 'postmenopausal'
+  | 'pregnant'
+  | 'lactating'
+  | 'unknown';
+
+export type MenstrualUncertaintyState =
+  | 'observed_regular'
+  | 'irregular_unpredictable'
+  | 'amenorrhea_or_absent'
+  | 'insufficient_cycle_data'
+  | 'not_applicable';
+
+export interface MenstrualCycleSymptomLog {
+  date: string;
+  phase_note?: string;
+  cramping?: 'none' | 'mild' | 'moderate' | 'severe';
+  bloating?: boolean;
+  headache_migraine?: boolean;
+  fatigue?: boolean;
+  mood_shift?: boolean;
+  cravings?: boolean;
+  heaviness?: 'light' | 'moderate' | 'heavy';
+}
+
+export interface MenstrualCycleCalendarEvent {
+  date: string;
+  event_type: 'period_start' | 'period_end' | 'ovulation_observed' | 'symptom_flare';
+  note?: string;
+}
+
+export interface MenstrualCycleProfile {
+  cycle_status: MenstrualCycleStatus;
+  cycle_length_days?: number;
+  luteal_phase_length_days?: number;
+  last_period_start_date?: string;
+  flow_pattern?: 'light' | 'moderate' | 'heavy_menorrhagia' | 'spotting' | 'absent' | 'unknown';
+  uncertainty_state?: MenstrualUncertaintyState;
+  symptom_logs?: MenstrualCycleSymptomLog[];
+  cycle_calendar_events?: MenstrualCycleCalendarEvent[];
+}
+
+export interface MentalHealthSafetyContext {
+  eating_disorder_history?: boolean;
+  active_eating_disorder_or_purging?: boolean;
+  adolescent_body_image_restriction?: boolean;
+  emotional_eating_or_binge_restrict_pattern?: boolean;
+  severe_anxiety_or_panic?: boolean;
+  bipolar_or_psychosis_instability?: boolean;
+  severe_psychosocial_stress_or_burnout?: boolean;
+  hypoglycemia_like_delay_symptoms?: boolean;
+  clinician_psychological_review_notes?: string;
+}
+
 export interface FastingSafetyEligibility {
   is_eligible_for_fasting: boolean;
   max_allowable_fasting_hours: 0 | 12 | 14 | 16 | 18;
@@ -314,4 +403,11 @@ export interface FastingSafetyEligibility {
   requires_medication_rescheduling: boolean;
   glucose_monitoring_mandated: boolean;
   risk_level: 'contraindicated' | 'high_risk_supervised' | 'moderate_risk' | 'low_risk_eligible';
+  decision_category?: FastingDecisionCategory;
+  monitoring_cadence_en?: string[];
+  monitoring_cadence_bn?: string[];
+  stop_criteria_en?: string[];
+  stop_criteria_bn?: string[];
+  cycle_phase_note_en?: string;
+  cycle_phase_note_bn?: string;
 }

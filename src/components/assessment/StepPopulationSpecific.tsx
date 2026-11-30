@@ -14,11 +14,16 @@ import {
   Sparkles,
   BookOpen,
   Info,
-  CheckCircle2
+  CheckCircle2,
+  Calendar
 } from 'lucide-react';
+import {
+  evaluateMenstrualCycleNutritionContext,
+  appendCycleCalendarEvent
+} from '@/engine/r91/menstrualCycleEngine';
 
 export const StepPopulationSpecific: React.FC = () => {
-  const { patient, language } = usePractice();
+  const { patient, updatePatient, language } = usePractice();
   const bn = language === 'bn';
   const {
     masanumasikaAssessment,
@@ -323,6 +328,130 @@ export const StepPopulationSpecific: React.FC = () => {
           </p>
         </div>
       )}
+
+      {/* R9.1-D Optional Menstrual Cycle Calendar & Uncertainty-Aware Tracker (Conditional on female reproductive context) */}
+      {patient.gender === 'female' && !isPregnancy && (
+        <div className="bg-card border border-rose-500/20 rounded-2xl p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-rose-500" />
+              {bn ? 'মাসিক চক্র ও ক্যালেন্ডার ট্র্যাকার (ঐচ্ছিক)' : 'Optional Menstrual Cycle & Calendar Intelligence'}
+            </h4>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-secondary text-muted-foreground">
+              {evaluateMenstrualCycleNutritionContext(patient).uncertainty_state}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
+                {bn ? 'চক্রের অবস্থা' : 'Cycle Status'}
+              </label>
+              <select
+                value={patient.menstrual_cycle_profile?.cycle_status || 'unknown'}
+                onChange={(e) => {
+                  const status = e.target.value as any;
+                  updatePatient({
+                    menstrual_cycle_profile: {
+                      ...(patient.menstrual_cycle_profile || {}),
+                      cycle_status: status
+                    }
+                  });
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-medium"
+              >
+                <option value="unknown">Unknown / Not Recorded</option>
+                <option value="regular">Regular (Observed Length Only)</option>
+                <option value="irregular">Irregular / Unpredictable</option>
+                <option value="pcos_pattern">PCOS / Ovulatory Variability</option>
+                <option value="amenorrhea_absent">Amenorrhea / Absent Menses</option>
+                <option value="frequent_short_cycles">Frequent / Short Cycles</option>
+                <option value="perimenopause">Perimenopause</option>
+                <option value="postmenopausal">Postmenopausal</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
+                {bn ? 'পর্যবেক্ষিত গড় চক্র (দিন)' : 'Observed Cycle Length (Days, optional)'}
+              </label>
+              <input
+                type="number"
+                min={18}
+                max={60}
+                placeholder="No 28d default assumed"
+                value={patient.menstrual_cycle_profile?.cycle_length_days || ''}
+                onChange={(e) => {
+                  const val = e.target.value ? Number(e.target.value) : undefined;
+                  updatePatient({
+                    menstrual_cycle_profile: {
+                      ...(patient.menstrual_cycle_profile || { cycle_status: 'regular' }),
+                      cycle_length_days: val
+                    }
+                  });
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
+                {bn ? 'সর্বশেষ মাসিকের শুরু (LMP)' : 'Last Period Start Date (LMP)'}
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="date"
+                  value={patient.menstrual_cycle_profile?.last_period_start_date || ''}
+                  onChange={(e) => {
+                    const dateVal = e.target.value || undefined;
+                    if (!dateVal) return;
+                    const updated = appendCycleCalendarEvent(patient.menstrual_cycle_profile, {
+                      date: dateVal,
+                      event_type: 'period_start'
+                    });
+                    updatePatient({ menstrual_cycle_profile: updated });
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-muted-foreground">
+            {bn ? evaluateMenstrualCycleNutritionContext(patient).cycle_caveat_bn : evaluateMenstrualCycleNutritionContext(patient).cycle_caveat_en}
+          </p>
+        </div>
+      )}
+
+      {/* R9.1-D Mental Health, Disordered Eating & Meal-Delay Hypoglycemia Screening (W23, W24) */}
+      <div className="bg-card border border-indigo-500/20 rounded-2xl p-5 shadow-sm space-y-3">
+        <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-indigo-500" />
+          {bn ? 'মানসিক স্বাস্থ্য, খাদ্যাভ্যাস ও রক্তের শর্করা বিলম্ব সুরক্ষা স্ক্রিন' : 'Mental Health, Eating Disorder & Meal-Delay Safety Screen'}
+        </h4>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          {[
+            { key: 'eating_disorder_history', en: 'History of Eating Disorder / Restriction / Purging' },
+            { key: 'emotional_eating_or_binge_restrict_pattern', en: 'Emotional Eating or Binge-Restrict Cycle Risk' },
+            { key: 'severe_psychosocial_stress_or_burnout', en: 'Severe Psychosocial Stress, Insomnia or Burnout' },
+            { key: 'hypoglycemia_like_delay_symptoms', en: 'Shakiness / Dizziness When Meals Are Delayed' }
+          ].map(item => (
+            <label key={item.key} className="flex items-center gap-2 p-2 rounded-lg border border-border/60 bg-secondary/20 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean((patient.mental_health_safety as any)?.[item.key])}
+                onChange={(e) => {
+                  updatePatient({
+                    mental_health_safety: {
+                      ...(patient.mental_health_safety || {}),
+                      [item.key]: e.target.checked
+                    }
+                  });
+                }}
+              />
+              <span>{item.en}</span>
+            </label>
+          ))}
+        </div>
+      </div>
 
       {/* Fallback if no specialized module is active */}
       {!isPregnancy && !isPediatric && !isOncology && !isRenal && !isUnderweight && !isPostOp && (

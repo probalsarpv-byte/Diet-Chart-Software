@@ -6,9 +6,10 @@
  * to determine fasting eligibility and maximum safe duration.
  */
 
-import { PatientProfile, FastingSafetyEligibility, ClinicalSafetyResult } from '../types';
+import { PatientProfile, FastingSafetyEligibility, FastingDecisionCategory, ClinicalSafetyResult } from '../types';
 import { resolveUnifiedPatientMedications } from '../engine/canonicalMedicationReconciliation';
 import { analyzeCombinedDiabetesMedications, analyzeInsulinRegimen } from '../engine/r5InsulinEngine';
+import { evaluateMenstrualCycleNutritionContext } from '../engine/r91/menstrualCycleEngine';
 
 export function evaluateFastingEligibility(
   patient: PatientProfile,
@@ -20,11 +21,25 @@ export function evaluateFastingEligibility(
   const safetyResults: ClinicalSafetyResult[] = [];
   const reasons_en: string[] = [];
   const reasons_bn: string[] = [];
+  const monitoringCadenceEn: string[] = [];
+  const monitoringCadenceBn: string[] = [];
+  const stopCriteriaEn: string[] = [
+    'Stop fasting immediately if experiencing dizziness, presyncope, chest pain, persistent palpitations, confusion, or severe weakness.',
+    'Break fast immediately if nausea, repeated vomiting, or inability to maintain safe hydration develops.'
+  ];
+  const stopCriteriaBn: string[] = [
+    'মাথা ঘোরা, অজ্ঞান হওয়ার ভাব, বুক ধড়ফড়ানি, বুক ব্যথা বা তীব্র দুর্বলতা দেখা দিলে তৎক্ষণাৎ উপবাস ভঙ্গ করুন।',
+    'বমি ভাব, বারবার বমি বা পানিশূন্যতার লক্ষণ দেখা দিলে সাথে সাথে নিয়মিত খাবার গ্রহণ করুন।'
+  ];
+
   let isEligible = true;
   let maxHours: 0 | 12 | 14 | 16 | 18 = 16;
   let riskLevel: 'contraindicated' | 'high_risk_supervised' | 'moderate_risk' | 'low_risk_eligible' = 'low_risk_eligible';
   let requiresMedAdjustment = false;
   let glucoseMonitoring = false;
+  let notRecommendedFlag = false;
+  let reviewRequiredFlag = false;
+  let insufficientInfoFlag = false;
 
   const unifiedMeds = resolveUnifiedPatientMedications(patient);
   const activeMeds = Array.from(
@@ -102,9 +117,9 @@ export function evaluateFastingEligibility(
   // In adults, underweight is defined by BMI < 18.5 kg/m² or severe somatic wasting (<40 kg or documented malnutrition).
   // An absolute weight < 45 kg alone does NOT define underweight in short-stature adults with normal BMI (>= 18.5).
   const isUnderweightAdult = isAdult && (
-    (effectiveBmi !== undefined && effectiveBmi < 18.5) ||
+    (effectiveBmi !== undefined && effectiveBmi > 0 && effectiveBmi < 18.5) ||
     hasDocumentedMalnutrition ||
-    (weight !== undefined && weight < 40)
+    (weight !== undefined && weight > 0 && weight < 40)
   );
 
   if (isUnderweightAdult) {
@@ -153,6 +168,11 @@ export function evaluateFastingEligibility(
   if (hasInsulin || hasSulfonylurea || hasMeglitinide) {
     requiresMedAdjustment = true;
     glucoseMonitoring = true;
+    reviewRequiredFlag = true;
+    monitoringCadenceEn.push('Self-monitor blood glucose pre-fast, mid-fast, pre-meal, and whenever symptomatic; track hypo/hyperglycemia readings daily.');
+    monitoringCadenceBn.push('উপবাস শুরু, মাঝামাঝি ও খাবার গ্রহণের আগে রক্তের সুগার পরিমাপ করুন।');
+    stopCriteriaEn.push('Break fast immediately if capillary blood glucose drops below 70 mg/dL (3.9 mmol/L) or rises above 300 mg/dL (16.7 mmol/L).');
+    stopCriteriaBn.push('রক্তের সুগার ৭০ mg/dL-এর নিচে নামলে বা ৩০০ mg/dL-এর উপরে উঠলে তাৎক্ষণিক উপবাস ভঙ্গ করুন।');
     if (isEligible) {
       riskLevel = 'high_risk_supervised';
       maxHours = 12; // Maximum 12 hours overnight physiological rest only
@@ -304,6 +324,163 @@ export function evaluateFastingEligibility(
     }
   }
 
+  // 4e. Mental Health, Disordered Eating, Body Image & Psychosocial Stress Safeguards (W23, W24)
+  const mh = patient.mental_health_safety;
+  const clinicalConditionsLower = (patient.selected_conditions || []).map(c => String(c).toLowerCase());
+  const pathwayListLower = (patient.clinical_pathways || []).map((p: any) => String(typeof p === 'string' ? p : p?.id || '').toLowerCase());
+  const hasEdOrPsychiatricContraindication = Boolean(
+    mh?.active_eating_disorder_or_purging ||
+    mh?.eating_disorder_history ||
+    mh?.adolescent_body_image_restriction ||
+    mh?.bipolar_or_psychosis_instability ||
+    clinicalConditionsLower.some(c => c.includes('eating_disorder') || c.includes('anorexia') || c.includes('bulimia')) ||
+    pathwayListLower.some(p => p.includes('eating_disorder'))
+  );
+
+  if (hasEdOrPsychiatricContraindication) {
+    isEligible = false;
+    maxHours = 0;
+    riskLevel = 'contraindicated';
+    reasons_en.push('Fasting and time-restricted eating are contraindicated due to eating disorder history/risk, purging, adolescent body-image restriction, or neuropsychiatric instability.');
+    reasons_bn.push('ইটিং ডিসঅর্ডার ঝুঁকি, শরীর-সচেতনতাজনিত খাদ্য সংকোচন বা মানসিক অস্থিতিশীলতার কারণে উপবাস সম্পূর্ণ নিষিদ্ধ।');
+    stopCriteriaEn.push('Discontinue any fasting or timer-driven restriction immediately if binge urges, purging thoughts, guilt around eating, or mood destabilization emerge.');
+    stopCriteriaBn.push('খাওয়া নিয়ে অপরাধবোধ, বিঞ্জ ইটিং বা মানসিক অস্থিরতা দেখা দিলে তাৎক্ষণিক উপবাস বন্ধ করুন।');
+    safetyResults.push({
+      rule_id: 'FASTING_ED_OR_PSYCHIATRIC_STOP',
+      rule_version: '1.0.0',
+      patient_id: patient.id,
+      decision: 'HARD_STOP',
+      severity: 'critical',
+      title_en: 'Fasting Contraindicated: Eating Disorder / Neuropsychiatric Safeguard',
+      title_bn: 'উপবাস নিষিদ্ধ: মানসিক স্বাস্থ্য ও ইটিং ডিসঅর্ডার সুরক্ষা',
+      clinical_explanation_en: 'Structured fasting windows frequently trigger binge-restrict relapse, body-image compulsion, sleep disruption, or affective destabilization.',
+      clinical_explanation_bn: 'নির্ধারিত উপবাস ইটিং ডিসঅর্ডার বা মানসিক অস্থিতিশীলতা বাড়িয়ে দিতে পারে।',
+      required_action_en: 'Prescribe calm, consistent 3-meal nourishment without restrictive eating windows; coordinate supportive behavioral care.',
+      required_action_bn: 'সময়সীমাহীন নিয়মিত ও স্থিতিশীল ৩ বেলার পুষ্টিকর খাবার নির্ধারণ করুন।',
+      triggering_observations: ['mental_health_or_eating_disorder_risk'],
+      clinician_review_required: true,
+      provenance_reference: 'Academy for Eating Disorders / NICE Eating Disorders Clinical Safety Standards',
+      timestamp: new Date().toISOString()
+    });
+  } else if (
+    mh?.emotional_eating_or_binge_restrict_pattern ||
+    mh?.severe_anxiety_or_panic ||
+    mh?.severe_psychosocial_stress_or_burnout
+  ) {
+    notRecommendedFlag = true;
+    reviewRequiredFlag = true;
+    if (isEligible && maxHours > 12) {
+      maxHours = 12;
+    }
+    riskLevel = riskLevel === 'contraindicated' || riskLevel === 'high_risk_supervised' ? riskLevel : 'moderate_risk';
+    reasons_en.push('Emotional eating, severe anxiety/panic, or high psychosocial stress makes prolonged fasting (>12h) not recommended due to cortisol surge and rebound eating cycles.');
+    reasons_bn.push('অতিরিক্ত মানসিক চাপ, উদ্বেগ বা ইমোশনাল ইটিং থাকলে ১২ ঘণ্টার বেশি উপবাস অনুৎসাহিত করা হয়।');
+    stopCriteriaEn.push('Stop time-restricted eating if rebound cravings, panic episodes, insomnia, or evening overeating develop.');
+    safetyResults.push({
+      rule_id: 'FASTING_STRESS_OR_EMOTIONAL_EATING_REVIEW',
+      rule_version: '1.0.0',
+      patient_id: patient.id,
+      decision: (proposedFastingHours && proposedFastingHours > 12) ? 'HARD_STOP' : 'CLINICAL_REVIEW_REQUIRED',
+      severity: 'high',
+      title_en: 'Fasting Not Recommended: Psychosocial Stress / Binge-Restrict Risk',
+      title_bn: 'দীর্ঘ উপবাস অনুৎসাহিত: মানসিক চাপ বা উদ্বেগ ঝুঁকি',
+      clinical_explanation_en: 'High allostatic stress or anxiety combined with prolonged fasting aggravates catecholamine reactivity and binge-restrict rebound.',
+      clinical_explanation_bn: 'তীব্র মানসিক চাপে দীর্ঘ উপবাস অ্যাড্রেনালিন বাড়িয়ে অস্থিরতা ও পরবর্তী অতিরিক্ত খাওয়ার প্রবণতা সৃষ্টি করে।',
+      required_action_en: 'Prefer regular gentle circadian rhythm (<=12h overnight rest) alongside sleep, hydration, and stress recovery support.',
+      required_action_bn: 'রাতের স্বাভাবিক ১২ ঘণ্টার বিশ্রাম এবং নিয়মিত সুষম খাবার অনুসরণ করুন।',
+      triggering_observations: ['emotional_eating_or_severe_stress'],
+      clinician_review_required: true,
+      provenance_reference: 'Psychoneuroendocrinology Stress & Feeding Behavior Standards',
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  // 4f. Hypoglycemia-Like Delay Symptoms & Reactive Hypoglycemia Screen
+  const hasDelayHypoglycemiaSymptoms = Boolean(
+    mh?.hypoglycemia_like_delay_symptoms ||
+    (patient as any).assessment_answers?.shakiness_if_meal_delayed === 'yes'
+  );
+  if (hasDelayHypoglycemiaSymptoms) {
+    glucoseMonitoring = true;
+    reviewRequiredFlag = true;
+    if (isEligible && maxHours > 12) {
+      maxHours = 12;
+    }
+    riskLevel = riskLevel === 'contraindicated' ? riskLevel : 'high_risk_supervised';
+    reasons_en.push('Reported shakiness/dizziness when meals are delayed: prolonged fasting (>12h) requires glucose confirmation and clinician review.');
+    reasons_bn.push('খাবার দেরি হলে হাত-পা কাঁপা বা মাথা ঘোরার ইতিহাস থাকায় ১২ ঘণ্টার বেশি উপবাসের পূর্বে চিকিৎসকের পর্যালোচনা আবশ্যক।');
+    monitoringCadenceEn.push('Check fingerstick/capillary glucose if tremor, diaphoresis, lightheadedness, or hunger agitation arises before scheduled intake.');
+    monitoringCadenceBn.push('হাত কাঁপা বা মাথা ঘোরার লক্ষণ দেখা দিলে রক্তের সুগার পরীক্ষা করুন।');
+    if (proposedFastingHours && proposedFastingHours > 12) {
+      safetyResults.push({
+        rule_id: 'FASTING_REACTIVE_HYPOGLYCEMIA_REVIEW',
+        rule_version: '1.0.0',
+        patient_id: patient.id,
+        decision: 'CLINICAL_REVIEW_REQUIRED',
+        severity: 'high',
+        title_en: 'Meal-Delay Hypoglycemia Symptoms: Prolonged Fasting Requires Review',
+        title_bn: 'খাবার বিলম্বে হাইপোগ্লাইসেমিয়া লক্ষণ: উপবাস পর্যালোচনা প্রয়োজন',
+        clinical_explanation_en: 'Symptomatic adrenergic response to delayed meals requires balanced protein-fiber distribution before considering >12h fasting.',
+        clinical_explanation_bn: 'খাবার দেরিতে অস্বস্তিকর কাঁপুনি হলে দীর্ঘ উপবাস এড়িয়ে নিয়মিত প্রোটিন ও আঁশযুক্ত খাবার দেওয়া নিরাপদ।',
+        required_action_en: 'Screen fasting/postprandial glucose and favor <=12h overnight physiological rest unless cleared.',
+        required_action_bn: '১২ ঘণ্টার বেশি উপবাস এড়িয়ে চলুন এবং রক্তের শর্করা যাচাই করুন।',
+        triggering_observations: ['hypoglycemia_like_delay_symptoms'],
+        clinician_review_required: true,
+        provenance_reference: 'Endocrine Society Hypoglycemia Risk Evaluation Guidelines',
+        timestamp: new Date().toISOString()
+      });
+    }
+  }
+
+  // 4g. Menstrual Cycle & Endocrine Energy Availability Safeguards (W21, W22)
+  const cycleEval = evaluateMenstrualCycleNutritionContext(patient);
+  let cyclePhaseNoteEn: string | undefined;
+  let cyclePhaseNoteBn: string | undefined;
+  if (cycleEval.is_applicable) {
+    cyclePhaseNoteEn = cycleEval.nutrition_focus_en[0] || cycleEval.cycle_caveat_en;
+    cyclePhaseNoteBn = cycleEval.nutrition_focus_bn[0] || cycleEval.cycle_caveat_bn;
+    if (cycleEval.fasting_interaction === 'contraindicated_amenorrhea' && cycleEval.cycle_status === 'amenorrhea_absent') {
+      isEligible = false;
+      maxHours = 0;
+      riskLevel = 'contraindicated';
+      notRecommendedFlag = true;
+      reasons_en.push('Amenorrhea / absent menses flags Low Energy Availability (LEA/RED-S) risk: intermittent fasting is blocked.');
+      reasons_bn.push('অ্যামেনোরিয়া (মাসিক বন্ধ থাকা) থাকায় শক্তির ঘাটতি রোধে উপবাস নিষিদ্ধ করা হয়েছে।');
+      stopCriteriaEn.push('Prioritize consistent daily energy sufficiency; avoid fasting windows until menstrual recovery and endocrine clearance.');
+      safetyResults.push({
+        rule_id: 'FASTING_AMENORRHEA_STOP',
+        rule_version: '1.0.0',
+        patient_id: patient.id,
+        decision: 'HARD_STOP',
+        severity: 'critical',
+        title_en: 'Fasting Blocked: Amenorrhea / Low Energy Availability Safeguard',
+        title_bn: 'উপবাস নিষিদ্ধ: অ্যামেনোরিয়া ও শক্তি ঘাটতির ঝুঁকি',
+        clinical_explanation_en: 'Energy restriction and fasting suppress GnRH pulsatility in amenorrheic or LEA-vulnerable patients, compromising bone mineral density and fertility.',
+        clinical_explanation_bn: 'মাসিক বন্ধ থাকা অবস্থায় উপবাস হরমোনের ভারসাম্য ও হাড়ের ঘনত্বের মারাত্মক ক্ষতি করতে পারে।',
+        required_action_en: 'Eliminate fasting restriction and assure adequate caloric, carbohydrate, fat, iron, and calcium nourishment.',
+        required_action_bn: 'উপবাস পরিহার করে পর্যাপ্ত ক্যালরি ও পুষ্টিকর খাবার নিশ্চিত করুন।',
+        triggering_observations: ['menstrual_status:amenorrhea_absent'],
+        clinician_review_required: true,
+        provenance_reference: 'IOC / Endocrine Society RED-S & Hypothalamic Amenorrhea Guidelines',
+        timestamp: new Date().toISOString()
+      });
+    } else if (cycleEval.fasting_interaction === 'caution_irregular_review') {
+      reviewRequiredFlag = true;
+      if (isEligible && maxHours > 12) {
+        maxHours = 12;
+      }
+      riskLevel = riskLevel === 'contraindicated' || riskLevel === 'high_risk_supervised' ? riskLevel : 'moderate_risk';
+      reasons_en.push(`Menstrual cycle (${cycleEval.cycle_status}): irregular/unpredictable pattern limits unreviewed fasting to <=12h gentle circadian rhythm.`);
+      reasons_bn.push('অনিয়মিত বা পিসিওএস মাসিক চক্রে অতিরিক্ত উপবাস (>১২ ঘণ্টা) এড়িয়ে মৃদু সার্কেডিয়ান সময়সূচি অনুসরণ করা উচিত।');
+    } else if (cycleEval.fasting_interaction === 'phase_precautions_avoid_extreme_deficit') {
+      if (isEligible && maxHours > 14) {
+        maxHours = 14;
+      }
+      monitoringCadenceEn.push(`Cycle-aware note (${cycleEval.estimated_phase} phase): avoid aggressive deficit/prolonged fasting if fatigue, cramping, or heaviness increases.`);
+      monitoringCadenceBn.push('মাসিক বা লুটিয়াল পর্যায়ে ক্লান্তি বা দুর্বলতা বাড়লে উপবাস সংক্ষিপ্ত করুন।');
+    }
+  }
+
   // 5. Proposed Duration Validation against max allowable
   if (proposedFastingHours && proposedFastingHours > maxHours && isEligible && !safetyResults.some(r => r.rule_id === 'FASTING_HYPOGLYCEMIA_MED_STOP' && r.decision === 'HARD_STOP')) {
     safetyResults.push({
@@ -328,6 +505,7 @@ export function evaluateFastingEligibility(
   // 6. Insufficient Data Check
   if ((!patient.age && patient.age !== 0) || !patient.weight_kg) {
     isEligible = false;
+    insufficientInfoFlag = true;
     maxHours = 12;
     riskLevel = 'moderate_risk';
     reasons_en.push('Incomplete demographic or anthropometric data. Conservative non-fasting default enforced.');
@@ -351,6 +529,33 @@ export function evaluateFastingEligibility(
     });
   }
 
+  if (patient.shift_worker) {
+    monitoringCadenceEn.push('Night-shift / circadian adaptation active: align 24h window relative to verified wake/sleep anchor rather than arbitrary daytime clock hours.');
+    monitoringCadenceBn.push('নাইট-শিফট কাজের ক্ষেত্রে ঘুম ও জাগরণের সময়ের সাথে সামঞ্জস্য রেখে খাওয়ার সময় নির্ধারণ করুন।');
+  }
+
+  if (monitoringCadenceEn.length === 0) {
+    monitoringCadenceEn.push('Review weekly hydration adequacy, energy stability, sleep latency, and bowel regularity at follow-up.');
+    monitoringCadenceBn.push('সাপ্তাহিক পর্যাপ্ত পানি, ঘুমের মান ও শারীরিক শক্তি ফলো-আপে পর্যালোচনা করুন।');
+  }
+
+  // Classify authoritative 6-level FastingDecisionCategory (W19)
+  let decisionCategory: FastingDecisionCategory;
+  const hasHardStop = safetyResults.some(r => r.decision === 'HARD_STOP');
+  if (insufficientInfoFlag && !hasHardStop) {
+    decisionCategory = 'insufficient_information';
+  } else if (!isEligible || hasHardStop || riskLevel === 'contraindicated') {
+    decisionCategory = 'contraindicated';
+  } else if (notRecommendedFlag) {
+    decisionCategory = 'not_recommended';
+  } else if (reviewRequiredFlag || riskLevel === 'high_risk_supervised' || safetyResults.some(r => r.decision === 'CLINICAL_REVIEW_REQUIRED')) {
+    decisionCategory = 'clinical_review_required';
+  } else if (riskLevel === 'moderate_risk' || reasons_en.length > 0 || cycleEval.fasting_interaction === 'phase_precautions_avoid_extreme_deficit') {
+    decisionCategory = 'eligible_with_precautions';
+  } else {
+    decisionCategory = 'eligible_for_consideration';
+  }
+
   const eligibility: FastingSafetyEligibility = {
     is_eligible_for_fasting: isEligible,
     max_allowable_fasting_hours: maxHours,
@@ -358,7 +563,14 @@ export function evaluateFastingEligibility(
     contraindication_reasons_bn: reasons_bn,
     requires_medication_rescheduling: requiresMedAdjustment,
     glucose_monitoring_mandated: glucoseMonitoring,
-    risk_level: riskLevel
+    risk_level: riskLevel,
+    decision_category: decisionCategory,
+    monitoring_cadence_en: monitoringCadenceEn,
+    monitoring_cadence_bn: monitoringCadenceBn,
+    stop_criteria_en: stopCriteriaEn,
+    stop_criteria_bn: stopCriteriaBn,
+    cycle_phase_note_en: cyclePhaseNoteEn,
+    cycle_phase_note_bn: cyclePhaseNoteBn
   };
 
   return { eligibility, safetyResults };

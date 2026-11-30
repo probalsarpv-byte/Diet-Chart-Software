@@ -1,0 +1,215 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { PatientProfile, FoodItem } from '../src/types';
+import { evaluateFastingEligibility } from '../src/clinical-safety/fastingSafetyEngine';
+import { evaluateMealScheduleTiming } from '../src/clinical-safety/mealTimingEngine';
+import { evaluateMenstrualCycleNutritionContext } from '../src/engine/r91/menstrualCycleEngine';
+import { generateWeeklyDietPlan } from '../src/engine/weeklyPlanner';
+import { resolveConflicts } from '../src/engine/conflictResolver';
+
+const foodsJsonPath = join(process.cwd(), 'src', 'data', 'foods.json');
+const ALL_FOODS: FoodItem[] = JSON.parse(readFileSync(foodsJsonPath, 'utf-8'));
+
+function makeAdultPatient(overrides: Partial<PatientProfile> = {}): PatientProfile {
+  return {
+    schema_version: 2,
+    id: 'pat_r91d_01',
+    name: 'Test Adult Patient',
+    age: 32,
+    gender: 'female',
+    phone: '01700000001',
+    visit_date: '2026-11-30',
+    current_visit_id: 'vis_r91d_01',
+    current_phase: 3,
+    height_cm: 162,
+    weight_kg: 66,
+    waist_cm: 82,
+    activity_level: 'lightly_active',
+    sleep_hours: 7.5,
+    shift_worker: false,
+    population_group: 'adult_standard',
+    bmr_floor_strategy: 'clamped_to_bmr',
+    confirmed_allergies: [],
+    clinician_disallowed_foods: [],
+    clinician_disallowed_tags: [],
+    selected_conditions: [],
+    active_medications: [],
+    gut_profile: {
+      bloating: 'none',
+      acid_reflux_hypoacidity: false,
+      bristol_stool_score: 4,
+      energy_score: 7,
+      sleep_quality_score: 7,
+      digestive_fire_agni: 'samagni'
+    },
+    labs: { lab_flags: [] },
+    calculated: {
+      bmi: 25.1,
+      bmi_category_bn: 'স্বাভাবিক',
+      bmi_category_en: 'Normal / Overweight Boundary',
+      ibw_kg: 57,
+      adjusted_bw_kg: 60,
+      whtr: 0.51,
+      whtr_risk_en: 'Moderate',
+      whtr_risk_bn: 'মাঝারি',
+      bmr: 1380,
+      tdee: 1900,
+      bmr_safe_calorie_floor: 1380,
+      target_calories: 1750,
+      target_protein_g: 75,
+      target_carbs_g: 210,
+      target_fat_g: 58,
+      protein_ratio_used: '1.14 g/kg',
+      population_group: 'adult_standard',
+      bmr_floor_strategy: 'clamped_to_bmr',
+      is_estimated: true,
+      energy_calculation_method: 'Mifflin-St Jeor'
+    },
+    ...overrides
+  };
+}
+
+describe('R9.1-D — Fasting, Circadian Shift-Work, Menstrual Cycle & Mental Health Intelligence', () => {
+  it('1. Assigns full decision categories, monitoring cadence, and consciousness-aware stop criteria across patient risks', () => {
+    const healthyFemale = makeAdultPatient({
+      gender: 'male'
+    });
+    const healthyRes = evaluateFastingEligibility(healthyFemale, 16);
+    assert.equal(healthyRes.eligibility.decision_category, 'eligible_for_consideration');
+    assert.ok((healthyRes.eligibility.stop_criteria_en || []).length >= 2);
+    assert.ok((healthyRes.eligibility.monitoring_cadence_en || []).length >= 1);
+
+    const insufficientWeight = makeAdultPatient({ gender: 'male', weight_kg: 0, calculated: { ...makeAdultPatient().calculated, bmi: 0 } });
+    const insufRes = evaluateFastingEligibility(insufficientWeight, 14);
+    assert.equal(insufRes.eligibility.decision_category, 'insufficient_information');
+
+    const pregnantPatient = makeAdultPatient({ population_group: 'pregnancy', trimester: 2 });
+    const pregRes = evaluateFastingEligibility(pregnantPatient, 14);
+    assert.equal(pregRes.eligibility.decision_category, 'contraindicated');
+    assert.equal(pregRes.eligibility.is_eligible_for_fasting, false);
+  });
+
+  it('2. Blocks fasting on Eating Disorder history, flags Not Recommended on severe anxiety/binge-restrict, and flags Delay Hypoglycemia review', () => {
+    const edPatient = makeAdultPatient({
+      gender: 'male',
+      mental_health_safety: { eating_disorder_history: true }
+    });
+    const edRes = evaluateFastingEligibility(edPatient, 16);
+    assert.equal(edRes.eligibility.is_eligible_for_fasting, false);
+    assert.equal(edRes.eligibility.decision_category, 'contraindicated');
+    assert.ok(edRes.safetyResults.some(r => r.rule_id === 'FASTING_ED_OR_PSYCHIATRIC_STOP' && r.decision === 'HARD_STOP'));
+
+    const stressPatient = makeAdultPatient({
+      gender: 'male',
+      mental_health_safety: { emotional_eating_or_binge_restrict_pattern: true, severe_anxiety_or_panic: true }
+    });
+    const stressRes = evaluateFastingEligibility(stressPatient, 12);
+    assert.equal(stressRes.eligibility.decision_category, 'not_recommended');
+
+    const shakyPatient = makeAdultPatient({
+      gender: 'male',
+      mental_health_safety: { hypoglycemia_like_delay_symptoms: true }
+    });
+    const shakyRes = evaluateFastingEligibility(shakyPatient);
+    assert.equal(shakyRes.eligibility.decision_category, 'clinical_review_required');
+    assert.equal(shakyRes.eligibility.max_allowable_fasting_hours, 12);
+    assert.equal(shakyRes.eligibility.glucose_monitoring_mandated, true);
+  });
+
+  it('3. Never assumes a 28-day cycle or Day-14 ovulation, handles irregularity honestly, and blocks fasting on amenorrhea', () => {
+    // 34-day regular cycle on Day 19 should NOT assume Day 14 ovulation (ovulation computed from 34d cycle minus ~14d luteal = Day 20)
+    const cycle34Patient = makeAdultPatient({
+      menstrual_cycle_profile: {
+        cycle_status: 'regular',
+        cycle_length_days: 34,
+        last_period_start_date: '2026-11-11'
+      }
+    });
+    const eval34 = evaluateMenstrualCycleNutritionContext(cycle34Patient, new Date('2026-11-30T00:00:00Z'));
+    assert.equal(eval34.uncertainty_state, 'observed_regular');
+    assert.equal(eval34.observed_cycle_length_days, 34);
+    assert.notEqual(eval34.estimated_ovulation_day, 14);
+    assert.equal(eval34.estimated_phase, 'ovulatory_window');
+
+    // Irregular / PCOS patient has explicit uncertainty and null ovulation day
+    const pcosPatient = makeAdultPatient({
+      menstrual_cycle_profile: {
+        cycle_status: 'pcos_pattern'
+      }
+    });
+    const evalPcos = evaluateMenstrualCycleNutritionContext(pcosPatient, new Date('2026-11-30T00:00:00Z'));
+    assert.equal(evalPcos.uncertainty_state, 'irregular_unpredictable');
+    assert.equal(evalPcos.estimated_ovulation_day, null);
+    assert.equal(evalPcos.max_recommended_fasting_hours, 12);
+
+    // Amenorrhea strictly blocks prolonged fasting (LEA / RED-S safeguard)
+    const amenorrheaPatient = makeAdultPatient({
+      menstrual_cycle_profile: {
+        cycle_status: 'amenorrhea_absent'
+      }
+    });
+    const amenFast = evaluateFastingEligibility(amenorrheaPatient, 16);
+    assert.equal(amenFast.eligibility.is_eligible_for_fasting, false);
+    assert.ok(amenFast.safetyResults.some(r => r.rule_id === 'FASTING_AMENORRHEA_STOP'));
+  });
+
+  it('4. Generates overnight shift-work eating windows across midnight and per-day dynamic fasting overrides', () => {
+    const shiftWorker = makeAdultPatient({
+      gender: 'male',
+      shift_worker: true,
+      fasting_regimen: {
+        is_prescribed_fasting: true,
+        regimen_type: 'custom',
+        planned_fasting_hours: 14,
+        eating_window_start: '06:00 PM',
+        eating_window_end: '04:00 AM',
+        is_shift_work_overnight: true,
+        day_specific_overrides: {
+          3: {
+            is_fasting: false,
+            regimen_type: 'none',
+            reason: 'Rest day between shifts'
+          }
+        }
+      }
+    });
+
+    const tl = resolveConflicts(ALL_FOODS, shiftWorker.selected_conditions, [], shiftWorker.confirmed_allergies);
+    const plan = generateWeeklyDietPlan(
+      shiftWorker,
+      ALL_FOODS,
+      tl,
+      null,
+      null,
+      { preserveLocks: false }
+    );
+
+    const day1 = plan.days[0];
+    const day3 = plan.days[2];
+
+    assert.equal(day1.fasting_schedule?.is_fasting, true);
+    assert.equal(day1.fasting_schedule?.planned_fasting_hours, 14);
+    assert.equal(day1.fasting_schedule?.spans_midnight, true);
+    assert.equal(day1.fasting_schedule?.is_intake_within_window, true);
+    assert.equal(day1.fasting_schedule?.eating_window_start, '06:00 PM');
+    assert.equal(day1.fasting_schedule?.eating_window_end, '04:00 AM');
+
+    // Day 3 override disables fasting dynamically
+    assert.equal(day3.fasting_schedule?.is_fasting, false);
+    assert.equal(day3.meal_structure, '3_meals_1_snack');
+    assert.ok(day3.meals.some(m => m.meal_type === 'breakfast'));
+
+    // Direct overnight mealTimingEngine verification
+    const timingEval = evaluateMealScheduleTiming(day1.meals, {
+      eatingWindowStart: '06:00 PM',
+      eatingWindowEnd: '04:00 AM',
+      plannedFastingHours: 14
+    });
+    assert.equal(timingEval.spans_midnight, true);
+    assert.equal(timingEval.is_intake_within_permitted_window, true);
+    assert.equal(timingEval.is_valid, true);
+  });
+});

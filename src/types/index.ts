@@ -5,6 +5,10 @@ import type {
   InterventionApprovalStatus,
   InterventionLockState,
   FastingSafetyEligibility,
+  FastingDecisionCategory,
+  DynamicFastingRegimenConfig,
+  MenstrualCycleProfile,
+  MentalHealthSafetyContext,
   FluidPrescription
 } from './clinical';
 export * from './clinical';
@@ -427,6 +431,9 @@ export interface PatientProfile {
   approval_status?: InterventionApprovalStatus;
   lock_state?: InterventionLockState;
   fasting_eligibility?: FastingSafetyEligibility;
+  fasting_regimen?: DynamicFastingRegimenConfig;
+  menstrual_cycle_profile?: MenstrualCycleProfile;
+  mental_health_safety?: MentalHealthSafetyContext;
   trimester?: 1 | 2 | 3;
   bmr_floor_strategy: BmrFloorStrategy;
   custom_calorie_floor?: number;
@@ -667,7 +674,7 @@ export interface DayPlan {
 export interface FastingScheduleInfo {
   is_fasting: boolean;
   is_fasting_active?: boolean;
-  fasting_type?: 'intermittent_fasting_16_8' | 'circadian_12_12' | 'none';
+  fasting_type?: 'intermittent_fasting_16_8' | 'time_restricted_14_10' | 'time_restricted_18_6' | 'circadian_12_12' | 'custom' | 'none';
   proposed_fasting_hours: number;
   actual_fasting_hours: number;
   planned_fasting_hours?: number;
@@ -680,8 +687,13 @@ export interface FastingScheduleInfo {
   eating_window_start?: string; // e.g. "12:00 PM"
   eating_window_end?: string;   // e.g. "08:00 PM"
   eating_window_hours?: number; // e.g. 8
+  spans_midnight?: boolean;
   eligibility_status: 'eligible' | 'contraindicated' | 'high_risk_supervised' | 'not_indicated';
   decision_status: 'no_fasting_prescribed' | 'fasting_contraindicated' | 'fasting_requires_review' | 'fasting_proposed_draft' | 'fasting_approved';
+  decision_category?: FastingDecisionCategory;
+  monitoring_cadence_en?: string[];
+  stop_criteria_en?: string[];
+  cycle_phase_context?: string;
   rationale_en: string;
   rationale_bn: string;
   reasons_en?: string[];

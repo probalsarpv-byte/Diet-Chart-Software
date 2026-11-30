@@ -42,10 +42,14 @@ import {
   ClinicalAuthoringMode,
   ClinicalDeliveryMode
 } from '@/engine/r91/authoringEngine';
+import { evaluateFastingEligibility } from '@/clinical-safety/fastingSafetyEngine';
+import { parseTimeString } from '@/clinical-safety/mealTimingEngine';
+import { evaluateMenstrualCycleNutritionContext } from '@/engine/r91/menstrualCycleEngine';
 
 export const DietChartTab: React.FC = () => {
   const { 
-    patient, 
+    patient,
+    updatePatient,
     currentVisit,
     p2AnalysisResult,
     r5NutritionContract,
@@ -224,7 +228,110 @@ export const DietChartTab: React.FC = () => {
     '3_meals': { en: '3 Regular Meals', bn: '৩টি নিয়মিত প্রধান আহার' },
     '3_meals_1_snack': { en: '3 Meals + 1 Snack', bn: '৩টি আহার + ১টি নাস্তা' },
     '5_meals_traditional': { en: '5 Meals (Ayurvedic/Morning Protocol)', bn: '৫টি আহার (ভোরের প্রোটোকলসহ)' },
-    'intermittent_fasting_16_8': { en: '16:8 Intermittent Fasting (8h Window)', bn: '১৬:৮ ইন্টারমিটেন্ট ফাস্টিং (৮ ঘণ্টার উইন্ডো)' }
+    'intermittent_fasting_16_8': {
+      en: currentFasting?.planned_fasting_hours
+        ? `${currentFasting.planned_fasting_hours}:${24 - currentFasting.planned_fasting_hours} Time-Restricted Eating`
+        : 'Time-Restricted Fasting Window',
+      bn: currentFasting?.planned_fasting_hours
+        ? `${currentFasting.planned_fasting_hours}:${24 - currentFasting.planned_fasting_hours} টাইম-রেস্ট্রিক্টেড ফাস্টিং`
+        : 'নির্ধারিত উপবাস উইন্ডো'
+    }
+  };
+
+  // Dynamic R9.1-D Fasting Eligibility, Menstrual Cycle & Timeline Geometry
+  const [showFastingConfigurator, setShowFastingConfigurator] = useState(false);
+  const [fastRegimenDraft, setFastRegimenDraft] = useState<string>(
+    patient.fasting_regimen?.regimen_type || (patient.dietary_preferences?.meal_structure === 'intermittent_fasting_16_8' ? 'intermittent_fasting_16_8' : 'none')
+  );
+  const [fastStartDraft, setFastStartDraft] = useState<string>(
+    patient.fasting_regimen?.eating_window_start || (patient.shift_worker ? '06:00 PM' : '12:00 PM')
+  );
+  const [fastEndDraft, setFastEndDraft] = useState<string>(
+    patient.fasting_regimen?.eating_window_end || (patient.shift_worker ? '02:00 AM' : '08:00 PM')
+  );
+  const [fastHoursDraft, setFastHoursDraft] = useState<number>(
+    patient.fasting_regimen?.planned_fasting_hours || 16
+  );
+
+  const liveFastingEval = useMemo(
+    () => evaluateFastingEligibility(patient, fastRegimenDraft === 'none' ? undefined : fastHoursDraft),
+    [patient, fastRegimenDraft, fastHoursDraft]
+  );
+  const liveCycleEval = useMemo(
+    () => evaluateMenstrualCycleNutritionContext(patient),
+    [patient]
+  );
+
+  const timelineSegments = useMemo(() => {
+    const startStr = currentFasting?.is_fasting || currentStructure === 'intermittent_fasting_16_8'
+      ? (currentFasting?.eating_window_start || currentFasting?.first_meal_time || '12:00 PM')
+      : '07:00 AM';
+    const endStr = currentFasting?.is_fasting || currentStructure === 'intermittent_fasting_16_8'
+      ? (currentFasting?.eating_window_end || currentFasting?.last_meal_time || '09:00 PM')
+      : '09:00 PM';
+    const pStart = parseTimeString(startStr);
+    const pEnd = parseTimeString(endStr);
+    if (!pStart || !pEnd) {
+      return [{ leftPct: 29.16, widthPct: 58.33, label: '7 AM – 9 PM' }];
+    }
+    const startPct = (pStart.totalMinutes / 1440) * 100;
+    const endPct = (pEnd.totalMinutes / 1440) * 100;
+    if (pStart.totalMinutes <= pEnd.totalMinutes) {
+      return [{ leftPct: startPct, widthPct: Math.max(4, endPct - startPct), label: `${pStart.display12h} – ${pEnd.display12h}` }];
+    }
+    return [
+      { leftPct: startPct, widthPct: Math.max(2, 100 - startPct), label: `${pStart.display12h} →` },
+      { leftPct: 0, widthPct: Math.max(2, endPct), label: `→ ${pEnd.display12h}` }
+    ];
+  }, [currentFasting, currentStructure]);
+
+  const applyFastingConfiguration = (scope: 'full_week' | 'day_only') => {
+    const isFasting = fastRegimenDraft !== 'none';
+    const existingReg = patient.fasting_regimen || {
+      is_prescribed_fasting: isFasting,
+      regimen_type: fastRegimenDraft as any,
+      planned_fasting_hours: isFasting ? fastHoursDraft : 0,
+      eating_window_start: fastStartDraft,
+      eating_window_end: fastEndDraft,
+      day_specific_overrides: {}
+    };
+    const nextRegimen = scope === 'full_week'
+      ? {
+          ...existingReg,
+          is_prescribed_fasting: isFasting,
+          regimen_type: fastRegimenDraft as any,
+          planned_fasting_hours: isFasting ? fastHoursDraft : 0,
+          eating_window_start: fastStartDraft,
+          eating_window_end: fastEndDraft,
+          is_shift_work_overnight: Boolean(patient.shift_worker)
+        }
+      : {
+          ...existingReg,
+          day_specific_overrides: {
+            ...(existingReg.day_specific_overrides || {}),
+            [activeDayNumber]: {
+              is_fasting: isFasting,
+              regimen_type: fastRegimenDraft as any,
+              planned_fasting_hours: isFasting ? fastHoursDraft : 0,
+              eating_window_start: fastStartDraft,
+              eating_window_end: fastEndDraft,
+              reason: `Day ${activeDayNumber} individualized override`
+            }
+          }
+        };
+    updatePatient({
+      fasting_regimen: nextRegimen,
+      fasting_eligibility: evaluateFastingEligibility(
+        { ...patient, fasting_regimen: nextRegimen },
+        isFasting ? fastHoursDraft : undefined
+      ).eligibility,
+      dietary_preferences: {
+        ...patient.dietary_preferences,
+        meal_structure: scope === 'full_week'
+          ? (isFasting ? 'intermittent_fasting_16_8' : '3_meals_1_snack')
+          : patient.dietary_preferences?.meal_structure
+      }
+    });
   };
 
   const greenIds = useMemo(() => new Set(trafficLight.green.map(g => g.id)), [trafficLight.green]);
@@ -1481,11 +1588,25 @@ export const DietChartTab: React.FC = () => {
           </div>
         </div>
 
-        {/* Visual Circadian 24-Hour Timeline Bar */}
-        <div className="pt-2 border-t border-border/60 space-y-1.5">
+        {/* Visual Circadian 24-Hour Timeline Bar (R9.1-D Dynamic & Midnight-Aware) */}
+        <div className="pt-2 border-t border-border/60 space-y-2">
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span className="font-semibold text-foreground">{bn ? '২৪ ঘণ্টার চক্র' : '24h Timeline'}</span>
-            <span className="text-[10px] font-mono">{currentStructure === 'intermittent_fasting_16_8' ? '16:8 Fast' : 'Standard'}</span>
+            <span className="font-semibold text-foreground">{bn ? '২৪ ঘণ্টার চক্র' : '24h Circadian Timeline'}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono">
+                {currentStructure === 'intermittent_fasting_16_8'
+                  ? `${currentFasting?.planned_fasting_hours || 16}:${24 - (currentFasting?.planned_fasting_hours || 16)} Fast${currentFasting?.spans_midnight ? ' (Overnight)' : ''}`
+                  : 'Standard'}
+              </span>
+              <button
+                type="button"
+                data-testid="toggle-fasting-configurator"
+                onClick={() => setShowFastingConfigurator(v => !v)}
+                className="px-2 py-0.5 rounded bg-secondary hover:bg-secondary/80 text-[10px] font-bold text-foreground border border-border"
+              >
+                {showFastingConfigurator ? (bn ? 'বন্ধ করুন' : 'Hide Config') : (bn ? 'সময় ও উপবাস কনফিগার' : 'Configure Window')}
+              </button>
+            </div>
           </div>
 
           <div className="relative h-6 bg-slate-900/90 dark:bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center p-0.5 shadow-inner">
@@ -1497,28 +1618,111 @@ export const DietChartTab: React.FC = () => {
               <span>12A</span>
             </div>
 
-            {currentStructure === 'intermittent_fasting_16_8' || currentFasting?.is_fasting ? (
-              <div 
-                className="absolute h-5 top-0.5 rounded-lg bg-gradient-to-r from-amber-400 via-emerald-500 to-teal-400 shadow-md flex items-center justify-center text-[10px] font-bold text-slate-950 transition-all duration-300 left-[50%] w-[33.33%]"
-                title={fastingScheduleTextEn || "Intermittent Fasting Window"}
+            {timelineSegments.map((seg, idx) => (
+              <div
+                key={idx}
+                style={{ left: `${seg.leftPct}%`, width: `${seg.widthPct}%` }}
+                className={`absolute h-5 top-0.5 rounded-lg shadow-md flex items-center justify-center text-[10px] font-bold text-slate-950 transition-all duration-300 ${
+                  currentStructure === 'intermittent_fasting_16_8' || currentFasting?.is_fasting
+                    ? 'bg-gradient-to-r from-amber-400 via-emerald-500 to-teal-400'
+                    : 'bg-gradient-to-r from-emerald-500/80 via-teal-400/80 to-emerald-500/80'
+                }`}
+                title={fastingScheduleTextEn || seg.label}
               >
                 <div className="flex items-center gap-1 px-1 truncate">
-                  <Sun className="h-3 w-3 shrink-0 text-amber-950" />
-                  <span className="truncate text-[9px]">{fastingScheduleTextEn || '8h Window'}</span>
+                  {currentFasting?.spans_midnight ? <Moon className="h-3 w-3 shrink-0 text-amber-950" /> : <Sun className="h-3 w-3 shrink-0 text-amber-950" />}
+                  <span className="truncate text-[9px]">{seg.label}</span>
                 </div>
               </div>
-            ) : (
-              <div 
-                className="absolute h-5 top-0.5 rounded-lg bg-gradient-to-r from-emerald-500/80 via-teal-400/80 to-emerald-500/80 shadow-md flex items-center justify-center text-[10px] font-bold text-slate-950 transition-all duration-300 left-[29.16%] w-[58.33%]"
-                title="Regular Intake Schedule"
-              >
-                <div className="flex items-center gap-1 px-1 truncate">
-                  <Sun className="h-3 w-3 shrink-0 text-amber-950" />
-                  <span className="truncate text-[9px]">{bn ? 'নিয়মিত খাদ্য গ্রহণ (৭টা - ৯টা)' : '7 AM – 9 PM'}</span>
-                </div>
-              </div>
+            ))}
+          </div>
+
+          {/* Decision Category, Cycle Note & Stop Criteria Summary */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
+            <span data-testid="fasting-decision-category" className="font-bold uppercase tracking-wider text-foreground">
+              {bn ? 'ক্লিনিক্যাল শ্রেণি:' : 'Eligibility Class:'} {(liveFastingEval.eligibility.decision_category || 'eligible_for_consideration').replace(/_/g, ' ')}
+            </span>
+            {liveCycleEval.is_applicable && (
+              <span className="text-rose-700 dark:text-rose-300 font-medium">
+                {bn ? liveCycleEval.nutrition_focus_bn[0] || liveCycleEval.cycle_caveat_bn : liveCycleEval.nutrition_focus_en[0] || liveCycleEval.cycle_caveat_en}
+              </span>
             )}
           </div>
+
+          {showFastingConfigurator && (
+            <div data-testid="fasting-configurator-panel" className="p-3 rounded-xl bg-secondary/40 border border-border space-y-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <select
+                  value={fastRegimenDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFastRegimenDraft(val);
+                    if (val === 'circadian_12_12') setFastHoursDraft(12);
+                    else if (val === 'time_restricted_14_10') setFastHoursDraft(14);
+                    else if (val === 'intermittent_fasting_16_8') setFastHoursDraft(16);
+                    else if (val === 'time_restricted_18_6') setFastHoursDraft(18);
+                  }}
+                  className="px-2 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold"
+                >
+                  <option value="none">No Fasting (Regular Meals)</option>
+                  <option value="circadian_12_12">12:12 Gentle Circadian Rest</option>
+                  <option value="time_restricted_14_10">14:10 Time-Restricted</option>
+                  <option value="intermittent_fasting_16_8">16:8 Intermittent Fasting</option>
+                  <option value="time_restricted_18_6">18:6 Supervised Fasting</option>
+                  <option value="custom">Custom / Shift-Work Window</option>
+                </select>
+                <input
+                  type="text"
+                  value={fastStartDraft}
+                  onChange={(e) => setFastStartDraft(e.target.value)}
+                  placeholder="Start (e.g. 12:00 PM)"
+                  className="px-2 py-1.5 rounded-lg border border-border bg-card text-xs"
+                />
+                <input
+                  type="text"
+                  value={fastEndDraft}
+                  onChange={(e) => setFastEndDraft(e.target.value)}
+                  placeholder="End (e.g. 08:00 PM)"
+                  className="px-2 py-1.5 rounded-lg border border-border bg-card text-xs"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={fastHoursDraft}
+                  onChange={(e) => setFastHoursDraft(Number(e.target.value) || 0)}
+                  className="px-2 py-1.5 rounded-lg border border-border bg-card text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => applyFastingConfiguration('full_week')}
+                  className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold"
+                >
+                  {bn ? 'পুরো সপ্তাহে প্রয়োগ করুন' : 'Apply to Full Week Config'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyFastingConfiguration('day_only')}
+                  className="px-3 py-1.5 rounded-lg border border-border bg-card text-[11px] font-bold hover:bg-secondary"
+                >
+                  {bn ? `শুধু দিন ${activeDayNumber}-এ প্রয়োগ` : `Override Day ${activeDayNumber} Only`}
+                </button>
+              </div>
+
+              {liveFastingEval.eligibility.stop_criteria_en && (
+                <div className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
+                  <span className="font-bold block mb-0.5">{bn ? 'জরুরি বিরতি ও পর্যবেক্ষণ নির্দেশিকা:' : 'Safety Stop Criteria & Monitoring:'}</span>
+                  <span>{liveFastingEval.eligibility.stop_criteria_en[0]}</span>
+                  {liveFastingEval.eligibility.monitoring_cadence_en?.[0] && (
+                    <span className="block mt-0.5 opacity-90">{liveFastingEval.eligibility.monitoring_cadence_en[0]}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

@@ -479,11 +479,13 @@ export const PatientIntakeForm: React.FC<PatientIntakeFormProps> = ({
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                       {bn ? 'মাসিকের চক্র ও হরমোন অবস্থা (Menstrual Health)' : 'Menstrual Cycle / Hormonal Context'}
                     </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {[
-                        { id: 'regular', en: 'Regular (28-32d)', bn: 'নিয়মিত চক্র' },
-                        { id: 'irregular', en: 'Irregular / Delayed', bn: 'অনিয়মিত / বিলম্বে' },
+                        { id: 'regular', en: 'Regular (Individualized)', bn: 'নিয়মিত চক্র' },
+                        { id: 'irregular', en: 'Irregular / Unpredictable', bn: 'অনিয়মিত / বিলম্বে' },
                         { id: 'pcos_suspected', en: 'PCOS / PCOD Diagnosed', bn: 'পিসিওএস / সিস্ট' },
+                        { id: 'amenorrhea_absent', en: 'Amenorrhea / Absent', bn: 'মাসিক বন্ধ (Amenorrhea)' },
+                        { id: 'frequent_short_cycles', en: 'Frequent Short Cycles', bn: 'ঘন ঘন সংক্ষিপ্ত চক্র' },
                         { id: 'menopausal', en: 'Perimenopause / Menopause', bn: 'মেনোপজ' },
                       ].map(mc => (
                         <button
