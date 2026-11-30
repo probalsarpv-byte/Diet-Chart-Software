@@ -91,7 +91,8 @@ export const DietChartTab: React.FC = () => {
     copyDayPlan,
     approveWeeklyPlan,
     weeklyPlanApprovalError,
-    clearWeeklyPlanApprovalError
+    clearWeeklyPlanApprovalError,
+    setActiveTab
   } = usePractice();
 
   const bn = language === 'bn';
@@ -586,6 +587,24 @@ export const DietChartTab: React.FC = () => {
             >
               <Copy className="h-3.5 w-3.5 text-muted-foreground" />
               <span>{bn ? 'অন্য দিনে কপি' : 'Copy Day'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-proceed-to-protocol"
+              onClick={() => setActiveTab('protocol_studio')}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary transition flex items-center gap-1.5"
+            >
+              <span>{bn ? 'প্রোটোকল স্টুডিওতে যান →' : 'Protocol Studio →'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-proceed-to-final-prescription"
+              onClick={() => setActiveTab('report')}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 transition flex items-center gap-1.5"
+            >
+              <span>{bn ? 'চূড়ান্ত রোগী প্রেসক্রিপশন হাব →' : 'Final Patient Prescription →'}</span>
             </button>
           </div>
 

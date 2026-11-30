@@ -1,0 +1,158 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { PatientProfile, FoodItem } from '../src/types';
+import {
+  assembleFinalPatientPrescriptionPackage,
+  computeFinalPrescriptionFingerprint,
+  evaluatePrescriptionReleaseFingerprint
+} from '../src/engine/r91/finalPrescriptionGovernance';
+import { approveWeeklyDietPlan, generateWeeklyDietPlan } from '../src/engine/weeklyPlanner';
+import { resolveConflicts } from '../src/engine/conflictResolver';
+import { generateAutomaticProtocolDraft, markProtocolReviewedNotIndicated } from '../src/engine/r4ProtocolStudioEngine';
+import { validateReportReleaseEligibility } from '../src/engine/reports/dualReportEngine';
+import foodsData from '../src/data/foods.json';
+
+const ALL_FOODS = foodsData as FoodItem[];
+
+function makePatient(overrides: Partial<PatientProfile> = {}): PatientProfile {
+  return {
+    schema_version: 2,
+    id: 'pat_final_rx_1',
+    name: 'Final Prescription Governance Patient',
+    age: 38,
+    gender: 'male',
+    phone: '01700000003',
+    visit_date: '2026-11-30',
+    current_visit_id: 'vis_final_rx_1',
+    current_phase: 3,
+    height_cm: 170,
+    weight_kg: 71,
+    waist_cm: 88,
+    activity_level: 'lightly_active',
+    sleep_hours: 7.5,
+    shift_worker: false,
+    population_group: 'adult_standard',
+    bmr_floor_strategy: 'clamped_to_bmr',
+    feeding_status: {
+      route: 'oral_standard',
+      oral_intake_permitted: true,
+      requires_specialist_support: false
+    },
+    confirmed_allergies: [],
+    clinician_disallowed_foods: [],
+    clinician_disallowed_tags: [],
+    selected_conditions: [],
+    active_medications: [],
+    gut_profile: {
+      bloating: 'none',
+      acid_reflux_hypoacidity: false,
+      bristol_stool_score: 4,
+      energy_score: 7,
+      sleep_quality_score: 7,
+      digestive_fire_agni: 'samagni'
+    },
+    labs: { lab_flags: [] },
+    calculated: {
+      bmi: 24.6,
+      bmi_category_bn: 'স্বাভাবিক',
+      bmi_category_en: 'Normal',
+      ibw_kg: 65,
+      adjusted_bw_kg: 67,
+      whtr: 0.52,
+      whtr_risk_en: 'Moderate',
+      whtr_risk_bn: 'মাঝারি',
+      bmr: 1580,
+      tdee: 1980,
+      bmr_safe_calorie_floor: 1580,
+      target_calories: 1850,
+      target_protein_g: 85,
+      target_carbs_g: 210,
+      target_fat_g: 60,
+      protein_ratio_used: '1.2 g/kg',
+      population_group: 'adult_standard',
+      bmr_floor_strategy: 'clamped_to_bmr',
+      is_estimated: true,
+      energy_calculation_method: 'Mifflin-St Jeor'
+    },
+    ...overrides
+  };
+}
+
+describe('R9.1-E Part 2 — Centralized Final Patient Prescription & Context Fingerprint Governance (W16–W18)', () => {
+  it('1. Assembles unified Final Patient Prescription package without exposing numeric kcal or macros', () => {
+    const pt = makePatient();
+    const tl = resolveConflicts(ALL_FOODS, pt.selected_conditions, [], pt.confirmed_allergies);
+    const draftPlan = generateWeeklyDietPlan(pt, ALL_FOODS, tl);
+    const approvedPlan = approveWeeklyDietPlan(draftPlan, 'Dr. Rahman BMDC-4411', 'Balanced diabetes nutrition plan');
+    assert.equal(approvedPlan.is_approved, true);
+
+    const r4Draft = markProtocolReviewedNotIndicated(
+      generateAutomaticProtocolDraft(pt),
+      'Dr. Rahman BMDC-4411'
+    );
+
+    const releaseEligibility = validateReportReleaseEligibility({
+      patient: pt,
+      plan: approvedPlan.days[0].meals,
+      weeklyDietPlan: approvedPlan,
+      r4Protocol: r4Draft,
+      expectedVisitId: pt.current_visit_id
+    });
+
+    const pkg = assembleFinalPatientPrescriptionPackage({
+      patient: pt,
+      visitId: pt.current_visit_id!,
+      weeklyDietPlan: approvedPlan,
+      r4Protocol: r4Draft,
+      releaseEligibility
+    });
+
+    assert.equal(pkg.is_ready_for_patient_release, true);
+    assert.equal(pkg.included_sections.has_structured_diet, true);
+    assert.equal(pkg.included_sections.protocol_reviewed_not_indicated, true);
+    assert.ok(pkg.context_fingerprint.startsWith('r91fp_'));
+
+    // Strictly ZERO numeric kcal/gram macro values leaked into patient summary lines
+    const combinedSummary = [...pkg.patient_safe_summary_lines_en, ...pkg.patient_safe_summary_lines_bn].join(' ');
+    assert.equal(/\d+\s*(kcal|calories|g\s+protein|g\s+carbs)/i.test(combinedSummary), false);
+  });
+
+  it('2. Detects clinical context drift via deterministic context_fingerprint and blocks stale release', () => {
+    const pt = makePatient();
+    const tl = resolveConflicts(ALL_FOODS, pt.selected_conditions, [], pt.confirmed_allergies);
+    const draftPlan = generateWeeklyDietPlan(pt, ALL_FOODS, tl);
+    const approvedPlan = approveWeeklyDietPlan(draftPlan, 'Dr. Rahman BMDC-4411', 'OK');
+
+    const baselineFp = computeFinalPrescriptionFingerprint({
+      patient: pt,
+      visitId: 'vis_final_rx_1',
+      weeklyDietPlan: approvedPlan
+    });
+
+    // Context drift: new confirmed allergy or newly added medication alters live fingerprint!
+    const modifiedPatient = makePatient({
+      confirmed_allergies: ['peanut']
+    });
+    const fpCheck = evaluatePrescriptionReleaseFingerprint({
+      storedFingerprint: baselineFp,
+      storedPatientId: pt.id,
+      storedVisitId: 'vis_final_rx_1',
+      patient: modifiedPatient,
+      visitId: 'vis_final_rx_1',
+      weeklyDietPlan: approvedPlan
+    });
+
+    assert.equal(fpCheck.isCurrent, false);
+    assert.ok(fpCheck.mismatchReason);
+
+    const stalePkg = assembleFinalPatientPrescriptionPackage({
+      patient: modifiedPatient,
+      visitId: 'vis_final_rx_1',
+      weeklyDietPlan: approvedPlan,
+      storedApprovalFingerprint: baselineFp
+    });
+    assert.equal(stalePkg.is_ready_for_patient_release, false);
+    assert.equal(stalePkg.clinician_attestation.is_fingerprint_current, false);
+  });
+});

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { PatientReportPayload } from '@/engine/reports/dualReportEngine';
+import type { FinalPatientPrescriptionPackage } from '@/engine/r91/finalPrescriptionGovernance';
 import { 
   ShieldCheck, 
   ShieldAlert, 
@@ -24,12 +25,14 @@ interface PatientDietReportViewProps {
   payload: PatientReportPayload;
   language: 'en' | 'bn';
   onPrint?: () => void;
+  finalPackage?: FinalPatientPrescriptionPackage;
 }
 
 export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
   payload,
   language,
-  onPrint
+  onPrint,
+  finalPackage
 }) => {
   const bn = language === 'bn';
   const [activeDayIndex, setActiveDayIndex] = useState<number>(0);
@@ -986,6 +989,29 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                 </p>
               </div>
             )}
+          </div>
+        )}
+
+        {/* R9.1-E Centralized Final Patient Prescription Package Overview & Fingerprint Stamp */}
+        {finalPackage && (
+          <div
+            data-testid="final-prescription-package-summary"
+            className="relative z-10 p-4 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 space-y-2 text-xs avoid-break"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-slate-800 dark:text-slate-200 print:text-black flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                <span>{bn ? 'সমন্বিত চূড়ান্ত প্রেসক্রিপশন প্যাকেজ' : 'Unified Final Patient Prescription Package'}</span>
+              </span>
+              <span className="font-mono text-[10px] text-slate-500">
+                Fingerprint: {finalPackage.context_fingerprint} • v{finalPackage.artifact_versions.diet_plan_version || finalPackage.artifact_versions.flexible_prescription_version || 1}
+              </span>
+            </div>
+            <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300">
+              {(bn ? finalPackage.patient_safe_summary_lines_bn : finalPackage.patient_safe_summary_lines_en).map((line, idx) => (
+                <li key={idx}>• {line}</li>
+              ))}
+            </ul>
           </div>
         )}
 

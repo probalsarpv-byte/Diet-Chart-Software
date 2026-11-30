@@ -32,6 +32,7 @@ import {
   buildPatientReportProjection, 
   validateReportReleaseEligibility 
 } from '@/engine/reports/dualReportEngine';
+import { assembleFinalPatientPrescriptionPackage } from '@/engine/r91/finalPrescriptionGovernance';
 import { getLatestVisitSnapshot } from '@/engine/snapshot/snapshotManager';
 import { ClinicalVisit, WeeklyDietPlan } from '@/types';
 
@@ -216,16 +217,48 @@ export const ReportTab: React.FC = () => {
     blockingReasons_bn: patientPayload.release_eligibility.blocking_reasons_bn
   }), [patientPayload]);
 
+  // R9.1-E Centralized Final Patient Prescription Package & Context Fingerprint Governance (W17, W18)
+  const finalPrescriptionPackage = useMemo(() => {
+    return assembleFinalPatientPrescriptionPackage({
+      patient: effectivePatientForReport,
+      visitId: targetVisitId || 'vis_current',
+      weeklyDietPlan: effectiveWeeklyDietPlan,
+      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : undefined,
+      r4Protocol: effectiveR4ProtocolForReport,
+      medications: effectiveMedicationsForReport,
+      r5Contract: isCurrentActiveVisit ? r5NutritionContract : undefined,
+      r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
+      patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : undefined,
+      releaseEligibility
+    });
+  }, [
+    effectivePatientForReport,
+    targetVisitId,
+    effectiveWeeklyDietPlan,
+    isCurrentActiveVisit,
+    activeFlexibleRx,
+    effectiveR4ProtocolForReport,
+    effectiveMedicationsForReport,
+    r5NutritionContract,
+    activeR9Config,
+    patientRecipeHistory,
+    releaseEligibility
+  ]);
+
   useEffect(() => {
-    setReportReleaseGate(releaseEligibility);
-  }, [releaseEligibility, setReportReleaseGate]);
+    setReportReleaseGate({
+      isEligible: finalPrescriptionPackage.is_ready_for_patient_release,
+      blockingReasons: finalPrescriptionPackage.blocking_reasons_en,
+      blockingReasons_bn: finalPrescriptionPackage.blocking_reasons_bn
+    });
+  }, [finalPrescriptionPackage, setReportReleaseGate]);
 
   const handlePrint = () => {
     if (reportMode === 'patient') {
-      if (!releaseEligibility.isEligible) {
+      if (!finalPrescriptionPackage.is_ready_for_patient_release) {
         alert(bn
-          ? `ত্রুটি: রোগীর প্রেসক্রিপশন চূড়ান্ত বিতরণের জন্য এখনো অনুমোদিত নয়।\n\nকারনসমূহ:\n${releaseEligibility.blockingReasons_bn.join('\n')}`
-          : `Error: The patient diet chart cannot be finalized for clinical release.\n\nBlocking Reasons:\n${releaseEligibility.blockingReasons.join('\n')}`
+          ? `ত্রুটি: রোগীর প্রেসক্রিপশন চূড়ান্ত বিতরণের জন্য এখনো অনুমোদিত নয়।\n\nকারনসমূহ:\n${finalPrescriptionPackage.blocking_reasons_bn.join('\n')}`
+          : `Error: The Final Patient Prescription cannot be released.\n\nBlocking Reasons:\n${finalPrescriptionPackage.blocking_reasons_en.join('\n')}`
         );
         return;
       }
@@ -624,6 +657,7 @@ export const ReportTab: React.FC = () => {
               payload={patientPayload}
               language={language}
               onPrint={handlePrint}
+              finalPackage={finalPrescriptionPackage}
             />
           )}
         </div>
