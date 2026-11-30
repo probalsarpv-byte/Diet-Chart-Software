@@ -55,6 +55,7 @@ import { createInitialHouseholdForPatient } from '@/engine/r9/familyKitchenEngin
 import {
   approveFlexiblePrescriptionSnapshot,
   buildFlexiblePrescriptionDraft,
+  computeFlexibleClinicalContextSignature,
   validateAndApplyProposalToWeeklyPlan,
 } from '@/engine/r9/affordabilityOptimizer';
 import {
@@ -348,7 +349,10 @@ export interface PracticeContextType {
   applyR9ProposalAsDraft: (proposal: R9ProposalSubmission) => R9ProposalApplyResult;
   activeFlexibleRx: R9FlexiblePrescriptionSnapshot | null;
   generateFlexibleRxDraft: () => R9FlexiblePrescriptionSnapshot | null;
-  approveFlexibleRx: (clinicianId: string) => { ok: true; approved: R9FlexiblePrescriptionSnapshot } | { ok: false; reason: string };
+  approveFlexibleRx: (
+    clinicianId?: string,
+    overrideDraft?: R9FlexiblePrescriptionSnapshot
+  ) => { ok: true; approved: R9FlexiblePrescriptionSnapshot } | { ok: false; reason: string };
   invalidateFlexibleRx: (reason: string) => void;
   r9Households: R9Household[];
   activeHousehold: R9Household | null;
@@ -3187,10 +3191,24 @@ function createTypedPlanningContextFallback(
     });
   }, [activeR9ConfigKey]);
 
+  const getStoredAssessmentLabsForVisit = useCallback(
+    (patientId?: string, visitId?: string) => {
+      if (!patientId) return undefined;
+      const labAssessmentKey = `shuddho_assessment_${patientId}_${visitId || 'default_visit'}`;
+      return safeStorage.getItem<any>(labAssessmentKey)?.labEntries;
+    },
+    []
+  );
+
   const generateFlexibleRxDraft = useCallback((): R9FlexiblePrescriptionSnapshot | null => {
     if (!patient?.id) return null;
     const visitId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
-    const r7Summary = evaluateR7LaboratoryIntelligence({ patient, visitId });
+    const storedLabs = getStoredAssessmentLabsForVisit(patient.id, visitId);
+    const r7Summary = evaluateR7LaboratoryIntelligence({
+      patient,
+      visitId,
+      structuredEntries: storedLabs,
+    });
     const draft = buildFlexiblePrescriptionDraft({
       patient,
       visitId,
@@ -3211,29 +3229,81 @@ function createTypedPlanningContextFallback(
     });
     setFlexibleRxMap(prev => {
       const updated = { ...prev, [activeR9ConfigKey]: draft };
-      safeStorage.setItem('shuddho_flexible_rx', updated);
+      if (!safeStorage.setItem('shuddho_flexible_rx', updated)) {
+        return prev;
+      }
       return updated;
     });
     return draft;
-  }, [patient, currentVisit, activeR9Config, weeklyDietPlan, trafficLight, r5NutritionContract, r9PriceSnapshot, activeFlexibleRx?.version, allFoods, activeR9ConfigKey]);
+  }, [patient, currentVisit, getStoredAssessmentLabsForVisit, activeR9Config, weeklyDietPlan, trafficLight, r5NutritionContract, r9PriceSnapshot, activeFlexibleRx?.version, allFoods, activeR9ConfigKey]);
 
-  const approveFlexibleRx = useCallback((clinicianId: string) => {
+  const liveFlexibleContextSignature = useMemo(() => {
+    if (!patient?.id) return '';
+    const visitId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
+    const storedLabs = getStoredAssessmentLabsForVisit(patient.id, visitId);
+    const r7Summary = evaluateR7LaboratoryIntelligence({
+      patient,
+      visitId,
+      structuredEntries: storedLabs,
+    });
+    return computeFlexibleClinicalContextSignature({
+      patient,
+      visitId,
+      r5_contract: r5NutritionContract,
+      r7_lab_summary: r7Summary,
+      weeklyDietPlan,
+    });
+  }, [patient, currentVisit, getStoredAssessmentLabsForVisit, r5NutritionContract, weeklyDietPlan]);
+
+  useEffect(() => {
+    if (!activeFlexibleRx || !activeFlexibleRx.is_approved || !liveFlexibleContextSignature) return;
+    if (
+      activeFlexibleRx.patient_id === patient?.id &&
+      activeFlexibleRx.clinical_context_signature &&
+      activeFlexibleRx.clinical_context_signature !== liveFlexibleContextSignature
+    ) {
+      invalidateFlexibleRx('Clinical context (labs, allergies, R5 limits, targets, or diet plan) changed after sign-off.');
+    }
+  }, [activeFlexibleRx, liveFlexibleContextSignature, patient?.id, invalidateFlexibleRx]);
+
+  const approveFlexibleRx = useCallback((clinicianId?: string, overrideDraft?: R9FlexiblePrescriptionSnapshot) => {
+    if (!currentClinician && (!clinicianId || clinicianId.trim().length < 3)) {
+      return { ok: false as const, reason: 'Active licensed clinician authentication is required to authorize flexible prescriptions.' };
+    }
     if (currentClinician?.role === 'ASSISTANT_DIETITIAN') {
       return { ok: false as const, reason: 'Assistant Dietitians cannot approve clinical flexible prescriptions.' };
     }
-    const targetDraft = activeFlexibleRx || generateFlexibleRxDraft();
-    if (!targetDraft) {
+    const effectiveClinician = (clinicianId && clinicianId.trim()) ? clinicianId.trim() : (currentClinician?.name || '');
+    const targetDraft = overrideDraft || activeFlexibleRx || generateFlexibleRxDraft();
+    if (!targetDraft || !patient?.id) {
       return { ok: false as const, reason: 'No active patient/visit flexible draft available.' };
     }
-    const res = approveFlexiblePrescriptionSnapshot({ draft: targetDraft, clinicianId });
-    if (!res.ok) return res;
-    setFlexibleRxMap(prev => {
-      const updated = { ...prev, [activeR9ConfigKey]: res.approved };
-      safeStorage.setItem('shuddho_flexible_rx', updated);
-      return updated;
+    const visitId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
+    const storedLabs = getStoredAssessmentLabsForVisit(patient.id, visitId);
+    const r7Summary = evaluateR7LaboratoryIntelligence({
+      patient,
+      visitId,
+      structuredEntries: storedLabs,
     });
+    const res = approveFlexiblePrescriptionSnapshot({
+      draft: targetDraft,
+      clinicianId: effectiveClinician,
+      clinicianRole: currentClinician?.role,
+      patient,
+      visitId,
+      r5_contract: r5NutritionContract,
+      r7_lab_summary: r7Summary,
+      weeklyDietPlan,
+      foodPool: allFoods,
+    });
+    if (!res.ok) return res;
+    const nextMap = { ...flexibleRxMap, [activeR9ConfigKey]: res.approved };
+    if (!safeStorage.setItem('shuddho_flexible_rx', nextMap)) {
+      return { ok: false as const, reason: 'Local persistence verification failed while saving Flexible Prescription.' };
+    }
+    setFlexibleRxMap(nextMap);
     return res;
-  }, [currentClinician?.role, activeFlexibleRx, generateFlexibleRxDraft, activeR9ConfigKey]);
+  }, [currentClinician, activeFlexibleRx, generateFlexibleRxDraft, patient, currentVisit, getStoredAssessmentLabsForVisit, r5NutritionContract, weeklyDietPlan, allFoods, flexibleRxMap, activeR9ConfigKey]);
 
   const updateR9Config = useCallback((patch: Partial<R9PatientVisitConfig>) => {
     const modeChanged =

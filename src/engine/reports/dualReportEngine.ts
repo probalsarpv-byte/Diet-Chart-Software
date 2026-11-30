@@ -38,9 +38,14 @@ import {
 import { R9PatientRecipeRecord } from '@/types/r9RecipeIntelligence';
 import { BANGLA_AFFORDABILITY_LABELS } from '@/engine/r9/affordabilityClassification';
 import { R8_BASELINE_FOODS } from '@/engine/r8/foodFoundation';
-import { calculateDayPlanMarketCost } from '@/engine/r9/affordabilityOptimizer';
+import {
+  calculateDayPlanMarketCost,
+  computeFlexibleClinicalContextSignature,
+  validateFlexibleSelectionSpace,
+} from '@/engine/r9/affordabilityOptimizer';
 import { buildMealPrepSchedule, buildSmartGroceryPlan } from '@/engine/r9/groceryPlanner';
 import { resolveFoodMarketPrice } from '@/engine/r9/priceResolution';
+import { buildR5NutritionAdjustmentContract } from '@/engine/r5NutritionContract';
 import {
   SevenFoodGroupCategory,
   FoodGuideEntry,
@@ -379,6 +384,111 @@ export interface ReleaseEligibilityResult {
   blockingReasons_bn: string[];
 }
 
+function evaluateFlexiblePrescriptionReleaseAuth(options: {
+  flexRx?: R9FlexiblePrescriptionSnapshot | null;
+  patient?: PatientProfile;
+  effectiveVisitId?: string;
+  r5NutritionContract?: any;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  structuredLabEntries?: Record<string, StructuredLabEntry>;
+  weeklyDietPlan?: WeeklyDietPlan | null;
+}): { authorized: boolean; reason_en?: string; reason_bn?: string } {
+  const { flexRx, patient, effectiveVisitId, weeklyDietPlan } = options;
+  if (!flexRx || !patient?.id) {
+    return {
+      authorized: false,
+      reason_en: 'Flexible Food Selection Prescription requires clinician sign-off and validated combination safety before release.',
+      reason_bn: 'নমনীয় খাদ্য নির্বাচন প্রেসক্রিপশন প্রকাশের আগে চিকিৎসকের অনুমোদন ও নিরাপত্তা যাচাই আবশ্যক।',
+    };
+  }
+  if (
+    flexRx.status !== 'approved' ||
+    flexRx.is_approved !== true ||
+    flexRx.safety_compliant !== true ||
+    flexRx.requires_reconciliation ||
+    (flexRx.blocking_reasons_en?.length || 0) > 0
+  ) {
+    return {
+      authorized: false,
+      reason_en: flexRx.blocking_reasons_en?.[0] || 'Flexible Food Selection Prescription is unapproved or has unresolved safety/reconciliation flags.',
+      reason_bn: 'নমনীয় খাদ্য নির্বাচন প্রেসক্রিপশন এখনো অনুমোদিত নয় বা নিরাপত্তা যাচাই অমীমাংসিত রয়েছে।',
+    };
+  }
+  if (!flexRx.approved_by || flexRx.approved_by.trim().length < 3 || !flexRx.approved_at) {
+    return {
+      authorized: false,
+      reason_en: 'Flexible prescription is missing licensed clinician sign-off metadata (approved_by / approved_at).',
+      reason_bn: 'নমনীয় প্রেসক্রিপশনে চিকিৎসকের অনুমোদনের তথ্য অনুপস্থিত।',
+    };
+  }
+  if (flexRx.approval_role === 'ASSISTANT_DIETITIAN') {
+    return {
+      authorized: false,
+      reason_en: 'Assistant Dietitians are not authorized to finalize clinical flexible prescriptions.',
+      reason_bn: 'সহকারী ডায়েটিশিয়ান নমনীয় প্রেসক্রিপশন চূড়ান্ত অনুমোদন করতে পারেন না।',
+    };
+  }
+  if (flexRx.patient_id !== patient.id) {
+    return {
+      authorized: false,
+      reason_en: `Flexible prescription patient mismatch (${flexRx.patient_id} vs ${patient.id}).`,
+      reason_bn: 'নমনীয় প্রেসক্রিপশনের রোগী শনাক্তকারী মিলছে না।',
+    };
+  }
+  if (!flexRx.visit_id || (effectiveVisitId && flexRx.visit_id !== effectiveVisitId)) {
+    return {
+      authorized: false,
+      reason_en: 'Flexible prescription visit identity is missing or belongs to another consultation visit.',
+      reason_bn: 'নমনীয় প্রেসক্রিপশনের ভিজিট শনাক্তকারী অনুপস্থিত বা অন্য ভিজিটের সাথে যুক্ত।',
+    };
+  }
+
+  const r7Summary =
+    options.r7LabSummary ||
+    evaluateR7LaboratoryIntelligence({
+      patient,
+      visitId: effectiveVisitId || flexRx.visit_id,
+      structuredEntries: options.structuredLabEntries,
+    });
+  const r5c =
+    options.r5NutritionContract ||
+    buildR5NutritionAdjustmentContract({
+      patient,
+      structuredLabEntries: options.structuredLabEntries,
+    });
+  const liveSig = computeFlexibleClinicalContextSignature({
+    patient,
+    visitId: effectiveVisitId || flexRx.visit_id,
+    r5_contract: r5c,
+    r7_lab_summary: r7Summary,
+    weeklyDietPlan,
+  });
+  if (flexRx.clinical_context_signature !== liveSig) {
+    return {
+      authorized: false,
+      reason_en: 'Flexible prescription clinical context (labs, allergies, R5 constraints, targets, or diet plan) changed since approval; reauthorization required.',
+      reason_bn: 'অনুমোদনের পর রোগীর ক্লিনিক্যাল তথ্য বা ডায়েট প্ল্যান পরিবর্তিত হয়েছে; পুনরায় নমনীয় প্রেসক্রিপশন অনুমোদন প্রয়োজন।',
+    };
+  }
+
+  const liveSpace = validateFlexibleSelectionSpace({
+    mealRules: flexRx.meal_rules,
+    patient,
+    r5Contract: r5c,
+    r7LabSummary: r7Summary,
+    foodPool: R8_BASELINE_FOODS,
+  });
+  if (!liveSpace.safetyCompliant) {
+    return {
+      authorized: false,
+      reason_en: liveSpace.blockingReasons[0] || 'Flexible prescription selection combination fails live clinical safety bounds.',
+      reason_bn: 'নমনীয় প্রেসক্রিপশনের সমন্বিত খাদ্য বিকল্প ক্লিনিক্যাল নিরাপত্তা সীমা অতিক্রম করেছে।',
+    };
+  }
+
+  return { authorized: true };
+}
+
 export function validateReportReleaseEligibility(options: {
   patient: PatientProfile;
   plan: WeeklyDietPlan | DietChartMeal[] | null | undefined;
@@ -438,24 +548,42 @@ export function validateReportReleaseEligibility(options: {
 
   const flexRx = options.flexiblePrescription;
   const rxMode = options.r9Config?.prescription_mode || 'structured';
-  const isFlexibleAuthorized = Boolean(
-    flexRx &&
-      flexRx.status === 'approved' &&
-      flexRx.is_approved === true &&
-      flexRx.safety_compliant === true &&
-      !flexRx.requires_reconciliation &&
-      patient?.id &&
-      flexRx.patient_id === patient.id &&
-      (!effectiveVisitId || !flexRx.visit_id || flexRx.visit_id === effectiveVisitId)
-  );
+  const r7Precheck =
+    options.r7LabSummary ||
+    (patient?.id
+      ? evaluateR7LaboratoryIntelligence({
+          patient,
+          visitId: effectiveVisitId || 'vis_current',
+          structuredEntries: options.structuredLabEntries,
+        })
+      : undefined);
+  const flexAuth =
+    rxMode === 'flexible' || rxMode === 'hybrid'
+      ? evaluateFlexiblePrescriptionReleaseAuth({
+          flexRx,
+          patient,
+          effectiveVisitId,
+          r5NutritionContract,
+          r7LabSummary: r7Precheck,
+          structuredLabEntries: options.structuredLabEntries,
+          weeklyDietPlan,
+        })
+      : { authorized: false };
+  const isFlexibleAuthorized = flexAuth.authorized;
 
   // Check 3: Plan Existence (Flexible standalone mode does not mandate a fixed 7-day menu)
   const hasWeeklyPlan = Boolean(weeklyDietPlan && weeklyDietPlan.days && weeklyDietPlan.days.length > 0);
   const hasDailyPlan = Boolean(Array.isArray(plan) && plan.length > 0);
   if (rxMode === 'flexible') {
     if (!isFlexibleAuthorized) {
-      blockingReasons.push('Flexible Food Selection Prescription requires clinician sign-off and validated combination safety before release.');
-      blockingReasons_bn.push('নমনীয় খাদ্য নির্বাচন প্রেসক্রিপশন প্রকাশের আগে চিকিৎসকের অনুমোদন ও নিরাপত্তা যাচাই আবশ্যক।');
+      blockingReasons.push(
+        flexAuth.reason_en ||
+          'Flexible Food Selection Prescription requires clinician sign-off and validated combination safety before release.'
+      );
+      blockingReasons_bn.push(
+        flexAuth.reason_bn ||
+          'নমনীয় খাদ্য নির্বাচন প্রেসক্রিপশন প্রকাশের আগে চিকিৎসকের অনুমোদন ও নিরাপত্তা যাচাই আবশ্যক।'
+      );
     }
   } else {
     if (!hasWeeklyPlan && !hasDailyPlan) {
@@ -463,8 +591,14 @@ export function validateReportReleaseEligibility(options: {
       blockingReasons_bn.push('কোনো ক্লিনিক্যাল পুষ্টি পরিকল্পনা এখনো প্রস্তুত করা হয়নি।');
     }
     if (rxMode === 'hybrid' && !isFlexibleAuthorized) {
-      blockingReasons.push('Hybrid Prescription Mode requires clinician sign-off on both the Structured Diet Plan and Flexible Food Selection Guide.');
-      blockingReasons_bn.push('হাইব্রিড প্রেসক্রিপশনের জন্য ৭ দিনের প্ল্যান এবং নমনীয় খাদ্য নির্দেশিকা উভয়েরই চিকিৎসকের অনুমোদন আবশ্যক।');
+      blockingReasons.push(
+        flexAuth.reason_en ||
+          'Hybrid Prescription Mode requires clinician sign-off on both the Structured Diet Plan and Flexible Food Selection Guide.'
+      );
+      blockingReasons_bn.push(
+        flexAuth.reason_bn ||
+          'হাইব্রিড প্রেসক্রিপশনের জন্য ৭ দিনের প্ল্যান এবং নমনীয় খাদ্য নির্দেশিকা উভয়েরই চিকিৎসকের অনুমোদন আবশ্যক।'
+      );
     }
   }
 
@@ -488,7 +622,7 @@ export function validateReportReleaseEligibility(options: {
   }
 
   // Approval Version Integrity: Enforce exact approval-version binding
-  if (isApproved && weeklyDietPlan) {
+  if (rxMode !== 'flexible' && isApproved && weeklyDietPlan) {
     const boundVersion = weeklyDietPlan.approval_metadata?.plan_version;
     if (boundVersion === undefined || boundVersion === null) {
       blockingReasons.push('Approval record is missing bound plan version metadata.');
@@ -505,13 +639,14 @@ export function validateReportReleaseEligibility(options: {
   }
 
   // Check 5: Plan Invalidated Check
-  if (weeklyDietPlan?.invalidated_at || (weeklyDietPlan?.invalidation_reason && weeklyDietPlan.status !== 'approved')) {
+  const skipWeeklyDirtyInStandaloneFlexible = rxMode === 'flexible' && isFlexibleAuthorized && !hasWeeklyPlan;
+  if (!skipWeeklyDirtyInStandaloneFlexible && (weeklyDietPlan?.invalidated_at || (weeklyDietPlan?.invalidation_reason && weeklyDietPlan.status !== 'approved'))) {
     blockingReasons.push(`Prior approval was invalidated: ${weeklyDietPlan.invalidation_reason || 'Plan was edited'}.`);
     blockingReasons_bn.push(`পূর্ববর্তী অনুমোদন বাতিল হয়েছে: ${weeklyDietPlan.invalidation_reason || 'প্ল্যান পরিমার্জন করা হয়েছে'}।`);
   }
 
   // Check 6: Dirty State Check (Unsaved/Unapproved edits)
-  if (isDietPlanDirty || patient.is_diet_plan_dirty) {
+  if (!skipWeeklyDirtyInStandaloneFlexible && (isDietPlanDirty || patient.is_diet_plan_dirty)) {
     blockingReasons.push('Unsaved or unapproved modifications detected. Recalculate and obtain clinician sign-off.');
     blockingReasons_bn.push('অসংরক্ষিত বা অননুমোদিত পরিমার্জন বিদ্যমান। পুনরায় হিসাব করে ক্লিনিক্যাল অনুমোদন নিন।');
   }
@@ -583,7 +718,10 @@ export function validateReportReleaseEligibility(options: {
   }
 
   // Check 9: Sign-Off Metadata Authenticity
-  const clinicianName = weeklyDietPlan?.approved_by || weeklyDietPlan?.approval_metadata?.clinician_name;
+  const clinicianName =
+    rxMode === 'flexible'
+      ? flexRx?.approved_by || weeklyDietPlan?.approved_by || weeklyDietPlan?.approval_metadata?.clinician_name
+      : weeklyDietPlan?.approved_by || weeklyDietPlan?.approval_metadata?.clinician_name;
   if (isApproved && (!clinicianName || clinicianName.trim() === '' || clinicianName === 'Unassigned Clinician' || clinicianName.toLowerCase() === 'doctor')) {
     blockingReasons.push('Approval signature metadata is incomplete or contains placeholder clinician name.');
     blockingReasons_bn.push('অনুমোদনের স্বাক্ষর সংক্রান্ত মেটাডাটা অসম্পূর্ণ বা স্থানধারক চিকিৎসকের নাম রয়েছে।');
@@ -1389,7 +1527,11 @@ export function buildPatientReportProjection(options: {
   const sevenFoodGroupGuide = buildStructuredTrafficLightGuide(trafficLight);
 
   const isApproved = Boolean(weeklyDietPlan && weeklyDietPlan.status === 'approved' && weeklyDietPlan.is_approved === true);
-  const clinicianName = weeklyDietPlan?.approved_by || weeklyDietPlan?.approval_metadata?.clinician_name || 'Unassigned Clinician';
+  const clinicianName =
+    (options.r9Config?.prescription_mode === 'flexible' ? options.flexiblePrescription?.approved_by : undefined) ||
+    weeklyDietPlan?.approved_by ||
+    weeklyDietPlan?.approval_metadata?.clinician_name ||
+    'Unassigned Clinician';
 
   const medRecords = medications !== undefined
     ? medications
@@ -1408,55 +1550,56 @@ export function buildPatientReportProjection(options: {
     visit,
     safetyEvaluation,
     r5NutritionContract,
-    isDietPlanDirty
+    isDietPlanDirty,
+    r9Config: options.r9Config,
+    flexiblePrescription: options.flexiblePrescription,
   });
 
   const rxMode = options.r9Config?.prescription_mode || 'structured';
   const flexRx = options.flexiblePrescription;
-  const isFlexibleAuthorized = Boolean(
-    flexRx &&
-      flexRx.status === 'approved' &&
-      flexRx.is_approved === true &&
-      flexRx.safety_compliant === true &&
-      !flexRx.requires_reconciliation &&
-      flexRx.patient_id === patient.id &&
-      (!visitId || !flexRx.visit_id || flexRx.visit_id === visitId)
-  );
+  const r7LabForFlex = evaluateR7LaboratoryIntelligence({
+    patient,
+    visitId: visitId || 'vis_current',
+  });
+  const flexAuth =
+    rxMode === 'flexible' || rxMode === 'hybrid'
+      ? evaluateFlexiblePrescriptionReleaseAuth({
+          flexRx,
+          patient,
+          effectiveVisitId: visitId,
+          r5NutritionContract,
+          r7LabSummary: r7LabForFlex,
+          weeklyDietPlan,
+        })
+      : { authorized: false };
+  const isFlexibleAuthorized = flexAuth.authorized;
 
   const extraFlexBlockEn: string[] = [];
   const extraFlexBlockBn: string[] = [];
   if ((rxMode === 'flexible' || rxMode === 'hybrid') && !isFlexibleAuthorized) {
-    extraFlexBlockEn.push(`${rxMode === 'hybrid' ? 'Hybrid' : 'Flexible'} Prescription Mode requires clinician sign-off on Flexible Food Selection Prescription before release.`);
-    extraFlexBlockBn.push('নমনীয় খাদ্য নির্বাচন প্রেসক্রিপশন প্রকাশের আগে চিকিৎসকের অনুমোদন আবশ্যক।');
+    extraFlexBlockEn.push(
+      flexAuth.reason_en ||
+        `${rxMode === 'hybrid' ? 'Hybrid' : 'Flexible'} Prescription Mode requires clinician sign-off on Flexible Food Selection Prescription before release.`
+    );
+    extraFlexBlockBn.push(
+      flexAuth.reason_bn ||
+        'নমনীয় খাদ্য নির্বাচন প্রেসক্রিপশন প্রকাশের আগে চিকিৎসকের অনুমোদন আবশ্যক।'
+    );
   }
 
   // Authoritative fail-closed release decision: never let stale explicitEligibility override masterPrescription blocks
-  // Exception: standalone 'flexible' mode does not require a fixed 7-day weeklyDietPlan when authorized flexible Rx + R4/meds/R7 pass
-  const baseMasterEn =
-    rxMode === 'flexible' && isFlexibleAuthorized && (!weeklyDietPlan || !weeklyDietPlan.days?.length)
-      ? masterPrescription.release_eligibility.blocking_reasons_en.filter(
-          r => !r.includes('No clinical nutrition plan') && !r.includes('not been formally approved')
-        )
-      : masterPrescription.release_eligibility.blocking_reasons_en;
-  const baseMasterBn =
-    rxMode === 'flexible' && isFlexibleAuthorized && (!weeklyDietPlan || !weeklyDietPlan.days?.length)
-      ? masterPrescription.release_eligibility.blocking_reasons_bn.filter(
-          r => !r.includes('পুষ্টি পরিকল্পনা') && !r.includes('অনুমোদিত হয়নি')
-        )
-      : masterPrescription.release_eligibility.blocking_reasons_bn;
-
   const mergedBlockingEn = Array.from(new Set([
-    ...baseMasterEn,
+    ...masterPrescription.release_eligibility.blocking_reasons_en,
     ...extraFlexBlockEn,
     ...(explicitEligibility?.blockingReasons || [])
   ]));
   const mergedBlockingBn = Array.from(new Set([
-    ...baseMasterBn,
+    ...masterPrescription.release_eligibility.blocking_reasons_bn,
     ...extraFlexBlockBn,
     ...(explicitEligibility?.blockingReasons_bn || [])
   ]));
   const isReleasedAuthoritative =
-    (rxMode === 'flexible' ? isFlexibleAuthorized : masterPrescription.is_released) &&
+    (rxMode === 'flexible' ? isFlexibleAuthorized && masterPrescription.is_released : masterPrescription.is_released) &&
     (explicitEligibility ? explicitEligibility.isEligible : true) &&
     mergedBlockingEn.length === 0;
 

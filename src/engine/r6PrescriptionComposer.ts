@@ -31,6 +31,10 @@ import {
   FastingSafetyEvaluation,
   PatientFoodExchangeItem
 } from '../types/r6Prescription';
+import {
+  R9FlexiblePrescriptionSnapshot,
+  R9PatientVisitConfig,
+} from '../types/r9Affordability';
 import { 
   buildStructuredTrafficLightGuide, 
   validateReportReleaseEligibility 
@@ -1349,6 +1353,8 @@ export function composeR6Prescription(options: {
   safetyEvaluation?: any;
   r5NutritionContract?: any;
   isDietPlanDirty?: boolean;
+  r9Config?: R9PatientVisitConfig | null;
+  flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
 }): R6PrescriptionMasterPayload {
   const {
     patient,
@@ -1362,7 +1368,9 @@ export function composeR6Prescription(options: {
     visit,
     safetyEvaluation,
     r5NutritionContract,
-    isDietPlanDirty
+    isDietPlanDirty,
+    r9Config,
+    flexiblePrescription
   } = options;
 
   const visitId = visit?.visit_id || visit?.id || patient.current_visit_id || 'vis_current';
@@ -1384,7 +1392,9 @@ export function composeR6Prescription(options: {
     r5NutritionContract,
     medications,
     r4Protocol,
-    supplements
+    supplements,
+    r9Config,
+    flexiblePrescription
   });
 
   const isApproved = Boolean(weeklyDietPlan && weeklyDietPlan.status === 'approved' && weeklyDietPlan.is_approved === true);

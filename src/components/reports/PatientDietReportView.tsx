@@ -672,16 +672,30 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
             <div className="space-y-2 text-xs">
               {(payload as any).r9_flexible_meal_guide.map((slot: any) => (
                 <div key={slot.meal_slot} className="p-2.5 rounded-xl border border-border bg-white/80 dark:bg-slate-900/40 space-y-1">
-                  <div className="font-bold">{bn ? slot.title_bn : slot.title_en}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold">{bn ? slot.title_bn : slot.title_en}</div>
+                    {slot.mutually_exclusive_group && (
+                      <span className="text-[10px] text-sky-700 dark:text-sky-300 font-medium">
+                        {bn
+                          ? `নির্বাচন সীমা: ${slot.min_selections_per_group ?? 0}–${slot.max_selections_per_group ?? 1}টি (${slot.mutually_exclusive_group})`
+                          : `Select ${slot.min_selections_per_group ?? 0}–${slot.max_selections_per_group ?? 1} (${slot.mutually_exclusive_group})`}
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[11px] text-muted-foreground">{bn ? slot.portion_guidance_bn : slot.portion_guidance_en} · {bn ? slot.preparation_rule_bn : slot.preparation_rule_en}</div>
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    {slot.authorized_options.map((opt: any) => (
-                      <span key={opt.food_id} className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-[10px] font-medium">
-                        {bn ? opt.name_bn : opt.name_en} ({bn ? (opt.household_portion_bn || `${opt.raw_weight_g}g`) : (opt.household_portion_en || `${opt.raw_weight_g}g`)})
-                        {opt.traffic_status === 'YELLOW' && opt.conditional_note_bn ? ` [${bn ? opt.conditional_note_bn : opt.conditional_note_en}]` : ''}
-                        {opt.bangla_affordability_label ? ` · ${bn ? opt.bangla_affordability_label : opt.english_affordability_label}` : ''}
-                      </span>
-                    ))}
+                    {slot.authorized_options.map((opt: any) => {
+                      const condNote = bn
+                        ? [opt.conditional_note_bn, opt.preparation_condition_bn, opt.frequency_restriction_bn].filter(Boolean).join('; ')
+                        : [opt.conditional_note_en, opt.preparation_condition_en, opt.frequency_restriction_en].filter(Boolean).join('; ');
+                      return (
+                        <span key={opt.food_id} className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-[10px] font-medium">
+                          {bn ? opt.name_bn : opt.name_en} ({bn ? (opt.household_portion_bn || `${opt.raw_weight_g}g`) : (opt.household_portion_en || `${opt.raw_weight_g}g`)})
+                          {opt.traffic_status === 'YELLOW' && condNote ? ` [${condNote}]` : ''}
+                          {opt.bangla_affordability_label ? ` · ${bn ? opt.bangla_affordability_label : opt.english_affordability_label}` : ''}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               ))}

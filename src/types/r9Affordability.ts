@@ -584,6 +584,16 @@ export interface R9FlexibleMealRule {
   title_bn: string;
   title_en: string;
   allowed_food_groups_en: string[];
+  required_food_groups_en: string[];
+  optional_food_groups_en?: string[];
+  min_selections_per_group?: number;
+  max_selections_per_group?: number;
+  fixed_required_foods?: Array<{
+    food_id: string;
+    name_bn: string;
+    name_en: string;
+    raw_weight_g: number;
+  }>;
   portion_guidance_bn: string;
   portion_guidance_en: string;
   portion_basis_source: 'prescribed_meal_target' | 'patient_clinical_requirement' | 'exchange_equivalent' | 'reconciliation_required';
@@ -595,6 +605,7 @@ export interface R9FlexibleMealRule {
     food_id: string;
     name_bn: string;
     name_en: string;
+    food_group_key: 'staple' | 'protein' | 'vegetable' | 'dairy';
     raw_weight_g: number;
     max_portion_g: number;
     household_portion_bn: string;
@@ -602,7 +613,11 @@ export interface R9FlexibleMealRule {
     traffic_status: 'GREEN' | 'YELLOW';
     conditional_note_bn?: string;
     conditional_note_en?: string;
-    mutually_exclusive_group?: string;
+    preparation_condition_en?: string;
+    preparation_condition_bn?: string;
+    frequency_restriction_en?: string;
+    frequency_restriction_bn?: string;
+    mutually_exclusive_group: string;
     bangla_affordability_label?: string;
     english_affordability_label?: string;
   }>;
@@ -619,9 +634,19 @@ export interface R9FlexiblePrescriptionSnapshot {
   is_approved: boolean;
   approved_by?: string;
   approved_at?: string;
+  approval_role?: string;
   approval_notes?: string;
   invalidated_at?: string;
   invalidation_reason?: string;
+  clinical_context_signature: string;
+  source_plan_id?: string;
+  source_plan_version?: number;
+  combination_validation_mode:
+    | 'complete_bounded_enumeration'
+    | 'conservative_envelope_and_narrowed'
+    | 'blocked_or_reconciliation_required';
+  evaluated_combinations_count: number;
+  narrowed_excluded_foods?: Array<{ food_id: string; name_en: string; reason: string }>;
   prescription_mode: NutritionPrescriptionMode;
   meal_rules: R9FlexibleMealRule[];
   combination_rules_bn: string[];

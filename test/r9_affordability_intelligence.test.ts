@@ -17,6 +17,7 @@ import {
   upsertPatientRecipeRecord,
 } from '../src/engine/r9/personalizedRecipeIntelligence';
 import { buildR5NutritionAdjustmentContract } from '../src/engine/r5NutritionContract';
+import { resolveConflicts } from '../src/engine/conflictResolver';
 import { buildPatientReportProjection } from '../src/engine/reports/dualReportEngine';
 import { calculateServingCostFromPrice, normalizePricePerUnit } from '../src/engine/r9/priceNormalization';
 import {
@@ -572,13 +573,33 @@ check('R9-H1..H5: U13 What-If isolation/inflation & Addendum Flexible/Hybrid Mod
   assert.equal(flex.some(s => s.authorized_options.some(o => o.name_en.toLowerCase().includes('shrimp'))), false);
 
   // R9-A Authoritative Flexible Prescription Workflow: authorize canonical draft rather than generating at render time!
-  const r5C = buildR5NutritionAdjustmentContract({ patient: basePatient });
+  const standaloneFlexPatient = {
+    ...basePatient,
+    calculated: {
+      target_calories: 1650,
+      target_protein_g: 62,
+      target_carbs_g: 210,
+      target_fat_g: 50,
+      is_unmeasured: false,
+    },
+  } as unknown as PatientProfile;
+  const r5C = buildR5NutritionAdjustmentContract({ patient: standaloneFlexPatient });
+  const baseTrafficLight = resolveConflicts(
+    R8_BASELINE_FOODS,
+    standaloneFlexPatient.selected_conditions,
+    [],
+    standaloneFlexPatient.confirmed_allergies,
+    standaloneFlexPatient.clinician_disallowed_foods,
+    [],
+    2,
+    r5C
+  );
   const flexDraft = buildFlexiblePrescriptionDraft({
-    patient: { ...basePatient, exploratory_sensitivity_notes: ['Mild IgG papaya screen'] } as any,
+    patient: { ...standaloneFlexPatient, exploratory_sensitivity_notes: ['Mild IgG papaya screen'] } as any,
     visitId: 'vis_r9_01',
     mode: 'flexible',
-    weeklyDietPlan: plan,
-    trafficLight: { green: [rice], yellow: [], red: [] } as any,
+    weeklyDietPlan: null,
+    trafficLight: baseTrafficLight as any,
     r5_contract: r5C,
     snapshot: snap,
     division: 'Dhaka',
@@ -602,10 +623,10 @@ check('R9-H1..H5: U13 What-If isolation/inflation & Addendum Flexible/Hybrid Mod
 
   // Unapproved draft flexible Rx must NOT render or release
   const blockedFlexReport = buildPatientReportProjection({
-    patient: basePatient,
+    patient: standaloneFlexPatient,
     dietChart: [],
     weeklyDietPlan: null,
-    trafficLight: { green: [rice], yellow: [], red: [] } as any,
+    trafficLight: baseTrafficLight as any,
     r9Config: {
       patient_id: basePatient.id,
       visit_id: 'vis_r9_01',
@@ -647,10 +668,10 @@ check('R9-H1..H5: U13 What-If isolation/inflation & Addendum Flexible/Hybrid Mod
 
   // Authorized standalone Flexible Rx releases cleanly WITHOUT requiring a fixed 7-day weeklyDietPlan!
   const reportFlex = buildPatientReportProjection({
-    patient: basePatient,
+    patient: standaloneFlexPatient,
     dietChart: [],
     weeklyDietPlan: null,
-    trafficLight: { green: [rice], yellow: [], red: [] } as any,
+    trafficLight: baseTrafficLight as any,
     r9Config: {
       patient_id: basePatient.id,
       visit_id: 'vis_r9_01',

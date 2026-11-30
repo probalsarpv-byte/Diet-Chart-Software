@@ -52,6 +52,7 @@ export function PrecisionNutritionR9Workspace() {
     language,
     patient,
     savedPatients,
+    currentClinician,
     currentVisit,
     weeklyDietPlan,
     trafficLight,
@@ -338,12 +339,20 @@ export function PrecisionNutritionR9Workspace() {
   };
 
   const handleAuthorizeFlexibleMode = () => {
+    if (!currentClinician?.name) {
+      setActionNotice('Flexible Prescription authorization blocked: Active licensed clinician sign-in required.');
+      return;
+    }
+    if (currentClinician.role === 'ASSISTANT_DIETITIAN') {
+      setActionNotice('Flexible Prescription authorization blocked: Assistant Dietitians cannot approve clinical prescriptions.');
+      return;
+    }
     const draft = generateFlexibleRxDraft();
     if (!draft) {
       setActionNotice('Blocked: No active patient or visit context.');
       return;
     }
-    const res = approveFlexibleRx('DR_R9_FLEX_MD');
+    const res = approveFlexibleRx(currentClinician.name, draft);
     if (res.ok) {
       setActionNotice(`Authorized Flexible Prescription v${res.approved.version} (${res.approved.prescription_mode} mode).`);
     } else {

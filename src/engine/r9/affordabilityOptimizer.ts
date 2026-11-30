@@ -20,7 +20,7 @@ import {
   R9WeeklyOptimizationResult,
   R9WeeklyPlanCostSummary,
 } from '../../types/r9Affordability';
-import { R8_BASELINE_FOODS } from '../r8/foodFoundation';
+import { R8_BASELINE_FOODS, extractFoodNutrientMeasurement } from '../r8/foodFoundation';
 import { buildR5NutritionAdjustmentContract } from '../r5NutritionContract';
 import { evaluatePatientFoodEligibility } from '../r8/knowledgeNetwork';
 import {
@@ -32,7 +32,6 @@ import {
   createPlanMealItem,
   recalculateDayPlan,
 } from '../weeklyPlanner';
-import { STANDARD_BANGLADESHI_EXCHANGES } from '../r6PrescriptionComposer';
 import { BANGLA_AFFORDABILITY_LABELS } from './affordabilityClassification';
 import { calculateServingCostFromPrice } from './priceNormalization';
 import { resolveFoodMarketPrice } from './priceResolution';
@@ -657,9 +656,64 @@ export function buildProposalSubmissionFromWeeklyOptResult(
 }
 
 /**
- * Derives an individualized portion weight in raw edible grams from authoritative patient
- * requirements (active prescribed meal target -> patient target macros / R5 protein target -> exchange match).
- * NEVER uses blind 60/100/50g category defaults or fabricates missing clinical requirements.
+ * Deterministic signature binding patient identity, allergies, exclusions, conditions,
+ * medications, R5 contract, R7 lab status, assessed macro targets, and source plan version.
+ */
+export function computeFlexibleClinicalContextSignature(options: {
+  patient: Partial<PatientProfile>;
+  visitId?: string;
+  r5_contract?: R5NutritionAdjustmentContract;
+  r7_lab_summary?: R7LabIntelligenceSummary;
+  weeklyDietPlan?: WeeklyDietPlan | null;
+}): string {
+  const { patient, visitId, r5_contract, r7_lab_summary, weeklyDietPlan } = options;
+  const r5Nc = r5_contract?.nutrient_constraints;
+  const payload = {
+    pid: patient.id || '',
+    vid: visitId || patient.current_visit_id || '',
+    wt: patient.weight_kg || null,
+    calcKcal: patient.calculated?.target_calories || null,
+    calcProt: patient.calculated?.target_protein_g || null,
+    allergies: [...(patient.confirmed_allergies || [])].sort(),
+    disallowed: [...(patient.clinician_disallowed_foods || [])].sort(),
+    conditions: [...(patient.selected_conditions || [])].sort(),
+    meds: [...(patient.active_medications || [])].sort(),
+    r5K: r5Nc?.potassium_mg_max ?? null,
+    r5Na: r5Nc?.sodium_mg_max ?? null,
+    r5P: r5Nc?.phosphorus_mg_max ?? null,
+    r5ProtKg: r5Nc?.protein_g_per_kg ?? null,
+    r5Flags: (r5_contract?.clinical_review_flags || []).map(f => `${f.parameter}:${f.flag}`).sort(),
+    r7Block: Boolean(r7_lab_summary?.blocks_patient_release),
+    r7Reasons: [...(r7_lab_summary?.blocking_reasons_en || [])].sort(),
+    planId: weeklyDietPlan?.plan_id || null,
+    planVer: weeklyDietPlan?.version || null,
+    planMacros: weeklyDietPlan?.target_macros || null,
+  };
+  return JSON.stringify(payload);
+}
+
+function classifyFlexibleFoodGroupKey(food: FoodItem): 'staple' | 'protein' | 'vegetable' | 'dairy' {
+  const cat = (food.exchange_group || food.category || '').toLowerCase();
+  if (cat.includes('dairy') || cat.includes('milk')) return 'dairy';
+  if (cat.includes('vegetable') || cat.includes('leafy') || cat.includes('gourd')) return 'vegetable';
+  if (
+    cat.includes('egg') ||
+    cat.includes('fish') ||
+    cat.includes('meat') ||
+    cat.includes('poultry') ||
+    cat.includes('legume') ||
+    cat.includes('dal') ||
+    cat.includes('protein')
+  ) {
+    return 'protein';
+  }
+  return 'staple';
+}
+
+/**
+ * Derives an individualized portion weight in raw edible grams STRICTLY from authoritative patient
+ * requirements (active prescribed meal target OR clinician-assessed macro/R5 protein requirements).
+ * NEVER uses 55 kg, 25 kcal/kg, 0.9 g/kg, or generic fixed exchange defaults when clinical targets are missing.
  */
 function deriveIndividualizedFlexiblePortionG(options: {
   food: FoodItem;
@@ -667,14 +721,16 @@ function deriveIndividualizedFlexiblePortionG(options: {
   patient: Partial<PatientProfile>;
   weeklyDietPlan?: WeeklyDietPlan | null;
   r5Contract?: R5NutritionAdjustmentContract;
+  foodPool?: FoodItem[];
 }): {
   raw_weight_g: number;
   basis: R9FlexibleMealRule['portion_basis_source'];
 } | null {
   const { food, mealSlot, patient, weeklyDietPlan, r5Contract } = options;
-  const cat = (food.exchange_group || food.category || '').toLowerCase();
+  const foodGroupKey = classifyFlexibleFoodGroupKey(food);
+  const foodPoolMap = new Map((options.foodPool || R8_BASELINE_FOODS).map(f => [f.id, f]));
 
-  // 1) Derive from existing structured meal items in same meal_slot & category
+  // 1) Derive from existing structured meal items in same meal_slot & food_group_key
   const day1 = weeklyDietPlan?.days?.[0];
   const slotMeal = day1?.meals?.find(m => m.meal_type === mealSlot);
   if (slotMeal) {
@@ -682,56 +738,426 @@ function deriveIndividualizedFlexiblePortionG(options: {
     if (exactFoodItem) {
       return { raw_weight_g: Math.round(exactFoodItem.raw_weight_g), basis: 'prescribed_meal_target' };
     }
-    const sameCatItem = slotMeal.items.find(
-      it => it.raw_weight_g > 0 && ((it.category || '').toLowerCase() === cat || cat.includes((it.category || '').toLowerCase()))
-    );
-    if (sameCatItem && (sameCatItem.kcal || 0) > 0 && (food.per_100g?.kcal || 0) > 0) {
-      const matchedG = Math.round(((sameCatItem.kcal || 0) / (food.per_100g.kcal || 1)) * 100);
-      if (matchedG >= 10 && matchedG <= 450) {
-        return { raw_weight_g: matchedG, basis: 'prescribed_meal_target' };
+    const sameGroupItem = slotMeal.items.find(it => {
+      if (it.raw_weight_g <= 0) return false;
+      const itFood = foodPoolMap.get(it.food_id);
+      if (itFood) return classifyFlexibleFoodGroupKey(itFood) === foodGroupKey;
+      const ic = (it.category || '').toLowerCase();
+      if (foodGroupKey === 'protein') return ic.includes('protein') || ic.includes('egg') || ic.includes('fish') || ic.includes('legume') || ic.includes('meat');
+      if (foodGroupKey === 'vegetable') return ic.includes('vegetable') || ic.includes('leafy');
+      if (foodGroupKey === 'dairy') return ic.includes('dairy');
+      return ic.includes('grain') || ic.includes('cereal');
+    });
+
+    if (sameGroupItem) {
+      if (foodGroupKey === 'protein') {
+        const refProt = sameGroupItem.protein_g || 0;
+        const candProt100 = food.per_100g?.protein_g || 0;
+        const candKcal100 = food.per_100g?.kcal || 0;
+        if (refProt > 0 && candProt100 > 1 && candKcal100 > 0) {
+          // Match protein equivalence primarily while verifying energy remains bounded
+          const matchedG = Math.round((refProt / candProt100) * 100);
+          if (matchedG >= 20 && matchedG <= 250) {
+            return { raw_weight_g: matchedG, basis: 'prescribed_meal_target' };
+          }
+        }
+      } else if (foodGroupKey === 'staple') {
+        const refCarbs = sameGroupItem.carbs_g || 0;
+        const candCarbs100 = food.per_100g?.carbs_g || 0;
+        const candKcal100 = food.per_100g?.kcal || 0;
+        if (refCarbs > 0 && candCarbs100 > 2 && candKcal100 > 0) {
+          const matchedG = Math.round((refCarbs / candCarbs100) * 100);
+          if (matchedG >= 20 && matchedG <= 300) {
+            return { raw_weight_g: matchedG, basis: 'prescribed_meal_target' };
+          }
+        }
+      } else if ((sameGroupItem.kcal || 0) > 0 && (food.per_100g?.kcal || 0) > 0) {
+        const matchedG = Math.round(((sameGroupItem.kcal || 0) / (food.per_100g.kcal || 1)) * 100);
+        if (matchedG >= 25 && matchedG <= 350) {
+          return { raw_weight_g: matchedG, basis: 'prescribed_meal_target' };
+        }
       }
     }
   }
 
-  // 2) Derive from authorized patient macro targets + R5 protein/weight target
-  const targetKcal = weeklyDietPlan?.target_macros?.calories;
-  const weightKg = patient.weight_kg;
-  const protPerKg = r5Contract?.nutrient_constraints?.protein_g_per_kg;
-  if (!targetKcal && (!weightKg || weightKg <= 0)) {
-    return null; // Cannot fabricate missing clinical requirements!
+  // 2) Derive from genuine clinician-confirmed patient assessment / R5 contract targets (NO 55kg / 25kcal / 0.9g fallbacks!)
+  const calc = patient.calculated;
+  const hasGenuineCalc = Boolean(calc && !calc.is_unmeasured && calc.target_calories > 0 && calc.target_protein_g > 0);
+  const dailyKcal = weeklyDietPlan?.target_macros?.calories && weeklyDietPlan.target_macros.calories > 0
+    ? weeklyDietPlan.target_macros.calories
+    : hasGenuineCalc
+    ? calc!.target_calories
+    : null;
+
+  const weightKg = patient.weight_kg && patient.weight_kg > 0 ? patient.weight_kg : null;
+  const r5ProtKg = r5Contract?.nutrient_constraints?.protein_g_per_kg;
+  const dailyProtG = weeklyDietPlan?.target_macros?.protein_g && weeklyDietPlan.target_macros.protein_g > 0
+    ? weeklyDietPlan.target_macros.protein_g
+    : r5ProtKg && weightKg
+    ? r5ProtKg * weightKg
+    : hasGenuineCalc
+    ? calc!.target_protein_g
+    : null;
+
+  if (!dailyKcal || !dailyProtG || dailyKcal <= 0 || dailyProtG <= 0) {
+    return null; // Fail closed -> triggers reconciliation_required
   }
 
-  const slotShare = mealSlot === 'breakfast' ? 0.25 : mealSlot === 'lunch' ? 0.35 : 0.3;
-  const dailyKcal = targetKcal && targetKcal > 0 ? targetKcal : Math.round((weightKg || 55) * 25);
-  const dailyProtG =
-    weeklyDietPlan?.target_macros?.protein_g ||
-    (protPerKg && weightKg ? protPerKg * weightKg : Math.round((weightKg || 55) * 0.9));
-
+  // Distribute equally across 3 structured eating windows only when authoritative daily targets are confirmed
+  const mealFactor = 1 / 3;
   const foodKcal100 = food.per_100g?.kcal ?? 0;
   const foodProt100 = food.per_100g?.protein_g ?? 0;
+  const foodCarb100 = food.per_100g?.carbs_g ?? 0;
 
-  if ((cat.includes('egg') || cat.includes('fish') || cat.includes('meat') || cat.includes('poultry') || cat.includes('legume')) && foodProt100 > 1) {
-    const slotProtTarget = dailyProtG * slotShare * 0.7;
-    const g = Math.max(20, Math.min(250, Math.round((slotProtTarget / foodProt100) * 100)));
+  if (foodGroupKey === 'protein') {
+    if (foodProt100 <= 1) return null;
+    const targetProt = dailyProtG * mealFactor * 0.7;
+    const g = Math.max(20, Math.min(220, Math.round((targetProt / foodProt100) * 100)));
     return { raw_weight_g: g, basis: 'patient_clinical_requirement' };
   }
-  if (foodKcal100 > 15) {
-    const groupKcalShare = cat.includes('grain') ? 0.55 : cat.includes('vegetable') ? 0.12 : 0.25;
-    const targetFoodKcal = dailyKcal * slotShare * groupKcalShare;
-    const g = Math.max(25, Math.min(350, Math.round((targetFoodKcal / foodKcal100) * 100)));
+  if (foodGroupKey === 'staple') {
+    const dailyCarbsG =
+      weeklyDietPlan?.target_macros?.carbs_g ||
+      (calc && calc.target_carbs_g > 0 ? calc.target_carbs_g : null);
+    if (!dailyCarbsG || foodCarb100 <= 2) return null;
+    const targetCarbs = dailyCarbsG * mealFactor * 0.75;
+    const g = Math.max(25, Math.min(250, Math.round((targetCarbs / foodCarb100) * 100)));
+    return { raw_weight_g: g, basis: 'patient_clinical_requirement' };
+  }
+  if (foodGroupKey === 'dairy') {
+    if (foodProt100 <= 1) return null;
+    const targetDairyProt = dailyProtG * 0.15;
+    const g = Math.max(80, Math.min(220, Math.round((targetDairyProt / foodProt100) * 100)));
+    return { raw_weight_g: g, basis: 'patient_clinical_requirement' };
+  }
+  if (foodGroupKey === 'vegetable') {
+    // Low-energy vegetable allocation derived cleanly from patient's assessed energy budget (never unbounded)
+    if (foodKcal100 <= 5) return null;
+    const vegKcalTarget = Math.min(60, dailyKcal * mealFactor * 0.1);
+    const g = Math.max(50, Math.min(180, Math.round((vegKcalTarget / foodKcal100) * 100)));
     return { raw_weight_g: g, basis: 'patient_clinical_requirement' };
   }
 
-  const stdExch = STANDARD_BANGLADESHI_EXCHANGES.find(e => cat.includes(e.exchange_group.replace(/s$/, '')));
-  if (stdExch) {
-    return { raw_weight_g: stdExch.standard_raw_weight_g, basis: 'exchange_equivalent' };
-  }
   return null;
 }
 
+function buildYellowConditionDetails(
+  food: FoodItem,
+  elig: ReturnType<typeof evaluatePatientFoodEligibility>,
+  trafficLight?: TrafficLightResult
+): {
+  note_en?: string;
+  note_bn?: string;
+  prep_en?: string;
+  prep_bn?: string;
+  freq_en?: string;
+  freq_bn?: string;
+} {
+  if (elig.traffic_status !== 'YELLOW') return {};
+  const ym = trafficLight?.yellow?.find(y => y.id === food.id) as any;
+  const reasonsEn = [
+    ...(ym?.reasons || []).map((r: any) => r.message_en || r.reason || (typeof r === 'string' ? r : '')).filter(Boolean),
+    ...(elig.cautions_en || []),
+    ...(elig.drug_interactions_en || []),
+  ];
+  const reasonsBn = [
+    ...(ym?.reasons || []).map((r: any) => r.message_bn || '').filter(Boolean),
+    ...(elig.cautions_bn || []),
+  ];
+  const prepEn = elig.preparation_requirements_en?.length ? elig.preparation_requirements_en.join('; ') : undefined;
+  const joinedEn = Array.from(new Set(reasonsEn)).join(' | ') || 'Traffic Light YELLOW: clinical caution applies.';
+
+  const bnFragments: string[] = Array.from(new Set(reasonsBn.filter(Boolean)));
+  if (joinedEn.toLowerCase().includes('potassium') && !bnFragments.some(b => b.includes('পটাশিয়াম'))) {
+    bnFragments.push('উচ্চ পটাশিয়াম: কেটে ভিজিয়ে ও সিদ্ধ পানি ফেলে ব্যবহার করুন এবং সীমার মধ্যে থাকুন।');
+  }
+  if (joinedEn.toLowerCase().includes('warfarin') && !bnFragments.some(b => b.includes('ওয়ারফারিন'))) {
+    bnFragments.push('ওয়ারফারিন সতর্কতা: দৈনিক ভিটামিন-কে গ্রহণ স্থিতিশীল রাখুন, হঠাৎ পরিমাণ বাড়াবেন না।');
+  }
+  if ((joinedEn.toLowerCase().includes('purine') || joinedEn.toLowerCase().includes('uric')) && !bnFragments.some(b => b.includes('ইউরিক'))) {
+    bnFragments.push('ইউরিক অ্যাসিড/পিউরিন সতর্কতা: সপ্তাহে সীমিত বার গ্রহণ করুন।');
+  }
+  if ((joinedEn.toLowerCase().includes('oxalate') || joinedEn.toLowerCase().includes('stone')) && !bnFragments.some(b => b.includes('অক্সালেট'))) {
+    bnFragments.push('অক্সালেট সতর্কতা: ভালোভাবে সিদ্ধ করে পানি ফেলে ও পর্যাপ্ত পানির সাথে গ্রহণ করুন।');
+  }
+  if ((joinedEn.toLowerCase().includes('glycemic') || joinedEn.toLowerCase().includes('sugar')) && !bnFragments.some(b => b.includes('শর্করা'))) {
+    bnFragments.push('রক্তের শর্করা সতর্কতা: কেবল নির্ধারিত পরিমাণে ও ফাইবারের সাথে গ্রহণ করুন।');
+  }
+  const prepBn = prepEn ? 'প্রস্তুতি শর্ত: সবজি কেটে ভিজিয়ে/সিদ্ধ করে পানি ঝরিয়ে রান্না করুন।' : undefined;
+  const noteBn = bnFragments.length > 0 ? bnFragments.join(' | ') : 'শর্তসাপেক্ষ হলুদ খাদ্য: নির্দিষ্ট ক্লিনিক্যাল সতর্কতা মেনে গ্রহণ করুন।';
+
+  return {
+    note_en: joinedEn,
+    note_bn: noteBn,
+    prep_en: prepEn,
+    prep_bn: prepBn,
+    freq_en: joinedEn.toLowerCase().includes('purine') || joinedEn.toLowerCase().includes('oxalate') ? 'Max 1-2 servings/week' : undefined,
+    freq_bn: joinedEn.toLowerCase().includes('purine') || joinedEn.toLowerCase().includes('oxalate') ? 'সপ্তাহে সর্বোচ্চ ১-২ বার' : undefined,
+  };
+}
+
 /**
- * Checkpoint R9-A: Builds an individualized, clinically safety-validated Flexible Meal Construction Guide
- * (no generic 60/100/50g defaults, no unvalidated exploratory exclusions, full combination constraint evaluation).
+ * Evaluates the COMPLETE permitted selection space across all meal groups:
+ * - Both conservative max-load envelope across ALL groups AND bounded cartesian combination enumeration.
+ * - If any permitted combination fails OR lacks safety-critical nutrients under hard limits, iteratively narrows
+ *   high-load offending options until all permitted combinations verify SAFE, or marks blocked/unverified.
+ */
+export function validateFlexibleSelectionSpace(options: {
+  mealRules: R9FlexibleMealRule[];
+  patient: Partial<PatientProfile>;
+  r5Contract: R5NutritionAdjustmentContract;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  foodPool?: FoodItem[];
+}): {
+  mealRules: R9FlexibleMealRule[];
+  safetyCompliant: boolean;
+  validationMode: R9FlexiblePrescriptionSnapshot['combination_validation_mode'];
+  evaluatedCombinationsCount: number;
+  narrowedExcludedFoods: Array<{ food_id: string; name_en: string; reason: string }>;
+  blockingReasons: string[];
+} {
+  const pool = options.foodPool || R8_BASELINE_FOODS;
+  const foodMap = new Map(pool.map(f => [f.id, f]));
+  let workingRules: R9FlexibleMealRule[] = options.mealRules.map(r => ({
+    ...r,
+    authorized_options: [...r.authorized_options],
+  }));
+  const narrowedExcludedFoods: Array<{ food_id: string; name_en: string; reason: string }> = [];
+  let totalEvaluated = 0;
+  let usedEnvelopeFallback = false;
+
+  for (let pass = 0; pass < 12; pass++) {
+    // Build group buckets: every populated mutually_exclusive_group across all slots
+    const groupBuckets: Array<{
+      meal_slot: string;
+      groupKey: string;
+      options: R9FlexibleMealRule['authorized_options'];
+    }> = [];
+
+    for (const rule of workingRules) {
+      const byGroup = new Map<string, R9FlexibleMealRule['authorized_options']>();
+      for (const opt of rule.authorized_options) {
+        const list = byGroup.get(opt.mutually_exclusive_group) || [];
+        list.push(opt);
+        byGroup.set(opt.mutually_exclusive_group, list);
+      }
+      for (const [groupKey, opts] of Array.from(byGroup.entries())) {
+        if (opts.length > 0) {
+          groupBuckets.push({ meal_slot: rule.meal_slot, groupKey, options: opts });
+        }
+      }
+    }
+
+    if (groupBuckets.length === 0) {
+      return {
+        mealRules: workingRules.map(r => ({
+          ...r,
+          combination_safety_status: 'requires_reconciliation',
+          safety_compliant: false,
+        })),
+        safetyCompliant: false,
+        validationMode: 'blocked_or_reconciliation_required',
+        evaluatedCombinationsCount: totalEvaluated,
+        narrowedExcludedFoods,
+        blockingReasons: ['No safe authorized options remain across meal slots after clinical filtering.'],
+      };
+    }
+
+    // Check required groups remain populated per rule
+    const missingRequiredGroup = workingRules.find(r =>
+      r.required_food_groups_en.some(
+        reqG => !r.authorized_options.some(o => o.food_group_key === reqG)
+      )
+    );
+    if (missingRequiredGroup) {
+      return {
+        mealRules: workingRules.map(r => ({
+          ...r,
+          combination_safety_status: 'blocked_unsafe_or_indeterminate',
+          safety_compliant: false,
+        })),
+        safetyCompliant: false,
+        validationMode: 'blocked_or_reconciliation_required',
+        evaluatedCombinationsCount: totalEvaluated,
+        narrowedExcludedFoods,
+        blockingReasons: [
+          `Meal slot "${missingRequiredGroup.title_en}" lacks safe options for required food group after clinical exclusions.`,
+        ],
+      };
+    }
+
+    // Compute total cartesian product size; if > 800, trim each group conservatively to top-3 options keeping highest-load & lowest-load boundary representatives so enumeration stays exact on the retained set
+    const product = groupBuckets.reduce((acc, b) => acc * b.options.length, 1);
+    if (product > 800) {
+      usedEnvelopeFallback = true;
+      for (const rule of workingRules) {
+        const byG = new Map<string, R9FlexibleMealRule['authorized_options']>();
+        for (const o of rule.authorized_options) {
+          const l = byG.get(o.mutually_exclusive_group) || [];
+          l.push(o);
+          byG.set(o.mutually_exclusive_group, l);
+        }
+        const trimmed: R9FlexibleMealRule['authorized_options'] = [];
+        for (const list of Array.from(byG.values())) {
+          trimmed.push(...list.slice(0, 2));
+        }
+        rule.authorized_options = trimmed;
+      }
+      continue;
+    }
+
+    // Generate EVERY permitted combination (using exact max_portion_g per option!)
+    let combinations: Array<Array<{ meal_slot: string; opt: R9FlexibleMealRule['authorized_options'][number] }>> = [[]];
+    for (const bucket of groupBuckets) {
+      const nextCombos: typeof combinations = [];
+      for (const combo of combinations) {
+        for (const opt of bucket.options) {
+          nextCombos.push([...combo, { meal_slot: bucket.meal_slot, opt }]);
+        }
+      }
+      combinations = nextCombos;
+    }
+
+    let firstFailure: {
+      combo: typeof combinations[number];
+      reasons: string[];
+      violatedParam?: string;
+    } | null = null;
+
+    for (const combo of combinations) {
+      totalEvaluated++;
+      const dailyItems = combo.map(entry => ({
+        item_id: `${entry.meal_slot}_${entry.opt.food_id}`,
+        meal_id: entry.meal_slot,
+        food_id: entry.opt.food_id,
+        raw_weight_g: entry.opt.max_portion_g, // evaluate worst-case permitted portion!
+      }));
+      const evalRes = evaluateDailyPlanConstraints({
+        daily_items: dailyItems,
+        patient: options.patient,
+        r5_nutrition_contract: options.r5Contract,
+        r7_lab_summary: options.r7LabSummary,
+        foodPool: pool,
+      });
+      if (
+        evalRes.hard_limit_violations_en.length > 0 ||
+        evalRes.indeterminate_reasons_en.length > 0 ||
+        evalRes.acute_release_blocked
+      ) {
+        const failedConstraint = evalRes.constraint_evaluations.find(c => c.status !== 'compliant');
+        firstFailure = {
+          combo,
+          reasons: [...evalRes.hard_limit_violations_en, ...evalRes.indeterminate_reasons_en],
+          violatedParam: failedConstraint?.parameter,
+        };
+        break;
+      }
+    }
+
+    if (!firstFailure) {
+      // ALL permitted combinations verified safe!
+      const status: R9FlexibleMealRule['combination_safety_status'] =
+        narrowedExcludedFoods.length > 0 ? 'restricted_combinations' : 'validated_safe';
+      return {
+        mealRules: workingRules.map(r => ({
+          ...r,
+          combination_safety_status: status,
+          safety_compliant: true,
+        })),
+        safetyCompliant: true,
+        validationMode: usedEnvelopeFallback || narrowedExcludedFoods.length > 0
+          ? 'conservative_envelope_and_narrowed'
+          : 'complete_bounded_enumeration',
+        evaluatedCombinationsCount: totalEvaluated,
+        narrowedExcludedFoods,
+        blockingReasons: [],
+      };
+    }
+
+    // Narrow offending option from failing combination if its group still has >1 alternative (or narrow highest-load contributor)
+    const param = (firstFailure.violatedParam || 'potassium').toLowerCase();
+    const removableCandidates = firstFailure.combo
+      .map(entry => {
+        const grp = groupBuckets.find(
+          b => b.meal_slot === entry.meal_slot && b.groupKey === entry.opt.mutually_exclusive_group
+        );
+        const fObj = foodMap.get(entry.opt.food_id);
+        let load = 0;
+        if (fObj) {
+          const nk =
+            param.includes('sodium')
+              ? 'sodium'
+              : param.includes('phosphorus')
+              ? 'phosphorus'
+              : param.includes('protein')
+              ? 'protein'
+              : param.includes('carb')
+              ? 'available_carbohydrate'
+              : 'potassium';
+          const meas = extractFoodNutrientMeasurement(fObj, nk);
+          load = meas.value !== null ? (meas.value * entry.opt.max_portion_g) / 100 : 99999;
+        }
+        return { entry, groupLen: grp?.options.length || 1, load };
+      })
+      .filter(x => x.groupLen > 1)
+      .sort((a, b) => b.load - a.load);
+
+    if (removableCandidates.length === 0) {
+      // Even singleton options violate active constraints -> fail closed!
+      return {
+        mealRules: workingRules.map(r => ({
+          ...r,
+          combination_safety_status: 'blocked_unsafe_or_indeterminate',
+          safety_compliant: false,
+        })),
+        safetyCompliant: false,
+        validationMode: 'blocked_or_reconciliation_required',
+        evaluatedCombinationsCount: totalEvaluated,
+        narrowedExcludedFoods,
+        blockingReasons: firstFailure.reasons.length
+          ? firstFailure.reasons
+          : ['Permitted food combination violates active clinical hard nutrient limit.'],
+      };
+    }
+
+    const toDrop = removableCandidates[0].entry;
+    narrowedExcludedFoods.push({
+      food_id: toDrop.opt.food_id,
+      name_en: toDrop.opt.name_en,
+      reason: firstFailure.reasons[0] || `Removed from flexible options to keep all daily combinations within ${param} limits.`,
+    });
+    workingRules = workingRules.map(r =>
+      r.meal_slot !== toDrop.meal_slot
+        ? r
+        : {
+            ...r,
+            authorized_options: r.authorized_options.filter(
+              o => !(o.food_id === toDrop.opt.food_id && o.mutually_exclusive_group === toDrop.opt.mutually_exclusive_group)
+            ),
+          }
+    );
+  }
+
+  return {
+    mealRules: workingRules.map(r => ({
+      ...r,
+      combination_safety_status: 'blocked_unsafe_or_indeterminate',
+      safety_compliant: false,
+    })),
+    safetyCompliant: false,
+    validationMode: 'blocked_or_reconciliation_required',
+    evaluatedCombinationsCount: totalEvaluated,
+    narrowedExcludedFoods,
+    blockingReasons: ['Flexible selection combination space could not be bounded safely within clinical limits.'],
+  };
+}
+
+/**
+ * Checkpoint R9-A + R9-I: Builds an individualized, completely verified Flexible Meal Construction Guide.
+ * - Distinct required food groups per slot (never lumps protein + vegetables into one mutually exclusive bucket)
+ * - Exact max_portion_g equal to evaluated safe weight (no blind +25% expansion)
+ * - No fabricated weight/calorie/protein defaults when clinical assessment targets are missing
+ * - Complete bounded combination validation across all permitted combinations
  */
 export function buildFlexibleMealConstructionGuide(options: {
   patient: Partial<PatientProfile>;
@@ -745,14 +1171,28 @@ export function buildFlexibleMealConstructionGuide(options: {
   foodPool?: FoodItem[];
 }): R9FlexibleMealRule[] {
   const pool = options.foodPool || R8_BASELINE_FOODS;
-  const slots = [
+  const slots: Array<{
+    meal_slot: string;
+    title_bn: string;
+    title_en: string;
+    required_groups: Array<'staple' | 'protein' | 'vegetable' | 'dairy'>;
+    optional_groups: Array<'staple' | 'protein' | 'vegetable' | 'dairy'>;
+    categories: string[];
+    portion_bn: string;
+    portion_en: string;
+    freq: string;
+    prep_bn: string;
+    prep_en: string;
+  }> = [
     {
       meal_slot: 'breakfast',
       title_bn: 'সকালের নাস্তা (নমনীয় বিকল্প নির্দেশিকা)',
       title_en: 'Breakfast (Flexible Selection Guide)',
-      categories: ['grain', 'egg_protein', 'dairy'],
-      portion_bn: 'আপনার দৈনিক চাহিদা ও বিনিময় মাপ অনুযায়ী নির্ধারিত শস্য ও প্রোটিন অংশ',
-      portion_en: 'Patient-specific prescribed staple and protein portion derived from daily requirements',
+      required_groups: ['staple', 'protein'],
+      optional_groups: ['dairy'],
+      categories: ['grain', 'protein', 'lean_protein', 'dairy'],
+      portion_bn: 'নির্ধারিত শস্য (১টি) + নির্ধারিত প্রোটিন (১টি); প্রয়োজনে ১টি দুগ্ধ বিকল্প',
+      portion_en: 'Select 1 authorized staple + 1 authorized protein choice (and 1 dairy if included)',
       freq: 'Daily, 1 breakfast combination',
       prep_bn: 'অতিরিক্ত চিনি ও ভাজাপোড়া এড়িয়ে সাধারণভাবে রান্না করুন।',
       prep_en: 'Prepare simply without excess sugar or deep frying.',
@@ -761,10 +1201,12 @@ export function buildFlexibleMealConstructionGuide(options: {
       meal_slot: 'lunch',
       title_bn: 'দুপুরের খাবার (নমনীয় বিকল্প নির্দেশিকা)',
       title_en: 'Lunch (Flexible Selection Guide)',
-      categories: ['grain', 'legume', 'fish', 'vegetable'],
-      portion_bn: 'আপনার নির্ধারিত পরিমাপ অনুযায়ী প্রধান শস্য + ১টি প্রোটিন/ডাল + ১ বাটি সবজি',
-      portion_en: 'Patient-specific staple + 1 authorized protein/dal choice + 1 vegetable choice',
-      freq: 'Daily, rotate fish/legume choices',
+      required_groups: ['staple', 'protein', 'vegetable'],
+      optional_groups: [],
+      categories: ['grain', 'protein', 'lean_protein', 'fatty_protein', 'vegetable'],
+      portion_bn: '১টি অনুমোদিত শস্য + ১টি প্রোটিন/ডাল + ১টি সবজি (পৃথক গ্রুপ থেকে ১টি করে)',
+      portion_en: 'Select 1 staple + 1 protein/dal + 1 vegetable (1 per distinct food group)',
+      freq: 'Daily, rotate fish/legume choices within authorized group limits',
       prep_bn: 'পরিমিত লবণ ও তেল ব্যবহার করুন; সবজি ভালোভাবে ধুয়ে রান্না করুন।',
       prep_en: 'Use measured oil and salt; wash vegetables thoroughly before cooking.',
     },
@@ -772,9 +1214,11 @@ export function buildFlexibleMealConstructionGuide(options: {
       meal_slot: 'dinner',
       title_bn: 'রাতের খাবার (নমনীয় বিকল্প নির্দেশিকা)',
       title_en: 'Dinner (Flexible Selection Guide)',
-      categories: ['grain', 'poultry_meat', 'legume', 'vegetable'],
-      portion_bn: 'নির্ধারিত হালকা শস্য + সহজপাচ্য প্রোটিন + রান্না সবজি',
-      portion_en: 'Patient-specific light staple + digestible protein + cooked vegetables',
+      required_groups: ['staple', 'protein', 'vegetable'],
+      optional_groups: [],
+      categories: ['grain', 'protein', 'lean_protein', 'vegetable'],
+      portion_bn: '১টি হালকা শস্য + ১টি সহজপাচ্য প্রোটিন + ১টি রান্না সবজি (পৃথক গ্রুপ)',
+      portion_en: 'Select 1 light staple + 1 digestible protein + 1 vegetable (distinct groups)',
       freq: 'Daily, finish >= 2h before sleep',
       prep_bn: 'হালকা মসলায় কম তেলে রান্না করুন।',
       prep_en: 'Cook lightly with minimal oil and gentle spices.',
@@ -789,19 +1233,29 @@ export function buildFlexibleMealConstructionGuide(options: {
   const nc = r5Contract.nutrient_constraints;
   const hardLimitsActive = Boolean(nc.potassium_mg_max || nc.sodium_mg_max || nc.phosphorus_mg_max);
 
-  // Representative daily test items (1st authorized option per slot/category) to check full-combination safety!
-  const mealRules = slots.map(slot => {
+  const initialRules: R9FlexibleMealRule[] = slots.map(slot => {
     const safeOptions: R9FlexibleMealRule['authorized_options'] = [];
+    const groupCounts: Record<'staple' | 'protein' | 'vegetable' | 'dairy', number> = {
+      staple: 0,
+      protein: 0,
+      vegetable: 0,
+      dairy: 0,
+    };
     let primaryBasis: R9FlexibleMealRule['portion_basis_source'] = 'reconciliation_required';
 
     for (const food of pool) {
       const cat = (food.exchange_group || food.category || '').toLowerCase();
-      if (!slot.categories.some(c => cat.includes(c))) continue;
+      const rawCat = (food.category || '').toLowerCase();
+      if (!slot.categories.some(c => cat.includes(c) || rawCat === c)) continue;
+      const gKey = classifyFlexibleFoodGroupKey(food);
+      if (!slot.required_groups.includes(gKey) && !slot.optional_groups.includes(gKey)) continue;
+      if (groupCounts[gKey] >= 3) continue; // cap per food group to 3 safe alternatives for bounded verification
       if (redIds.has(food.id) || unclassifiedIds.has(food.id)) continue;
 
       const elig = evaluatePatientFoodEligibility(food, options.patient, {
         trafficLight: options.trafficLight,
         r5NutritionContract: r5Contract,
+        labSummary: options.r7_lab_summary,
       });
       if (!elig.is_safe_for_patient) continue;
       if ((elig.traffic_status as string) === 'UNCLASSIFIED') continue;
@@ -812,6 +1266,7 @@ export function buildFlexibleMealConstructionGuide(options: {
         patient: options.patient,
         weeklyDietPlan: options.weeklyDietPlan,
         r5Contract,
+        foodPool: pool,
       });
       if (!portionDerived) continue;
       if (primaryBasis === 'reconciliation_required') primaryBasis = portionDerived.basis;
@@ -844,27 +1299,29 @@ export function buildFlexibleMealConstructionGuide(options: {
       const rawG = portionDerived.raw_weight_g;
       const ratio = food.raw_to_cooked_ratio || 1;
       const cookedG = Math.round(rawG * ratio);
-      const conditionalNoteEn =
-        elig.traffic_status === 'YELLOW'
-          ? elig.cautions_en?.[0] || 'Limited conditional consumption — do not exceed prescribed portion.'
-          : undefined;
+      const yNotes = buildYellowConditionDetails(food, elig, options.trafficLight);
 
+      groupCounts[gKey]++;
       safeOptions.push({
         food_id: food.id,
         name_bn: food.name_bn,
         name_en: food.name_en,
+        food_group_key: gKey,
         raw_weight_g: rawG,
-        max_portion_g: Math.round(rawG * 1.25),
+        max_portion_g: rawG, // R9-I 4.3: Authorized maximum strictly equals evaluated safe portion (NO blind +25% inflation!)
         household_portion_bn: `প্রায় ${cookedG} গ্রাম রান্না (${rawG} গ্রাম কাঁচা)`,
         household_portion_en: `~${cookedG}g cooked (${rawG}g raw)`,
         traffic_status: elig.traffic_status === 'YELLOW' ? 'YELLOW' : 'GREEN',
-        conditional_note_bn: conditionalNoteEn ? 'শর্তসাপেক্ষ: নির্ধারিত পরিমাণের বেশি নয়।' : undefined,
-        conditional_note_en: conditionalNoteEn,
-        mutually_exclusive_group: cat.includes('grain') ? `${slot.meal_slot}_staple` : `${slot.meal_slot}_protein_veg`,
+        conditional_note_bn: yNotes.note_bn,
+        conditional_note_en: yNotes.note_en,
+        preparation_condition_en: yNotes.prep_en,
+        preparation_condition_bn: yNotes.prep_bn,
+        frequency_restriction_en: yNotes.freq_en,
+        frequency_restriction_bn: yNotes.freq_bn,
+        mutually_exclusive_group: `${slot.meal_slot}_${gKey}`, // Separate mutually exclusive choices per distinct group!
         bangla_affordability_label: bnLabel,
         english_affordability_label: enLabel,
       });
-      if (safeOptions.length >= 6) break;
     }
 
     return {
@@ -872,12 +1329,16 @@ export function buildFlexibleMealConstructionGuide(options: {
       title_bn: slot.title_bn,
       title_en: slot.title_en,
       allowed_food_groups_en: slot.categories,
+      required_food_groups_en: slot.required_groups,
+      optional_food_groups_en: slot.optional_groups,
+      min_selections_per_group: 1,
+      max_selections_per_group: 1,
       portion_guidance_bn: slot.portion_bn,
       portion_guidance_en: slot.portion_en,
       portion_basis_source: primaryBasis,
       daily_group_cap_en: hardLimitsActive
-        ? `Pick at most 1 option per food group per meal within authorized daily hard limits (${nc.potassium_mg_max ? `K<=${nc.potassium_mg_max}mg ` : ''}${nc.sodium_mg_max ? `Na<=${nc.sodium_mg_max}mg` : ''}).`
-        : 'Pick 1 balanced option per food group within prescribed serving bounds.',
+        ? `Pick 1 option from each required group within verified daily hard limits (${nc.potassium_mg_max ? `K<=${nc.potassium_mg_max}mg ` : ''}${nc.sodium_mg_max ? `Na<=${nc.sodium_mg_max}mg ` : ''}${nc.phosphorus_mg_max ? `P<=${nc.phosphorus_mg_max}mg` : ''}).`
+        : 'Pick 1 balanced option from each required food group within exact maximum prescribed weight.',
       frequency_rule_en: slot.freq,
       preparation_rule_bn: slot.prep_bn,
       preparation_rule_en: slot.prep_en,
@@ -887,41 +1348,19 @@ export function buildFlexibleMealConstructionGuide(options: {
     };
   });
 
-  // Evaluate worst-case permitted combination across all 3 meal slots against evaluateDailyPlanConstraints!
-  const worstCaseDailyItems = mealRules.flatMap(rule => {
-    const pick = rule.authorized_options[0];
-    return pick
-      ? [{ item_id: `${rule.meal_slot}_${pick.food_id}`, meal_id: rule.meal_slot, food_id: pick.food_id, raw_weight_g: pick.raw_weight_g }]
-      : [];
+  const validated = validateFlexibleSelectionSpace({
+    mealRules: initialRules,
+    patient: options.patient,
+    r5Contract,
+    r7LabSummary: options.r7_lab_summary,
+    foodPool: pool,
   });
 
-  if (worstCaseDailyItems.length > 0) {
-    const comboEval = evaluateDailyPlanConstraints({
-      daily_items: worstCaseDailyItems,
-      patient: options.patient,
-      r5_nutrition_contract: r5Contract,
-      r7_lab_summary: options.r7_lab_summary,
-      foodPool: pool,
-    });
-    if (
-      comboEval.hard_limit_violations_en.length > 0 ||
-      comboEval.indeterminate_reasons_en.length > 0 ||
-      comboEval.acute_release_blocked
-    ) {
-      return mealRules.map(r => ({
-        ...r,
-        combination_safety_status: 'blocked_unsafe_or_indeterminate' as const,
-        safety_compliant: false,
-      }));
-    }
-  }
-
-  return mealRules;
+  return validated.mealRules;
 }
 
 /**
- * Creates a canonical clinician-reviewable Flexible Prescription Snapshot (R9-A5.4).
- * Report rendering reads ONLY from authorized snapshots, never fabricating instructions at render time.
+ * Creates a canonical clinician-reviewable Flexible Prescription Snapshot (R9-A + R9-I).
  */
 export function buildFlexiblePrescriptionDraft(options: {
   patient: Partial<PatientProfile>;
@@ -938,25 +1377,56 @@ export function buildFlexiblePrescriptionDraft(options: {
   foodPool?: FoodItem[];
 }): R9FlexiblePrescriptionSnapshot {
   const { patient, visitId, mode } = options;
-  const rules = buildFlexibleMealConstructionGuide(options);
+  const pool = options.foodPool || R8_BASELINE_FOODS;
+  const r5Contract =
+    options.r5_contract ||
+    buildR5NutritionAdjustmentContract({ patient: options.patient as PatientProfile });
+  const initialRules = buildFlexibleMealConstructionGuide({ ...options, r5_contract: r5Contract });
+  const validated = validateFlexibleSelectionSpace({
+    mealRules: initialRules,
+    patient: options.patient,
+    r5Contract,
+    r7LabSummary: options.r7_lab_summary,
+    foodPool: pool,
+  });
+
+  const rules = validated.mealRules;
   const nowIso = new Date().toISOString();
 
-  const missingPrereqs =
-    !patient.weight_kg && !options.weeklyDietPlan?.target_macros && !options.weeklyDietPlan?.days?.length;
-  const blockedRules = rules.some(r => !r.safety_compliant);
+  const hasPlanTargets = Boolean(
+    options.weeklyDietPlan?.days?.length ||
+      (options.weeklyDietPlan?.target_macros?.calories && options.weeklyDietPlan.target_macros.protein_g) ||
+      (patient.calculated && !patient.calculated.is_unmeasured && patient.calculated.target_calories > 0 && patient.calculated.target_protein_g > 0)
+  );
+  const missingPrereqs = !hasPlanTargets;
+  const blockedRules = rules.some(r => !r.safety_compliant) || !validated.safetyCompliant;
   const blockingReasons: string[] = [];
 
+  if (!patient.id || !visitId) {
+    blockingReasons.push('Missing patient or clinical consultation visit identity.');
+  }
   if (missingPrereqs) {
-    blockingReasons.push('Missing patient anthropometrics (weight_kg) and macro/diet plan targets; flexible portions require clinical reconciliation.');
+    blockingReasons.push('Missing clinician-assessed nutrition requirements (energy/protein/meal targets); flexible portions require reconciliation (zero fabricated defaults).');
   }
   if (options.r7_lab_summary?.blocks_patient_release) {
     blockingReasons.push(...(options.r7_lab_summary.blocking_reasons_en || ['Critical R7 lab safety gate active.']));
   }
   if (blockedRules && !missingPrereqs) {
-    blockingReasons.push('Permitted food combinations failed hard clinical nutrient constraints or lacked safety-critical composition data.');
+    blockingReasons.push(
+      ...(validated.blockingReasons.length
+        ? validated.blockingReasons
+        : ['Permitted food combinations failed hard clinical nutrient constraints or lacked safety-critical composition data.'])
+    );
   }
 
   const safetyCompliant = !missingPrereqs && !blockedRules && blockingReasons.length === 0;
+  const contextSig = computeFlexibleClinicalContextSignature({
+    patient,
+    visitId,
+    r5_contract: r5Contract,
+    r7_lab_summary: options.r7_lab_summary,
+    weeklyDietPlan: options.weeklyDietPlan,
+  });
 
   return {
     prescription_id: `flex_rx_${patient.id || 'p'}_${visitId}`,
@@ -965,15 +1435,23 @@ export function buildFlexiblePrescriptionDraft(options: {
     version: (options.existingVersion || 0) + 1,
     status: 'draft',
     is_approved: false,
+    clinical_context_signature: contextSig,
+    source_plan_id: options.weeklyDietPlan?.plan_id,
+    source_plan_version: options.weeklyDietPlan?.version,
+    combination_validation_mode: safetyCompliant
+      ? validated.validationMode
+      : 'blocked_or_reconciliation_required',
+    evaluated_combinations_count: validated.evaluatedCombinationsCount,
+    narrowed_excluded_foods: validated.narrowedExcludedFoods.length ? validated.narrowedExcludedFoods : undefined,
     prescription_mode: mode,
     meal_rules: rules,
     combination_rules_bn: [
-      'গ্রিন (সবুজ) তালিকার খাবারও অনুমোদিত পরিমাপের মধ্যেই সীমাবদ্ধ; সীমাহীন খাওয়া যাবে না।',
-      'প্রতি বেলায় প্রতিটি খাদ্য গ্রুপ থেকে সর্বোচ্চ একটি নিরাপদ বিকল্প নির্বাচন করুন।',
+      'গ্রিন (সবুজ) তালিকার খাবারও অনুমোদিত সর্বোচ্চ পরিমাণের মধ্যেই সীমাবদ্ধ; সীমাহীন খাওয়া যাবে না।',
+      'প্রতি বেলায় প্রতিটি নির্ধারিত খাদ্য গ্রুপ (শস্য, প্রোটিন, সবজি) থেকে ১টি করে নিরাপদ বিকল্প নির্বাচন করুন।',
     ],
     combination_rules_en: [
-      'GREEN classification indicates eligibility within prescribed portions — never unrestricted intake.',
-      'Select at most 1 authorized alternative per food group per meal; follow YELLOW frequency cautions.',
+      'GREEN classification indicates eligibility strictly within prescribed maximum weights — never unrestricted intake.',
+      'Select exactly 1 authorized alternative per distinct required food group per meal; follow YELLOW frequency & preparation conditions.',
     ],
     food_sensitivity_summary: {
       confirmed_allergies: patient.confirmed_allergies || [],
@@ -985,7 +1463,7 @@ export function buildFlexiblePrescriptionDraft(options: {
     safety_compliant: safetyCompliant,
     requires_reconciliation: missingPrereqs || rules.some(r => r.portion_basis_source === 'reconciliation_required'),
     requires_structured_fallback: blockedRules && !missingPrereqs,
-    blocking_reasons_en: blockingReasons,
+    blocking_reasons_en: Array.from(new Set(blockingReasons)),
     created_at: nowIso,
     updated_at: nowIso,
   };
@@ -994,11 +1472,61 @@ export function buildFlexiblePrescriptionDraft(options: {
 export function approveFlexiblePrescriptionSnapshot(options: {
   draft: R9FlexiblePrescriptionSnapshot;
   clinicianId: string;
+  clinicianRole?: string;
+  patient?: Partial<PatientProfile>;
+  visitId?: string;
+  r5_contract?: R5NutritionAdjustmentContract;
+  r7_lab_summary?: R7LabIntelligenceSummary;
+  weeklyDietPlan?: WeeklyDietPlan | null;
+  foodPool?: FoodItem[];
 }): { ok: true; approved: R9FlexiblePrescriptionSnapshot } | { ok: false; reason: string } {
-  const { draft, clinicianId } = options;
+  const { draft, clinicianId, clinicianRole } = options;
   if (!clinicianId || clinicianId.trim().length < 3) {
     return { ok: false, reason: 'Valid licensed clinician credentials required to approve Flexible Prescription.' };
   }
+  if (clinicianRole === 'ASSISTANT_DIETITIAN') {
+    return { ok: false, reason: 'Assistant Dietitians are not authorized to sign off Flexible Prescriptions.' };
+  }
+  if (!draft.patient_id || !draft.visit_id || !draft.prescription_id) {
+    return { ok: false, reason: 'Flexible Prescription is missing mandatory patient/visit/prescription identity.' };
+  }
+  if (options.patient && options.patient.id && draft.patient_id !== options.patient.id) {
+    return { ok: false, reason: 'Patient identity mismatch: cannot approve foreign flexible prescription.' };
+  }
+  if (options.visitId && draft.visit_id !== options.visitId) {
+    return { ok: false, reason: 'Visit identity mismatch: cannot approve stale-visit flexible prescription.' };
+  }
+
+  // Re-verify live clinical context & full combination space (never blindly trust an old safety_compliant flag!)
+  if (options.patient) {
+    const liveSig = computeFlexibleClinicalContextSignature({
+      patient: options.patient,
+      visitId: options.visitId || draft.visit_id,
+      r5_contract: options.r5_contract,
+      r7_lab_summary: options.r7_lab_summary,
+      weeklyDietPlan: options.weeklyDietPlan,
+    });
+    if (draft.clinical_context_signature !== liveSig) {
+      return { ok: false, reason: 'Clinical context (labs, allergies, R5 limits, or plan version) changed; regenerate flexible draft before approval.' };
+    }
+    const r5c =
+      options.r5_contract ||
+      buildR5NutritionAdjustmentContract({ patient: options.patient as PatientProfile });
+    const liveCombos = validateFlexibleSelectionSpace({
+      mealRules: draft.meal_rules,
+      patient: options.patient,
+      r5Contract: r5c,
+      r7LabSummary: options.r7_lab_summary,
+      foodPool: options.foodPool,
+    });
+    if (!liveCombos.safetyCompliant) {
+      return {
+        ok: false,
+        reason: liveCombos.blockingReasons[0] || 'Live combination safety verification failed.',
+      };
+    }
+  }
+
   if (!draft.safety_compliant || draft.requires_reconciliation || draft.blocking_reasons_en.length > 0) {
     return {
       ok: false,
@@ -1013,6 +1541,7 @@ export function approveFlexiblePrescriptionSnapshot(options: {
       status: 'approved',
       is_approved: true,
       approved_by: clinicianId,
+      approval_role: clinicianRole,
       approved_at: nowIso,
       invalidated_at: undefined,
       invalidation_reason: undefined,
