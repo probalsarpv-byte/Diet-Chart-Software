@@ -39,10 +39,14 @@ export const PersistentPatientBar: React.FC = () => {
   const [showNewVisitModal, setShowNewVisitModal] = useState(false);
   const [newVisitType, setNewVisitType] = useState<ClinicalVisitType>('followup');
 
-  // Only display on clinical tabs (assessment, clinical_intelligence, diet, followup, report, intake, conditions, dni)
+  // Only display on clinical tabs (assessment, clinical_intelligence, pre_intervention_report, diet, followup, report, intake, conditions, dni, systems_intelligence, protocol_studio, precision_affordability)
   const isClinicalTab = [
     'assessment', 
     'clinical_intelligence', 
+    'pre_intervention_report',
+    'systems_intelligence',
+    'protocol_studio',
+    'precision_affordability',
     'diet', 
     'followup', 
     'report',

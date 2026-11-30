@@ -6,6 +6,7 @@ import { usePractice } from '@/context/PracticeContext';
 import { Sidebar } from '@/components/navigation/Sidebar';
 import { Header } from '@/components/Header';
 import { PersistentPatientBar } from '@/components/navigation/PersistentPatientBar';
+import { ClinicalWorkflowBanner } from '@/components/navigation/ClinicalWorkflowBanner';
 import { DashboardTab } from '@/components/tabs/DashboardTab';
 import { PatientsTab } from '@/components/tabs/PatientsTab';
 import { IntakeTab } from '@/components/tabs/IntakeTab';
@@ -15,6 +16,7 @@ import { DNITab } from '@/components/tabs/DNITab';
 import { DietChartTab } from '@/components/tabs/DietChartTab';
 import { FollowUpTab } from '@/components/tabs/FollowUpTab';
 import { ReportTab } from '@/components/tabs/ReportTab';
+import { PreInterventionReportTab } from '@/components/tabs/PreInterventionReportTab';
 import { ClinicalIntelligenceTab } from '@/components/p2/ClinicalIntelligenceTab';
 import { ProtocolStudioTab } from '@/components/protocol-studio/ProtocolStudioTab';
 import { R5SystemsDashboard } from '@/components/r5/R5SystemsDashboard';
@@ -143,12 +145,14 @@ export default function Home() {
       <div className="flex-1 flex flex-col min-w-0 min-h-screen">
         <Header onMenuClick={() => setMobileMenuOpen(true)} />
         <PersistentPatientBar />
+        <ClinicalWorkflowBanner />
 
         <main className="flex-1 w-full max-w-[1720px] mx-auto p-4 sm:p-6 lg:p-8">
           {activeTab === 'dashboard' && <DashboardTab />}
           {activeTab === 'patients' && <PatientsTab />}
           {activeTab === 'assessment' && <AssessmentTab />}
           {activeTab === 'clinical_intelligence' && <ClinicalIntelligenceTab />}
+          {activeTab === 'pre_intervention_report' && <PreInterventionReportTab />}
           {activeTab === 'diet' && <DietChartTab />}
           {activeTab === 'followup' && <FollowUpTab />}
           {activeTab === 'report' && <ReportTab />}

@@ -175,6 +175,10 @@ import { analyzeInsulinRegimen } from '@/engine/r5InsulinEngine';
 import { evaluateMedicationNutritionInteractions } from '@/engine/r5MedicationNutritionEngine';
 import { adaptR5ContextToR4 } from '@/engine/r5ToR4Adapter';
 import { evaluateR7LaboratoryIntelligence } from '@/engine/r7/biomarkerIntelligence';
+import {
+  evaluateClinicalWorkflowOrchestrator,
+  ClinicalWorkflowOrchestratorState
+} from '@/engine/r91/workflowOrchestrator';
 
 export function generateCollisionResistantId(prefix: string): string {
   return generateEntityId(prefix);
@@ -208,8 +212,9 @@ export interface PracticeContextType {
   setLanguage: (lang: 'bn' | 'en') => void;
   theme: 'light' | 'dark';
   setTheme: (theme: 'light' | 'dark') => void;
-  activeTab: 'dashboard' | 'patients' | 'assessment' | 'clinical_intelligence' | 'diet' | 'followup' | 'report' | 'intake' | 'conditions' | 'dni' | 'protocol_studio' | 'systems_intelligence' | 'food_knowledge' | 'precision_affordability' | 'price_admin';
-  setActiveTab: (tab: 'dashboard' | 'patients' | 'assessment' | 'clinical_intelligence' | 'diet' | 'followup' | 'report' | 'intake' | 'conditions' | 'dni' | 'protocol_studio' | 'systems_intelligence' | 'food_knowledge' | 'precision_affordability' | 'price_admin') => void;
+  activeTab: 'dashboard' | 'patients' | 'assessment' | 'clinical_intelligence' | 'pre_intervention_report' | 'diet' | 'followup' | 'report' | 'intake' | 'conditions' | 'dni' | 'protocol_studio' | 'systems_intelligence' | 'food_knowledge' | 'precision_affordability' | 'price_admin';
+  setActiveTab: (tab: 'dashboard' | 'patients' | 'assessment' | 'clinical_intelligence' | 'pre_intervention_report' | 'diet' | 'followup' | 'report' | 'intake' | 'conditions' | 'dni' | 'protocol_studio' | 'systems_intelligence' | 'food_knowledge' | 'precision_affordability' | 'price_admin') => void;
+  workflowOrchestrator: ClinicalWorkflowOrchestratorState;
 
   r5Pathways: PatientPathwayState;
   r5Medications: R5MedicationRecord[];
@@ -564,7 +569,7 @@ function createInitialSeedPatient(): PatientProfile {
 export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [language, setLanguage] = useState<'bn' | 'en'>('bn');
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'patients' | 'assessment' | 'clinical_intelligence' | 'diet' | 'followup' | 'report' | 'intake' | 'conditions' | 'dni' | 'protocol_studio' | 'systems_intelligence' | 'food_knowledge' | 'precision_affordability' | 'price_admin'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'patients' | 'assessment' | 'clinical_intelligence' | 'pre_intervention_report' | 'diet' | 'followup' | 'report' | 'intake' | 'conditions' | 'dni' | 'protocol_studio' | 'systems_intelligence' | 'food_knowledge' | 'precision_affordability' | 'price_admin'>('dashboard');
 
   const [r9PriceSnapshot, setR9PriceSnapshotState] = useState<R9PriceSnapshot>(() => {
     try {
@@ -5397,6 +5402,48 @@ function createTypedPlanningContextFallback(
     setPreviewP2AnalysisResult(null);
   }, [allFoods, allMedicines]);
 
+  const workflowOrchestrator = useMemo<ClinicalWorkflowOrchestratorState>(() => {
+    return evaluateClinicalWorkflowOrchestrator({
+      patient,
+      currentVisit,
+      clinicalVisits,
+      r5Pathways,
+      r5Medications,
+      r5NutritionContract,
+      p2AnalysisResult,
+      clinicalSafetyEvaluation,
+      weeklyDietPlan,
+      activeFlexibleRx,
+      isDietPlanDirty,
+      r4Protocol,
+      isR4ProtocolDirty,
+      activeR9Config,
+      activeHousehold,
+      recipeRecoveryRequired,
+      reportReleaseGate,
+      progressReportsCount: progressReports.length
+    });
+  }, [
+    patient,
+    currentVisit,
+    clinicalVisits,
+    r5Pathways,
+    r5Medications,
+    r5NutritionContract,
+    p2AnalysisResult,
+    clinicalSafetyEvaluation,
+    weeklyDietPlan,
+    activeFlexibleRx,
+    isDietPlanDirty,
+    r4Protocol,
+    isR4ProtocolDirty,
+    activeR9Config,
+    activeHousehold,
+    recipeRecoveryRequired,
+    reportReleaseGate,
+    progressReports.length
+  ]);
+
   return (
     <PracticeContext.Provider
       value={{
@@ -5406,6 +5453,7 @@ function createTypedPlanningContextFallback(
         setTheme,
         activeTab,
         setActiveTab,
+        workflowOrchestrator,
         allFoods,
         allMedicines,
         allSupplements,

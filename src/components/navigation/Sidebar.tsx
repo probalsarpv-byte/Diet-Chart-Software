@@ -39,7 +39,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
     dniResult,
     patient,
     isDietPlanDirty,
-    followUpAppointments
+    followUpAppointments,
+    workflowOrchestrator
   } = usePractice();
 
   const bn = language === 'bn';
@@ -50,100 +51,129 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
     a => a.status === 'due_today' || a.status === 'overdue'
   ).length;
 
-  const primaryNavItems = [
+  const getStatusChip = (tabId: string) => {
+    const st = workflowOrchestrator.stages.find(s => s.tab_id === tabId);
+    if (!st) return null;
+    if (st.status === 'blocked') {
+      return { text: bn ? 'বাধা' : 'Blocked', color: 'bg-rose-500/15 text-rose-600 dark:text-rose-400' };
+    }
+    if (st.status === 'approved' || st.status === 'released') {
+      return { text: st.status === 'released' ? (bn ? 'প্রকাশিত' : 'Released') : '✓', color: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' };
+    }
+    if (st.status === 'needs_review' || st.status === 'awaiting_verification') {
+      return { text: bn ? 'পর্যালোচনা' : 'Review', color: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' };
+    }
+    return null;
+  };
+
+  const practiceNavItems = [
     {
       id: 'dashboard' as const,
       icon: LayoutDashboard,
-      label_bn: '১. ড্যাশবোর্ড',
-      label_en: '1. Dashboard',
+      label_bn: 'প্র্যাকটিস ওভারভিউ',
+      label_en: 'Practice Overview',
       badge: pendingAppointments > 0 ? `${pendingAppointments} due` : null,
       badgeColor: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
     },
     {
       id: 'patients' as const,
       icon: Users,
-      label_bn: '২. রোগী রেজিস্ট্রি',
-      label_en: '2. Patients',
+      label_bn: 'রোগী ও ভিজিট রেজিস্ট্রি',
+      label_en: 'Patients & Visits',
       badge: null,
       badgeColor: ''
-    },
+    }
+  ];
+
+  const consultationNavItems = [
     {
       id: 'assessment' as const,
       icon: Stethoscope,
-      label_bn: '৩. ১৪-ডোমেন অ্যাসেসমেন্ট',
-      label_en: '3. Assessment',
-      badge: 'P1 Engine',
-      badgeColor: 'bg-primary/15 text-primary'
+      label_bn: '১. ডেমোগ্রাফিক্স ও অ্যাসেসমেন্ট',
+      label_en: '1. Demographics & Assessment',
+      badge: getStatusChip('assessment')?.text || null,
+      badgeColor: getStatusChip('assessment')?.color || 'bg-primary/15 text-primary'
+    },
+    {
+      id: 'systems_intelligence' as const,
+      icon: Activity,
+      label_bn: '২. ফাংশনাল সিস্টেম ও ওষুধ নিরাপত্তা',
+      label_en: '2. Systems & Medication Safety',
+      badge: getStatusChip('systems_intelligence')?.text || null,
+      badgeColor: getStatusChip('systems_intelligence')?.color || 'bg-teal-500/15 text-teal-600 dark:text-teal-400'
     },
     {
       id: 'clinical_intelligence' as const,
       icon: Network,
-      label_bn: '৪. রুট-কজ ইন্টেলিজেন্স',
-      label_en: '4. Intelligence',
-      badge: 'P2 Decision',
-      badgeColor: 'bg-purple-500/15 text-purple-600 dark:text-purple-400'
+      label_bn: '৩. ক্লিনিক্যাল ইন্টেলিজেন্স ও রুট-কজ',
+      label_en: '3. Clinical Intelligence & Hypotheses',
+      badge: getStatusChip('clinical_intelligence')?.text || null,
+      badgeColor: getStatusChip('clinical_intelligence')?.color || 'bg-purple-500/15 text-purple-600 dark:text-purple-400'
+    },
+    {
+      id: 'pre_intervention_report' as const,
+      icon: ClipboardList,
+      label_bn: '৪. প্রাক-হস্তক্ষেপ ক্লিনিক্যাল প্রতিবেদন',
+      label_en: '4. Pre-Intervention Clinical Report',
+      badge: getStatusChip('pre_intervention_report')?.text || null,
+      badgeColor: getStatusChip('pre_intervention_report')?.color || 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
     },
     {
       id: 'diet' as const,
       icon: UtensilsCrossed,
-      label_bn: '৫. ৭-দিনের ডায়েট প্ল্যান',
-      label_en: '5. 7-Day Diet Planner',
+      label_bn: '৫. উপবাস ও ৭-দিনের ডায়েট প্রেসক্রিপশন',
+      label_en: '5. Fasting & Diet Prescription',
       badge: isDietPlanDirty ? 'Sync' : (patient.calculated?.target_calories ? `${patient.calculated.target_calories} kcal` : null),
       badgeColor: isDietPlanDirty ? 'bg-amber-500 text-white font-bold animate-pulse' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
     },
     {
-      id: 'followup' as const,
-      icon: TrendingUp,
-      label_bn: '৬. ফলো-আপ ও অগ্রগতি',
-      label_en: '6. Follow-Up',
-      badge: `Phase ${patient.current_phase || 1}`,
-      badgeColor: 'bg-primary/15 text-primary'
-    },
-    {
-      id: 'report' as const,
-      icon: FileText,
-      label_bn: '৭. ক্লিনিক্যাল রিপোর্ট হাব',
-      label_en: '7. Reports',
-      badge: 'A4 Hub',
-      badgeColor: 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-    },
-    {
       id: 'protocol_studio' as const,
       icon: Sparkles,
-      label_bn: '৮. প্রোটোকল স্টুডিও (R4)',
-      label_en: '8. Protocol Studio (R4)',
-      badge: 'R4 Studio',
-      badgeColor: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
-    },
-    {
-      id: 'systems_intelligence' as const,
-      icon: Network,
-      label_bn: '৯. সিস্টেমস ইন্টেলিজেন্স (R5)',
-      label_en: '9. Systems Intelligence (R5)',
-      badge: 'R5 Systems',
-      badgeColor: 'bg-teal-500/15 text-teal-600 dark:text-teal-400'
-    },
-    {
-      id: 'food_knowledge' as const,
-      icon: BookOpen,
-      label_bn: '১০. খাদ্য ও পুষ্টি নলেজ (R8)',
-      label_en: '10. Food & Mechanism KB (R8)',
-      badge: 'R8 KB',
-      badgeColor: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+      label_bn: '৬. জীবনধারা, ব্যায়াম, ঘুম ও সাপ্লিমেন্ট',
+      label_en: '6. Lifestyle, Exercise & Supplements',
+      badge: getStatusChip('protocol_studio')?.text || null,
+      badgeColor: getStatusChip('protocol_studio')?.color || 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
     },
     {
       id: 'precision_affordability' as const,
       icon: Sparkles,
-      label_bn: '১১. ক্রয়ক্ষমতা ও ফ্যামিলি কিচেন (R9)',
-      label_en: '11. Affordability & Kitchen (R9)',
-      badge: 'R9 OPT',
-      badgeColor: 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+      label_bn: '৭. বাজেট, ফ্যামিলি কিচেন ও গ্রোসারি',
+      label_en: '7. Budget, Kitchen & Recipes',
+      badge: getStatusChip('precision_affordability')?.text || null,
+      badgeColor: getStatusChip('precision_affordability')?.color || 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+    },
+    {
+      id: 'report' as const,
+      icon: FileText,
+      label_bn: '৮. চূড়ান্ত রোগী প্রেসক্রিপশন ও রিপোর্ট হাব',
+      label_en: '8. Patient Prescription & Report Hub',
+      badge: getStatusChip('report')?.text || null,
+      badgeColor: getStatusChip('report')?.color || 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+    },
+    {
+      id: 'followup' as const,
+      icon: TrendingUp,
+      label_bn: '৯. ফলো-আপ ও অগ্রগতি',
+      label_en: '9. Follow-Up & Progress',
+      badge: `Phase ${patient.current_phase || 1}`,
+      badgeColor: 'bg-primary/15 text-primary'
+    }
+  ];
+
+  const utilityNavItems = [
+    {
+      id: 'food_knowledge' as const,
+      icon: BookOpen,
+      label_bn: 'খাদ্য ও পুষ্টি নলেজ',
+      label_en: 'Food & Nutrient Knowledge',
+      badge: null,
+      badgeColor: ''
     },
     {
       id: 'price_admin' as const,
       icon: ShieldCheck,
-      label_bn: '১২. খাদ্য মূল্য প্রশাসন (R9)',
-      label_en: '12. Price Admin (R9)',
+      label_bn: 'খাদ্য মূল্য ও বাজার প্রশাসন',
+      label_en: 'Food Price Administration',
       badge: 'ADMIN',
       badgeColor: 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
     }
@@ -220,23 +250,96 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
       </div>
 
       {/* Main Navigation Scroll Area */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6 no-scrollbar">
-        {/* Core Clinical Workspaces */}
+      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 no-scrollbar">
+        {/* Group 1: Practice Management */}
         <div>
           <div className="px-3 mb-2 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
-            {bn ? 'ক্লিনিক্যাল ওয়ার্কস্পেস' : 'Core Clinical Workspaces'}
+            {bn ? 'প্র্যাকটিস ব্যবস্থাপনা' : 'Practice'}
           </div>
           <div className="space-y-1">
-            {primaryNavItems.map(item => {
+            {practiceNavItems.map(item => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
-
               return (
                 <button
                   key={item.id}
                   data-testid={`nav-tab-${item.id}`}
                   onClick={() => handleNavClick(item.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all group ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all group ${
+                    isActive
+                      ? 'bg-primary text-primary-foreground shadow-subtle font-bold'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground'}`} />
+                    <span className="truncate">{bn ? item.label_bn : item.label_en}</span>
+                  </div>
+                  {item.badge && (
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-bold shrink-0 tabular-numbers ${
+                      isActive ? 'bg-white/20 text-white' : item.badgeColor
+                    }`}>
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Group 2: Consultation Workflow */}
+        <div className="pt-2 border-t border-border">
+          <div className="px-3 mb-2 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
+            {bn ? 'ক্লিনিক্যাল কনসালটেশন ধাপ' : 'Consultation Workflow'}
+          </div>
+          <div className="space-y-1">
+            {consultationNavItems.map(item => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  data-testid={`nav-tab-${item.id}`}
+                  onClick={() => handleNavClick(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all group ${
+                    isActive
+                      ? 'bg-primary text-primary-foreground shadow-subtle font-bold'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground'}`} />
+                    <span className="truncate">{bn ? item.label_bn : item.label_en}</span>
+                  </div>
+                  {item.badge && (
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-bold shrink-0 tabular-numbers ${
+                      isActive ? 'bg-white/20 text-white' : item.badgeColor
+                    }`}>
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Group 3: Knowledge & Utilities */}
+        <div className="pt-2 border-t border-border">
+          <div className="px-3 mb-2 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
+            {bn ? 'নলেজ ও ইউটিলিটি' : 'Knowledge & Utilities'}
+          </div>
+          <div className="space-y-1">
+            {utilityNavItems.map(item => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  data-testid={`nav-tab-${item.id}`}
+                  onClick={() => handleNavClick(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all group ${
                     isActive
                       ? 'bg-primary text-primary-foreground shadow-subtle font-bold'
                       : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
