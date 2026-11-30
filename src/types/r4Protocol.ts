@@ -399,6 +399,11 @@ export interface R4ProtocolStudioData {
   is_demo_unverified?: boolean;
   approval_authority?: 'AUTHORITATIVE_CLOUD' | 'LOCAL_SIMULATION_NON_AUTHORITATIVE';
   mode: 'automatic_generated' | 'manual_created' | 'hybrid_edited';
+  authoring_mode?: 'automatic' | 'manual_assisted' | 'hybrid';
+  reviewed_not_indicated?: boolean;
+  reviewed_not_indicated_sections?: string[];
+  reviewed_by?: string;
+  reviewed_at?: string;
   lifestyle: LifestyleProtocol;
   exercise: ExerciseProtocol;
   sleep: SleepCircadianProtocol;

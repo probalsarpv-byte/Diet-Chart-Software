@@ -779,6 +779,8 @@ export interface WeeklyDietPlan {
   overall_safety_status: 'SAFE' | 'CLINICAL_REVIEW_REQUIRED' | 'HARD_STOP';
   unresolved_hard_stops?: string[];
   meal_structure?: '3_meals' | '3_meals_1_snack' | '5_meals_traditional' | 'intermittent_fasting_16_8';
+  authoring_mode?: 'automatic' | 'manual_assisted' | 'hybrid';
+  delivery_mode?: 'structured' | 'flexible' | 'hybrid';
   fasting_schedule?: FastingScheduleInfo;
   nutritional_adequacy?: NutritionalAdequacyEvaluation;
   p2_handoff_summary?: {

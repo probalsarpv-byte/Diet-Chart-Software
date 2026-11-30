@@ -28,7 +28,11 @@ import { SupplementsSection } from './SupplementsSection';
 import { MedicationTimingSection } from './MedicationTimingSection';
 import { ChronotherapySection } from './ChronotherapySection';
 import { SafetyReviewSection } from './SafetyReviewSection';
-import { recalculateProtocolSafety } from '@/engine/r4ProtocolStudioEngine';
+import {
+  recalculateProtocolSafety,
+  getProtocolCandidateSuggestions
+} from '@/engine/r4ProtocolStudioEngine';
+import { evaluateRealTimeProtocolFeedback } from '@/engine/r91/authoringEngine';
 import { ChronotherapyTimelineItem } from '@/types/r4Protocol';
 
 export type ProtocolSubTab =
@@ -51,9 +55,11 @@ export const ProtocolStudioTab: React.FC = () => {
     updateR4Protocol,
     generateR4Draft,
     createManualR4Protocol,
+    markR4ReviewedNotIndicated,
     saveR4Protocol,
     approveR4Protocol,
-    isR4ProtocolDirty
+    isR4ProtocolDirty,
+    r5NutritionContract
   } = usePractice();
 
   const bn = language === 'bn';
@@ -223,10 +229,34 @@ export const ProtocolStudioTab: React.FC = () => {
           <button
             onClick={() => generateR4Draft()}
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-secondary hover:bg-muted text-foreground flex items-center gap-1.5 transition-all"
-            title={bn ? 'নতুন স্বয়ংক্রিয় ড্রাফট তৈরি করুন' : 'Regenerate Draft'}
+            title={bn ? 'স্বয়ংক্রিয় ড্রাফট তৈরি করুন' : 'Automatic Draft'}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{bn ? 'রি-জেনারেট ড্রাফট' : 'Regenerate Draft'}</span>
+            <span className="hidden sm:inline">{bn ? 'স্বয়ংক্রিয় ড্রাফট' : 'Auto Draft'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="btn-protocol-manual-assisted"
+            onClick={() => createManualR4Protocol()}
+            className="px-3 py-2 rounded-xl text-xs font-semibold border border-border bg-background hover:bg-secondary text-foreground flex items-center gap-1.5 transition-all"
+          >
+            <FilePlus className="h-3.5 w-3.5" />
+            <span>{bn ? 'খালি ম্যানুয়াল' : 'Manual Blank'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="btn-protocol-reviewed-not-indicated"
+            onClick={() => markR4ReviewedNotIndicated()}
+            className={`px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all ${
+              r4Protocol.reviewed_not_indicated
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                : 'border-border bg-background hover:bg-secondary text-foreground'
+            }`}
+          >
+            <FileCheck className="h-3.5 w-3.5" />
+            <span>{bn ? 'পর্যালোচিত — প্রযোজ্য নয়' : 'Reviewed — Not Indicated'}</span>
           </button>
 
           <button
@@ -250,6 +280,95 @@ export const ProtocolStudioTab: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* ── Live Protocol Clinical Feedback & Cumulative UL Check (W13-W15) ── */}
+      {(() => {
+        const liveProtoFeedback = evaluateRealTimeProtocolFeedback(r4Protocol, patient, r5NutritionContract);
+        const candidates = getProtocolCandidateSuggestions(patient);
+        const isManualOrHybrid =
+          r4Protocol.mode === 'manual_created' ||
+          r4Protocol.authoring_mode === 'manual_assisted' ||
+          r4Protocol.authoring_mode === 'hybrid';
+
+        return (
+          <div className="space-y-3">
+            <div data-testid="protocol-live-feedback-banner" className={`rounded-2xl p-3.5 border text-xs ${
+              liveProtoFeedback.overall_status === 'HARD_STOP'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                : liveProtoFeedback.overall_status === 'REVIEW_REQUIRED'
+                ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                <span>
+                  {bn ? 'লাইভ প্রোটোকল নিরাপত্তা ও সাপ্লিমেন্ট UL যাচাই:' : 'Live Protocol Safety & Cumulative Supplement UL Check:'} {liveProtoFeedback.overall_status}
+                </span>
+                {r4Protocol.reviewed_not_indicated && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px]">
+                    {bn ? 'পর্যালোচিত — প্রযোজ্য নয়' : 'Reviewed — Not Indicated'}
+                  </span>
+                )}
+              </div>
+              {[
+                ...liveProtoFeedback.hard_stop_alerts_en,
+                ...liveProtoFeedback.supplement_ul_alerts_en,
+                ...liveProtoFeedback.hydration_alerts_en,
+                ...liveProtoFeedback.spacing_conflict_alerts_en
+              ].slice(0, 4).map((msg, i) => (
+                <div key={i} className="text-[11px] mt-0.5">• {msg}</div>
+              ))}
+            </div>
+
+            {isManualOrHybrid && (
+              <div data-testid="protocol-candidate-suggestions-panel" className="bg-card border border-primary/25 rounded-2xl p-4 space-y-2.5">
+                <div className="text-xs font-bold text-foreground">
+                  {bn ? 'ম্যানুয়াল/হাইব্রিড ক্যান্ডিডেট প্রস্তাবনা (এক ক্লিকে প্রোটোকলে যুক্ত করুন)' : 'Assisted Clinical Candidate Suggestions (Click to Add)'}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+                  {candidates.supplements.slice(0, 3).map(supp => (
+                    <div key={supp.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-secondary/40 border border-border">
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{supp.generic_nutrient}</div>
+                        <div className="text-[10px] text-muted-foreground truncate">{supp.total_compound_dose}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!r4Protocol.supplements.some(s => s.catalog_id === supp.catalog_id && s.generic_nutrient === supp.generic_nutrient)) {
+                            handleSupplementsChange([...r4Protocol.supplements, supp]);
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg bg-primary text-primary-foreground text-[10px] font-bold shrink-0"
+                      >
+                        + Add Supp
+                      </button>
+                    </div>
+                  ))}
+                  {candidates.exercise.slice(0, 3).map(ex => (
+                    <div key={ex.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-secondary/40 border border-border">
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{bn ? ex.title_bn : ex.title_en}</div>
+                        <div className="text-[10px] text-muted-foreground">{ex.duration_minutes}m • {ex.frequency_per_week}x/wk</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!r4Protocol.exercise.items.some(i => i.title_en === ex.title_en)) {
+                            handleExerciseChange({ ...r4Protocol.exercise, items: [...r4Protocol.exercise.items, ex] });
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold shrink-0"
+                      >
+                        + Add Ex
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ── Sub-Tab Pill Navigation ── */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none border-b border-border">

@@ -141,8 +141,14 @@ import { R4ProtocolStudioData } from '@/types/r4Protocol';
 import { 
   generateAutomaticProtocolDraft, 
   createManualProtocolTemplate, 
-  recalculateProtocolSafety 
+  recalculateProtocolSafety,
+  markProtocolReviewedNotIndicated
 } from '@/engine/r4ProtocolStudioEngine';
+import {
+  ClinicalAuthoringMode,
+  ClinicalDeliveryMode,
+  createEmptyManualWeeklyPlan
+} from '@/engine/r91/authoringEngine';
 import { 
   PatientPathwayState, 
   R5MedicationRecord, 
@@ -227,6 +233,7 @@ export interface PracticeContextType {
   isR4ProtocolDirty: boolean;
   generateR4Draft: () => Promise<R4ProtocolStudioData>;
   createManualR4Protocol: () => Promise<R4ProtocolStudioData>;
+  markR4ReviewedNotIndicated: (sections?: string[]) => Promise<R4ProtocolStudioData | null>;
   updateR4Protocol: (updated: R4ProtocolStudioData) => void;
   saveR4Protocol: () => Promise<R4ProtocolStudioData | null>;
   approveR4Protocol: (notes?: string) => Promise<R4ProtocolStudioData | null>;
@@ -335,6 +342,11 @@ export interface PracticeContextType {
 
   // Step 05: 7-Day Personalized Diet Planning & Prescription
   weeklyDietPlan: WeeklyDietPlan | null;
+  dietAuthoringMode: ClinicalAuthoringMode;
+  setDietAuthoringMode: (mode: ClinicalAuthoringMode) => void;
+  dietDeliveryMode: ClinicalDeliveryMode;
+  setDietDeliveryMode: (mode: ClinicalDeliveryMode) => void;
+  createManualWeeklyPlan: () => WeeklyDietPlan | null;
   activeDayNumber: number;
   setActiveDayNumber: (dayNumber: number) => void;
   generateWeeklyPlan: (forceRegenerate?: boolean) => WeeklyDietPlan | null;
@@ -668,6 +680,8 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [currentProgressReport, setCurrentProgressReport] = useState<ComparativeProgressReport | null>(null);
   const [dietChart, setDietChart] = useState<DietChartMeal[]>([]);
   const [weeklyDietPlan, setWeeklyDietPlan] = useState<WeeklyDietPlan | null>(null);
+  const [dietAuthoringMode, setDietAuthoringModeState] = useState<ClinicalAuthoringMode>('automatic');
+  const [dietDeliveryMode, setDietDeliveryModeState] = useState<ClinicalDeliveryMode>('structured');
   const [activeDayNumber, setActiveDayNumber] = useState<number>(1);
   const [weeklyPlanApprovalError, setWeeklyPlanApprovalError] = useState<string | null>(null);
   const clearWeeklyPlanApprovalError = useCallback(() => setWeeklyPlanApprovalError(null), []);
@@ -1989,14 +2003,56 @@ function createTypedPlanningContextFallback(
       forceRegenerate ? (weeklyDietPlan || null) : null,
       { preserveLocks: true, forceRegenerate }
     );
+    const taggedPlan: WeeklyDietPlan = {
+      ...plan,
+      authoring_mode: dietAuthoringMode === 'hybrid' ? 'hybrid' : 'automatic',
+      delivery_mode: dietDeliveryMode
+    };
 
-    setWeeklyDietPlan(plan);
-    if (plan.days && plan.days.length > 0 && plan.days[0].meals) {
-      setDietChart(plan.days[0].meals);
+    setWeeklyDietPlan(taggedPlan);
+    if (taggedPlan.days && taggedPlan.days.length > 0 && taggedPlan.days[0].meals) {
+      setDietChart(taggedPlan.days[0].meals);
     }
-    persistWeeklyPlan(plan);
-    return plan;
-  }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult?.p3PlanningContext, trafficLight, allFoods, persistWeeklyPlan, r5NutritionContract]);
+    persistWeeklyPlan(taggedPlan);
+    return taggedPlan;
+  }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult?.p3PlanningContext, trafficLight, allFoods, persistWeeklyPlan, r5NutritionContract, dietAuthoringMode, dietDeliveryMode]);
+
+  const createManualWeeklyPlan = useCallback((): WeeklyDietPlan | null => {
+    if (!patient?.id) return null;
+    const emptyPlan = createEmptyManualWeeklyPlan(
+      patient,
+      p2AnalysisResult?.p3PlanningContext || null,
+      dietDeliveryMode
+    );
+    setDietAuthoringModeState('manual_assisted');
+    setWeeklyDietPlan(emptyPlan);
+    if (emptyPlan.days && emptyPlan.days.length > 0) {
+      setDietChart(emptyPlan.days[0].meals);
+    }
+    persistWeeklyPlan(emptyPlan);
+    return emptyPlan;
+  }, [patient, p2AnalysisResult?.p3PlanningContext, dietDeliveryMode, persistWeeklyPlan]);
+
+  const setDietAuthoringMode = useCallback((mode: ClinicalAuthoringMode) => {
+    setDietAuthoringModeState(mode);
+    setWeeklyDietPlan(prev => {
+      if (!prev) return prev;
+      const updated = { ...prev, authoring_mode: mode, updated_at: new Date().toISOString() };
+      persistWeeklyPlan(updated);
+      return updated;
+    });
+  }, [persistWeeklyPlan]);
+
+  const setDietDeliveryMode = useCallback((mode: ClinicalDeliveryMode) => {
+    setDietDeliveryModeState(mode);
+    // W11: Delivery Mode is strictly independent of Authoring Mode! Never auto-overwrite manual plan!
+    setWeeklyDietPlan(prev => {
+      if (!prev) return prev;
+      const updated = { ...prev, delivery_mode: mode, updated_at: new Date().toISOString() };
+      persistWeeklyPlan(updated);
+      return updated;
+    });
+  }, [persistWeeklyPlan]);
 
   const regenerateDay = useCallback((dayNumber: number, preserveLocks: boolean = true): WeeklyDietPlan | null => {
     if (!weeklyDietPlan || !patient?.id) return null;
@@ -2906,6 +2962,17 @@ function createTypedPlanningContextFallback(
     setIsR4ProtocolDirty(true);
     return template;
   }, [patient, currentClinician]);
+
+  const markR4ReviewedNotIndicated = useCallback(async (sections?: string[]): Promise<R4ProtocolStudioData | null> => {
+    if (!r4Protocol) return null;
+    const updated = markProtocolReviewedNotIndicated(r4Protocol, currentClinician?.name, sections);
+    setR4Protocol(updated);
+    setIsR4ProtocolDirty(false);
+    try {
+      await getPracticeRepository().saveLifestylePlan(updated);
+    } catch {}
+    return updated;
+  }, [r4Protocol, currentClinician?.name]);
 
   const updateR4Protocol = useCallback((updated: R4ProtocolStudioData) => {
     let draft = { ...updated };
@@ -5530,6 +5597,11 @@ function createTypedPlanningContextFallback(
         approveP2Analysis,
         invalidateP2Approval,
         weeklyDietPlan,
+        dietAuthoringMode,
+        setDietAuthoringMode,
+        dietDeliveryMode,
+        setDietDeliveryMode,
+        createManualWeeklyPlan,
         activeDayNumber,
         setActiveDayNumber,
         generateWeeklyPlan,
@@ -5598,6 +5670,7 @@ function createTypedPlanningContextFallback(
         isR4ProtocolDirty,
         generateR4Draft,
         createManualR4Protocol,
+        markR4ReviewedNotIndicated,
         updateR4Protocol,
         saveR4Protocol,
         approveR4Protocol,

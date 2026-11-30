@@ -77,6 +77,7 @@ export function generateAutomaticProtocolDraft(
     status: 'draft',
     is_approved: false,
     mode: 'automatic_generated',
+    authoring_mode: 'automatic',
     lifestyle,
     exercise,
     sleep,
@@ -90,7 +91,7 @@ export function generateAutomaticProtocolDraft(
 }
 
 /**
- * Create a clean manual protocol template for a patient with baseline safe defaults.
+ * Create a clean manual protocol template for a patient with genuinely empty custom lists.
  */
 export function createManualProtocolTemplate(
   patient: PatientProfile,
@@ -98,7 +99,12 @@ export function createManualProtocolTemplate(
   organizationId: string = 'org-shuddho-default'
 ): R4ProtocolStudioData {
   const sleep = generateSleepCircadianProtocol(patient);
-  const hydration = generateHydrationProtocol(patient);
+  const hydSafety = generateHydrationProtocol(patient);
+  const hydration: HydrationProtocol = {
+    ...hydSafety,
+    hydration_events: [],
+    total_scheduled_ml: 0
+  };
 
   const lifestyle: LifestyleProtocol = {
     recommendations: [],
@@ -153,6 +159,7 @@ export function createManualProtocolTemplate(
     status: 'draft',
     is_approved: false,
     mode: 'manual_created',
+    authoring_mode: 'manual_assisted',
     lifestyle,
     exercise,
     sleep,
@@ -161,6 +168,44 @@ export function createManualProtocolTemplate(
     chronotherapy_timeline: timeline,
     safety_evaluation: safetyEvaluation,
     created_at: now,
+    updated_at: now
+  };
+}
+
+/**
+ * Generates on-demand candidate protocol items (lifestyle, exercise, hydration, supplements)
+ * for Manual Assisted / Hybrid review without modifying the current protocol until clinician applies.
+ */
+export function getProtocolCandidateSuggestions(patient: PatientProfile): {
+  lifestyle: LifestyleProtocol['recommendations'];
+  exercise: ExerciseProtocol['items'];
+  hydration: HydrationProtocol['hydration_events'];
+  supplements: SupplementProtocolItem[];
+} {
+  return {
+    lifestyle: generateLifestyleRecommendations(patient).recommendations,
+    exercise: generateExerciseProtocol(patient).items,
+    hydration: generateHydrationProtocol(patient).hydration_events,
+    supplements: generateCandidateSupplements(patient)
+  };
+}
+
+/**
+ * Marks an optional Protocol Studio workflow as reviewed & not clinically indicated
+ * rather than leaving it perpetually incomplete or pushing unnecessary supplements.
+ */
+export function markProtocolReviewedNotIndicated(
+  protocol: R4ProtocolStudioData,
+  clinicianName?: string,
+  sections: string[] = ['supplements', 'exercise', 'lifestyle']
+): R4ProtocolStudioData {
+  const now = new Date().toISOString();
+  return {
+    ...protocol,
+    reviewed_not_indicated: true,
+    reviewed_not_indicated_sections: sections,
+    reviewed_by: clinicianName || 'Clinician Review',
+    reviewed_at: now,
     updated_at: now
   };
 }

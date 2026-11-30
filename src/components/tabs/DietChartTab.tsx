@@ -36,6 +36,12 @@ import {
 import { FoodExchangeItem, FoodItem } from '@/types';
 import { evaluateFoodSubstitutions } from '@/engine/r8/substitutionEngine';
 import { R8SubstitutionMode } from '@/types/r8FoodKnowledge';
+import {
+  evaluateRealTimeDietFeedback,
+  generateDietCandidateSuggestions,
+  ClinicalAuthoringMode,
+  ClinicalDeliveryMode
+} from '@/engine/r91/authoringEngine';
 
 export const DietChartTab: React.FC = () => {
   const { 
@@ -62,6 +68,11 @@ export const DietChartTab: React.FC = () => {
     toggleItemLock,
     // Step 05: 7-Day Planning capabilities
     weeklyDietPlan,
+    dietAuthoringMode,
+    setDietAuthoringMode,
+    dietDeliveryMode,
+    setDietDeliveryMode,
+    createManualWeeklyPlan,
     activeDayNumber,
     setActiveDayNumber,
     generateWeeklyPlan,
@@ -151,12 +162,12 @@ export const DietChartTab: React.FC = () => {
     );
   }, [r8SwapTarget, r8SwapMode, patient, currentVisit, activeDayPlan, activeDayNumber, trafficLight, r5NutritionContract, allFoods]);
 
-  // Auto-generate weekly plan if not loaded
+  // Auto-generate weekly plan only when not in Manual Assisted blank authoring mode
   useEffect(() => {
-    if (!weeklyDietPlan && patient?.id) {
+    if (!weeklyDietPlan && patient?.id && dietAuthoringMode !== 'manual_assisted') {
       generateWeeklyPlan();
     }
-  }, [weeklyDietPlan, patient?.id, generateWeeklyPlan]);
+  }, [weeklyDietPlan, patient?.id, dietAuthoringMode, generateWeeklyPlan]);
 
   // Keep copySourceDay in sync with activeDayNumber
   useEffect(() => {
@@ -537,6 +548,170 @@ export const DietChartTab: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* ── R9.1 Dual-Axis Mode Switcher (Authoring × Delivery) & Live Feedback ── */}
+      {(() => {
+        const liveFeedback = evaluateRealTimeDietFeedback(
+          currentDayPlan,
+          { calories: targetKcal, protein_g: targetProtein, carbs_g: targetCarbs, fat_g: targetFat },
+          patient,
+          allFoods,
+          trafficLight,
+          r5NutritionContract
+        );
+        const candidates = generateDietCandidateSuggestions(allFoods, trafficLight, activeDayNumber);
+
+        return (
+          <div className="space-y-3">
+            {/* Independent Authoring Mode × Delivery Mode Bar */}
+            <div data-testid="diet-authoring-delivery-bar" className="bg-card border border-border rounded-2xl p-4 shadow-subtle flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
+                  {bn ? 'লেখার ধরন (Authoring):' : 'Authoring Mode:'}
+                </span>
+                {([
+                  { id: 'automatic', en: 'Automatic', bn: 'স্বয়ংক্রিয়' },
+                  { id: 'manual_assisted', en: 'Manual Assisted', bn: 'ম্যানুয়াল অ্যাসিস্টেড' },
+                  { id: 'hybrid', en: 'Hybrid', bn: 'হাইব্রিড' }
+                ] as Array<{ id: ClinicalAuthoringMode; en: string; bn: string }>).map(m => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    data-testid={`btn-authoring-mode-${m.id}`}
+                    onClick={() => {
+                      if (m.id === 'manual_assisted') {
+                        createManualWeeklyPlan();
+                      } else {
+                        setDietAuthoringMode(m.id);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                      dietAuthoringMode === m.id
+                        ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                        : 'bg-secondary/60 text-muted-foreground hover:text-foreground border-border'
+                    }`}
+                  >
+                    {bn ? m.bn : m.en}
+                  </button>
+                ))}
+                {(dietAuthoringMode === 'manual_assisted' || dietAuthoringMode === 'hybrid') && (
+                  <button
+                    type="button"
+                    data-testid="btn-start-blank-manual-plan"
+                    onClick={() => createManualWeeklyPlan()}
+                    className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border border-border bg-background hover:bg-secondary text-foreground"
+                  >
+                    {bn ? 'খালি ম্যানুয়াল শিট শুরু' : 'Reset to Blank Sheet'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
+                  {bn ? 'প্রদান ধরন (Delivery):' : 'Delivery Mode:'}
+                </span>
+                {([
+                  { id: 'structured', en: 'Structured', bn: 'নির্দিষ্ট চার্ট' },
+                  { id: 'flexible', en: 'Flexible', bn: 'ফ্লেক্সিবল' },
+                  { id: 'hybrid', en: 'Hybrid', bn: 'হাইব্রিড' }
+                ] as Array<{ id: ClinicalDeliveryMode; en: string; bn: string }>).map(d => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    data-testid={`btn-delivery-mode-${d.id}`}
+                    onClick={() => setDietDeliveryMode(d.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                      dietDeliveryMode === d.id
+                        ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                        : 'bg-secondary/60 text-muted-foreground hover:text-foreground border-border'
+                    }`}
+                  >
+                    {bn ? d.bn : d.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Real-Time Clinical Safety & Nutrient Adequacy Feedback Strip (W15) */}
+            <div data-testid="live-diet-feedback-strip" className={`rounded-2xl p-3.5 border text-xs flex flex-col gap-2 ${
+              liveFeedback.overall_status === 'HARD_STOP'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                : liveFeedback.overall_status === 'REVIEW_REQUIRED'
+                ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold flex items-center gap-2">
+                  <span>{bn ? 'লাইভ ক্লিনিক্যাল ফিডব্যাক:' : 'Real-Time Clinical Check:'} {liveFeedback.overall_status}</span>
+                  {liveFeedback.is_empty_draft && (
+                    <span className="px-2 py-0.5 rounded-md bg-background/60 text-[11px] font-semibold">
+                      {bn ? 'খালি ম্যানুয়াল ওয়ার্কস্পেস — খাবার যুক্ত করুন' : 'Empty Manual Workspace — Add foods or apply suggestions'}
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono text-[11px]">
+                  {liveFeedback.macro_adequacy.calories}/{liveFeedback.macro_adequacy.target_calories} kcal ({liveFeedback.macro_adequacy.calorie_pct}%) •{' '}
+                  P {liveFeedback.macro_adequacy.protein_g}g ({liveFeedback.macro_adequacy.protein_pct}%) •{' '}
+                  C {liveFeedback.macro_adequacy.carbs_g}g ({liveFeedback.macro_adequacy.carbs_pct}%) •{' '}
+                  F {liveFeedback.macro_adequacy.fat_g}g ({liveFeedback.macro_adequacy.fat_pct}%)
+                </div>
+              </div>
+              {(liveFeedback.allergen_alerts_en.length > 0 ||
+                liveFeedback.red_food_alerts_en.length > 0 ||
+                liveFeedback.nutrient_cap_alerts_en.length > 0 ||
+                liveFeedback.medication_timing_alerts_en.length > 0) && (
+                <div className="text-[11px] space-y-0.5">
+                  {[
+                    ...liveFeedback.allergen_alerts_en,
+                    ...liveFeedback.red_food_alerts_en,
+                    ...liveFeedback.nutrient_cap_alerts_en,
+                    ...liveFeedback.medication_timing_alerts_en
+                  ].slice(0, 4).map((msg, idx) => (
+                    <div key={idx}>• {msg}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Candidate Suggestions Drawer for Manual Assisted & Hybrid */}
+            {(dietAuthoringMode === 'manual_assisted' || dietAuthoringMode === 'hybrid') && currentDayPlan && (
+              <div data-testid="diet-candidate-suggestions-panel" className="bg-card border border-primary/25 rounded-2xl p-4 space-y-2.5 shadow-subtle">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-bold text-foreground flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    <span>{bn ? `দিন ${activeDayNumber} — প্রস্তাবিত নিরাপদ খাদ্য ক্যান্ডিডেট (ক্লিক করে যুক্ত করুন)` : `Day ${activeDayNumber} — Assisted Clinical Food Candidates (Click to Apply)`}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {candidates.map(cand => {
+                    const targetMeal = currentDayPlan.meals.find(m => m.meal_type === cand.meal_slot) || currentDayPlan.meals[0];
+                    return (
+                      <div key={`${cand.meal_slot}_${cand.food_id}`} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-secondary/40 border border-border text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-foreground truncate">{bn ? cand.name_bn : cand.name_en}</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            {cand.meal_slot.replace('_', ' ')} • {cand.suggested_raw_grams}g ({cand.kcal_est} kcal, P {cand.protein_est_g}g) • {cand.traffic_status}
+                          </div>
+                        </div>
+                        {targetMeal && (
+                          <button
+                            type="button"
+                            data-testid={`btn-apply-candidate-${cand.meal_slot}-${cand.food_id}`}
+                            onClick={() => addDayMealItem(activeDayNumber, targetMeal.id, cand.food_id, cand.suggested_raw_grams)}
+                            className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold shrink-0 hover:bg-primary-hover"
+                          >
+                            + {bn ? 'যুক্ত' : 'Add'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ── Assessment Dirty Notification Banner ─────────────────────────────── */}
       {isDietPlanDirty && (
