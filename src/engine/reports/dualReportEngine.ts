@@ -38,6 +38,11 @@ import {
 import { R9PatientRecipeRecord } from '@/types/r9RecipeIntelligence';
 import { BANGLA_AFFORDABILITY_LABELS } from '@/engine/r9/affordabilityClassification';
 import { R8_BASELINE_FOODS } from '@/engine/r8/foodFoundation';
+import { computeRecipeAnalysis } from '@/engine/r8/recipeEngine';
+import {
+  computeDietChartSignature,
+  computeRecipeClinicalContextSignature,
+} from '@/engine/r9/personalizedRecipeIntelligence';
 import {
   calculateDayPlanMarketCost,
   computeFlexibleClinicalContextSignature,
@@ -1730,41 +1735,95 @@ export function buildPatientReportProjection(options: {
     });
   }
 
-  // R9-G: Patient-specific approved recipes (zero kcal / macro / biomarker leakage; excludes stale/draft)
+  // R9-G & R9-II/III: Patient-specific approved recipes (strict patient/visit/plan/clinical scoping & exact prescribed serving quantities)
   const allowRecipeGuide = Boolean(
     !options.r9Config?.clinician_only_analysis_mode &&
       (r9Sections?.recipe_and_prep_guide ?? false)
   );
   const foodNameMap = new Map<string, FoodItem>(R8_BASELINE_FOODS.map(f => [f.id, f]));
+  const livePlanSig = weeklyDietPlan ? computeDietChartSignature(weeklyDietPlan) : null;
+  const r7LiveForRecipes = evaluateR7LaboratoryIntelligence({
+    patient,
+    visitId: visitId || 'vis_current',
+  });
+  const r5LiveForRecipes =
+    r5NutritionContract || buildR5NutritionAdjustmentContract({ patient });
+  const liveRecipeCtxSig = computeRecipeClinicalContextSignature({
+    patient,
+    r5Contract: r5LiveForRecipes,
+    r7LabSummary: r7LiveForRecipes,
+  });
+
   const r9PatientRecipesGuide = allowRecipeGuide && options.patientRecipeHistory?.length
     ? options.patientRecipeHistory
-        .filter(
-          rec =>
-            rec.patient_id === patient.id &&
-            (!rec.visit_id || !visitId || rec.visit_id === visitId) &&
-            rec.is_approved &&
-            rec.status === 'approved' &&
-            rec.include_in_patient_report
-        )
-        .map(rec => ({
-          history_id: rec.history_id,
-          recipe_id: rec.recipe.recipe_id,
-          name_bn: rec.recipe.name_bn,
-          name_en: rec.recipe.name_en,
-          household_serving_bn: rec.recipe.household_serving_bn,
-          household_serving_en: rec.recipe.household_serving_en,
-          allocation_mode: rec.allocation_mode,
-          ingredients_display: rec.recipe.ingredients.map(ing => {
-            const f = foodNameMap.get(ing.food_id);
-            return {
-              name_bn: f?.name_bn || ing.food_id,
-              name_en: f?.name_en || ing.food_id,
-              raw_g: ing.raw_weight_g,
-            };
-          }),
-          guidance_bn: rec.recipe.guidance_bn,
-          guidance_en: rec.recipe.guidance_en,
-        }))
+        .filter(rec => {
+          if (!rec.patient_id || !patient.id || rec.patient_id !== patient.id) return false;
+          if (!rec.visit_id || !visitId || rec.visit_id !== visitId) return false;
+          if (!rec.is_approved || rec.status !== 'approved' || !rec.include_in_patient_report) return false;
+          if (!rec.approved_by || rec.approved_by.trim().length < 3 || !rec.approved_at) return false;
+          if (rec.approval_role === 'ASSISTANT_DIETITIAN') return false;
+          if (rec.clinical_context_signature && rec.clinical_context_signature !== liveRecipeCtxSig) return false;
+          if (rec.origin === 'diet_chart_derived' || rec.plan_id) {
+            if (!weeklyDietPlan || weeklyDietPlan.patient_id !== patient.id) return false;
+            if (rec.plan_id && weeklyDietPlan.plan_id !== rec.plan_id) return false;
+            if (rec.plan_version !== undefined && weeklyDietPlan.version !== rec.plan_version) return false;
+            if (livePlanSig && rec.source_diet_signature !== livePlanSig) return false;
+          }
+          const safetyCheck = computeRecipeAnalysis(rec.recipe, {
+            foods: R8_BASELINE_FOODS,
+            patient,
+            r5NutritionContract: r5LiveForRecipes,
+            trafficLight,
+          });
+          if (!safetyCheck.safety.is_safe_for_patient) return false;
+          return true;
+        })
+        .map(rec => {
+          const servingsBase =
+            typeof rec.recipe.servings === 'number' && Number.isFinite(rec.recipe.servings) && rec.recipe.servings > 0
+              ? rec.recipe.servings
+              : 1;
+          const prescribedServings =
+            typeof rec.prescribed_servings === 'number' && Number.isFinite(rec.prescribed_servings) && rec.prescribed_servings > 0
+              ? rec.prescribed_servings
+              : 1;
+          const scale = prescribedServings / servingsBase;
+          const scaledCookedYieldG =
+            typeof rec.recipe.final_cooked_yield_g === 'number' &&
+            Number.isFinite(rec.recipe.final_cooked_yield_g) &&
+            rec.recipe.final_cooked_yield_g > 0
+              ? Math.round(rec.recipe.final_cooked_yield_g * scale * 10) / 10
+              : undefined;
+
+          return {
+            history_id: rec.history_id,
+            recipe_id: rec.recipe.recipe_id,
+            name_bn: rec.recipe.name_bn,
+            name_en: rec.recipe.name_en,
+            prescribed_servings: prescribedServings,
+            cooked_yield_g: scaledCookedYieldG,
+            household_serving_bn:
+              prescribedServings !== 1
+                ? `${prescribedServings} × (${rec.recipe.household_serving_bn})`
+                : rec.recipe.household_serving_bn,
+            household_serving_en:
+              prescribedServings !== 1
+                ? `${prescribedServings} × (${rec.recipe.household_serving_en})`
+                : rec.recipe.household_serving_en,
+            allocation_mode: rec.allocation_mode,
+            ingredients_display: rec.recipe.ingredients.map(ing => {
+              const f = foodNameMap.get(ing.food_id);
+              const exactPatientRawG = Math.round(ing.raw_weight_g * scale * 10) / 10;
+              return {
+                name_bn: f?.name_bn || ing.food_id,
+                name_en: f?.name_en || ing.food_id,
+                raw_g: exactPatientRawG,
+              };
+            }),
+            guidance_bn: rec.recipe.guidance_bn,
+            guidance_en: rec.recipe.guidance_en,
+          };
+        })
     : undefined;
 
   return {

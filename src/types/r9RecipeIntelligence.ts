@@ -71,10 +71,13 @@ export interface R9PatientRecipeRecord {
   linked_meal_id?: string;
   linked_source_item_ids?: string[];
   allocation_ledger?: R9IngredientAllocationEntry[];
+  prescribed_servings?: number;
   status: R9PatientRecipeHistoryStatus;
   is_approved: boolean;
   approved_by?: string;
+  approval_role?: string;
   approved_at?: string;
+  clinical_context_signature?: string;
   stale_reason?: string;
   include_in_patient_report: boolean;
   created_at: string;

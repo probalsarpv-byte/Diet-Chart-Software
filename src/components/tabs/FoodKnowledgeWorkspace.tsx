@@ -64,6 +64,7 @@ const CORE_DISPLAY_NUTRIENTS = [
 export const FoodKnowledgeWorkspace: React.FC = () => {
   const {
     patient,
+    currentClinician,
     currentVisit,
     language,
     trafficLight,
@@ -932,7 +933,15 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
                             type="button"
                             data-testid="r9-approve-recipe-history-btn"
                             onClick={() => {
-                              approvePatientRecipeHistory(rec.history_id, 'DR_RECIPE_MD');
+                              if (!currentClinician?.name) {
+                                setRecipeActionMsg({ ok: false, text: 'Approval blocked: Licensed clinician sign-in required.' });
+                                return;
+                              }
+                              const approveRes = approvePatientRecipeHistory(rec.history_id, currentClinician.name);
+                              if (!approveRes.ok) {
+                                setRecipeActionMsg({ ok: false, text: approveRes.reason || 'Approval blocked.' });
+                                return;
+                              }
                               updateR9Config({
                                 report_sections: {
                                   ...activeR9Config.report_sections,
@@ -1256,7 +1265,7 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
                   max={4}
                   step={0.5}
                   value={prescribedServings}
-                  onChange={e => setPrescribedServings(Math.max(0.5, Number(e.target.value) || 1))}
+                  onChange={e => setPrescribedServings(Number(e.target.value))}
                   className="w-16 px-2 py-1.5 rounded-xl border border-border bg-background text-xs font-mono text-center"
                   title="Prescribed servings"
                 />

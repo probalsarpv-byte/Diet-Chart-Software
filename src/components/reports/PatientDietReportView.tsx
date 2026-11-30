@@ -788,10 +788,11 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                     <span>{bn ? rec.name_bn : rec.name_en}</span>
                     <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                       {bn ? rec.household_serving_bn : rec.household_serving_en}
+                      {rec.cooked_yield_g ? ` · ~${rec.cooked_yield_g}g` : ''}
                     </span>
                   </div>
                   <div className="text-[10px] text-slate-600 dark:text-slate-400">
-                    {bn ? 'উপকরণ: ' : 'Ingredients: '}
+                    {bn ? 'উপকরণ (রোগীর নির্ধারিত পরিমাণ): ' : 'Ingredients (Prescribed Patient Portion): '}
                     {rec.ingredients_display.map((i: any) => `${bn ? i.name_bn : i.name_en} (${i.raw_g}g)`).join(', ')}
                   </div>
                   <div className="text-slate-700 dark:text-slate-300 print:text-black">
