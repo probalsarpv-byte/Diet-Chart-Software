@@ -637,9 +637,16 @@ export function computeR7DerivedBiomarkers(options: {
     const ins = getUsable('fasting_insulin');
     const onExogenousInsulin =
       (patient.medication_records || []).some(
-        m => m.status === 'active' && (m.generic_name || '').toLowerCase().includes('insulin')
+        m => m.status === 'active' &&
+          ['insulin', 'glargine', 'detemir', 'degludec', 'aspart', 'lispro', 'glulisine', 'isophane', 'nph', 'mixtard', 'novomix'].some(k =>
+            `${m.generic_name || ''} ${m.brand_name || ''}`.toLowerCase().includes(k)
+          )
       ) ||
-      (patient.active_medications || []).some(m => m.toLowerCase().includes('insulin'));
+      (patient.active_medications || []).some(m =>
+        ['insulin', 'glargine', 'detemir', 'degludec', 'aspart', 'lispro', 'glulisine', 'isophane', 'nph', 'mixtard', 'novomix'].some(k =>
+          (m || '').toLowerCase().includes(k)
+        )
+      );
 
     if (fbg && ins) {
       const sameEpisode = datesCompatibleForRatio(fbg.collection_datetime, ins.collection_datetime, 0, {

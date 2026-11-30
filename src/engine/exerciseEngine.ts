@@ -18,6 +18,8 @@ import {
   ExerciseCategory, 
   ExerciseIntensity 
 } from '@/types/r4Protocol';
+import { resolveUnifiedPatientMedications } from './canonicalMedicationReconciliation';
+import { analyzeCombinedDiabetesMedications } from './r5InsulinEngine';
 
 export function generateExerciseProtocol(patient: PatientProfile): ExerciseProtocol {
   const items: ExerciseItem[] = [];
@@ -28,7 +30,14 @@ export function generateExerciseProtocol(patient: PatientProfile): ExerciseProto
   const isElderly = age >= 65;
   const isPediatric = age < 18;
   const conditions = patient.selected_conditions || [];
-  const activeMeds = (patient.active_medications || []).map(m => (m || '').toLowerCase());
+  const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const activeMeds = Array.from(
+    new Set([
+      ...(patient.active_medications || []).map(m => (m || '').toLowerCase()),
+      ...unifiedMeds.active_search_tokens
+    ].filter(Boolean))
+  );
+  const diabetesRisk = analyzeCombinedDiabetesMedications(unifiedMeds.active_records);
   const populationGroup = patient.population_group || 'adult_standard';
   const labs = patient.labs || {};
 
@@ -43,8 +52,15 @@ export function generateExerciseProtocol(patient: PatientProfile): ExerciseProto
 
   const hasHeartFailure = confirmedConds.some(c => c.includes('heart_failure') || c.includes('chf'));
 
-  const onInsulin = activeMeds.some(m => m.includes('insulin')) || Boolean(patient.clinical_safety?.insulin_treatment);
-  const onSulfonylurea = activeMeds.some(m => m.includes('gliclazide') || m.includes('glimepiride') || m.includes('glipizide')) || Boolean(patient.clinical_safety?.sulfonylurea_treatment);
+  const onInsulin =
+    diabetesRisk.active_classes.includes('insulin') ||
+    activeMeds.some(m => ['insulin', 'glargine', 'detemir', 'degludec', 'aspart', 'lispro', 'glulisine', 'isophane', 'nph'].some(k => m.includes(k))) ||
+    Boolean(patient.clinical_safety?.insulin_treatment);
+  const onSulfonylurea =
+    diabetesRisk.active_classes.includes('sulfonylurea') ||
+    diabetesRisk.active_classes.includes('meglitinide') ||
+    activeMeds.some(m => ['gliclazide', 'glimepiride', 'glipizide', 'glibenclamide', 'repaglinide', 'nateglinide'].some(k => m.includes(k))) ||
+    Boolean(patient.clinical_safety?.sulfonylurea_treatment);
   const hasHypoglycemiaRisk = onInsulin || onSulfonylurea;
 
   const hasSevereRenal = conditions.includes('ckd_stage_1_3b') || 

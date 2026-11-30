@@ -268,28 +268,108 @@ export interface R5MedicationRecord {
   verified_by?: string;
   verified_at?: string;
   notes?: string;
+  // R9.1 Unified Reconciliation & Multi-Insulin Metadata
+  active_ingredients?: string[];
+  is_combination_product?: boolean;
+  insulin_class?: 'basal' | 'bolus_rapid' | 'bolus_regular' | 'nph' | 'premixed' | 'pump_rapid' | 'unknown';
+  meal_timing_instruction?: string;
+  prescribed_units?: number;
+  total_daily_units?: number;
+  requires_reconciliation?: boolean;
+  reconciliation_notes?: string[];
 }
 
 // ── 6. Insulin-Aware Nutrition Regimen ──────────────────────────────
 export type InsulinRegimenType =
   | 'basal_only'
+  | 'nph_only'
   | 'rapid_acting_mealtime'
   | 'regular_insulin'
   | 'nph_intermediate'
   | 'premixed_fixed_ratio'
+  | 'basal_plus_regular'
+  | 'nph_plus_rapid'
+  | 'nph_plus_regular'
   | 'basal_bolus_multiple_daily_injections'
   | 'fixed_dose_mealtime'
   | 'flexible_carb_ratio_bolus'
   | 'continuous_subcutaneous_insulin_pump'
-  | 'automated_insulin_delivery';
+  | 'automated_insulin_delivery'
+  | 'mixed_unknown_requires_reconciliation';
+
+export interface IndividualInsulinExposure {
+  record_id: string;
+  formulation_name: string;
+  generic_name: string;
+  brand_name?: string;
+  insulin_class: 'basal' | 'bolus_rapid' | 'bolus_regular' | 'nph' | 'premixed' | 'pump_rapid' | 'unknown';
+  administration_times: string[];
+  is_timing_unknown: boolean;
+  prescribed_dose?: string;
+  prescribed_units?: number;
+  frequency?: string;
+  relationship_to_meals: R5MedicationRecord['relationship_to_meals'];
+  timing_relative_to_meal: 'immediate_pre_meal' | '15_min_pre_meal' | '30_min_pre_meal' | 'post_meal' | 'bedtime' | 'unknown';
+  verification_status: R5MedicationRecord['verification_status'];
+  unknown_formulation: boolean;
+}
+
+export interface InsulinAdministrationEvent {
+  record_id: string;
+  formulation_name: string;
+  insulin_class: IndividualInsulinExposure['insulin_class'];
+  time: string;
+  is_timing_unknown: boolean;
+  meal_slot_hint?: 'breakfast' | 'lunch' | 'dinner' | 'bedtime' | 'unspecified';
+  prescribed_units?: number;
+}
+
+export type DiabetesMedicationClass =
+  | 'insulin'
+  | 'sulfonylurea'
+  | 'meglitinide'
+  | 'sglt2_inhibitor'
+  | 'glp1_agonist'
+  | 'dual_gip_glp1_agonist'
+  | 'dpp4_inhibitor'
+  | 'biguanide_metformin'
+  | 'thiazolidinedione'
+  | 'alpha_glucosidase_inhibitor';
+
+export interface CombinedMedicationMetabolicRisk {
+  active_classes: DiabetesMedicationClass[];
+  active_agents: Array<{
+    record_id: string;
+    ingredient: string;
+    drug_class: DiabetesMedicationClass;
+    source_drug_name: string;
+    verification_status: R5MedicationRecord['verification_status'];
+  }>;
+  hypoglycemia_risk_tier: 'none' | 'low' | 'moderate' | 'high' | 'critical';
+  ketoacidosis_euglycemic_risk: boolean;
+  hydration_requirement_increase: boolean;
+  gi_appetite_suppression_risk: boolean;
+  fluid_retention_caution: boolean;
+  agi_sucrose_rescue_warning: boolean;
+  meal_carbohydrate_consistency_required: boolean;
+  prolonged_fasting_contraindicated: boolean;
+  clinical_coordination_required: boolean;
+  combination_agents_decomposed: Array<{
+    record_id: string;
+    brand_or_generic: string;
+    ingredients: string[];
+  }>;
+  guidance_en: string[];
+  guidance_bn: string[];
+}
 
 export interface InsulinRegimenContext {
   active: boolean;
   regimen_type: InsulinRegimenType;
-  formulation_name: string;           // e.g. "Insulin Glargine (Lantus 100 U/mL)"
+  formulation_name: string;           // Summary label preserving all products
   prescribed_units?: number;
   administration_time?: string;
-  timing_relative_to_meal?: 'immediate_pre_meal' | '15_min_pre_meal' | 'post_meal' | 'bedtime';
+  timing_relative_to_meal?: 'immediate_pre_meal' | '15_min_pre_meal' | '30_min_pre_meal' | 'post_meal' | 'bedtime' | 'unknown';
   is_fixed_meal_dosing: boolean;
   prescriber_icr?: number;            // Insulin-to-Carb Ratio (1 unit per X grams carb) - NEVER INVENTED!
   prescriber_isf?: number;            // Insulin Sensitivity Factor (1 unit lowers BG by X mg/dL)
@@ -298,6 +378,16 @@ export interface InsulinRegimenContext {
   fast_acting_carbs_mandate: boolean; // Mandates 15-20g rapid glucose on hand
   required_action_summary_en: string;
   required_action_summary_bn: string;
+  // R9.1 Multiple Insulin Exposure Fidelity
+  insulin_products?: IndividualInsulinExposure[];
+  administration_events?: InsulinAdministrationEvent[];
+  unknown_formulation_detected?: boolean;
+  unknown_timing_detected?: boolean;
+  requires_clinical_reconciliation?: boolean;
+  fasting_contraindicated?: boolean;
+  carbohydrate_consistency_mandate?: boolean;
+  prescriber_coordination_required?: boolean;
+  glucose_monitoring_cadence?: string;
 }
 
 // ── 7. Comprehensive Medication-Nutrition Interaction Rules ────────
@@ -472,11 +562,29 @@ export interface R5NutritionAdjustmentContract {
     guideline_en?: string;
   }[];
   meal_schedule_rules: {
-    timing_buffers: { trigger_event: string; buffer_hours: number; description: string }[];
+    timing_buffers: {
+      id?: string;
+      trigger_event: string;
+      target_event?: string;
+      buffer_hours: number;
+      buffer_minutes?: number;
+      severity?: 'critical' | 'high' | 'moderate';
+      description: string;
+      description_bn?: string;
+    }[];
     fasting_eligible: boolean;
     fasting_contraindication_reasons: string[];
     default_fasting_schedule?: '12_12' | '14_10' | '16_8' | 'none';
   };
+  reconciled_medications?: {
+    active_count: number;
+    unverified_count: number;
+    legacy_fallback_used: boolean;
+    missing_reconciliation_items: string[];
+    decomposed_ingredients: string[];
+  };
+  insulin_regimen?: InsulinRegimenContext;
+  diabetes_medications_risk?: CombinedMedicationMetabolicRisk;
   lab_safety_context?: {
     potassium_state: 'available_verified' | 'available_unverified' | 'conflicting' | 'invalid' | 'pending' | 'unavailable';
     serum_potassium_mmol_l?: number;

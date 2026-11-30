@@ -233,13 +233,32 @@ export function resolveConflicts(
       });
     }
 
-    // 3. Drug-Food Interaction Check
+    // 3. Drug-Food Interaction Check (Unified CYP3A4 & Reconciled Medication Fidelity)
+    const reconciledIngs = (r5NutritionContract?.reconciled_medications?.decomposed_ingredients || []).map(norm);
+    const hasExplicitNonCypStatinOnly =
+      reconciledIngs.some(g => ['rosuvastatin', 'pravastatin', 'fluvastatin', 'pitavastatin'].some(k => g.includes(k))) &&
+      !reconciledIngs.some(g => ['atorvastatin', 'simvastatin', 'lovastatin'].some(k => g.includes(k)));
+
     for (const med of activeMedicines) {
+      const medGenericNorm = norm(med.generic_name);
+      const isNonCypStatinRecord =
+        (medGenericNorm.includes('rosuvastatin') || medGenericNorm.includes('pravastatin')) &&
+        !medGenericNorm.includes('atorvastatin') &&
+        !medGenericNorm.includes('simvastatin') &&
+        !medGenericNorm.includes('lovastatin');
+
       for (const inter of med.food_interactions) {
         const target = norm(inter.food_or_group);
         let matches = false;
         if (target.includes('grapefruit') && (foodText.includes('grapefruit') || foodText.includes('বাতাবি') || foodText.includes('জাম্বুরা'))) {
-          matches = true;
+          // Do not over-restrict grapefruit for non-CYP3A4 statins (e.g., Rosuvastatin / Pravastatin)
+          if (med.id === 'med_statin' && (hasExplicitNonCypStatinOnly || isNonCypStatinRecord)) {
+            matches = false;
+          } else if (isNonCypStatinRecord) {
+            matches = false;
+          } else {
+            matches = true;
+          }
         } else if (target.includes('alcohol') && foodText.includes('alcohol')) {
           matches = true;
         } else if (target.includes('potassium') && food.tags.includes('high_potassium') && inter.action === 'caution_hyperkalemia') {

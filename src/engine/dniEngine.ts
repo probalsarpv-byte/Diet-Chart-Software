@@ -13,6 +13,7 @@ import {
 } from '../types';
 import medicinesData from '../data/medicines.json';
 import supplementsData from '../data/supplements.json';
+import { resolveUnifiedPatientMedications } from './canonicalMedicationReconciliation';
 
 export interface DNIEngineResult {
   depletions: {
@@ -137,10 +138,18 @@ export function evaluateDNIAndTimeline(
   const candidateSupplementsMap = new Map<string, CandidateSupplement>();
   const criticalWarnings: { warning_bn: string; warning_en: string }[] = [];
 
-  // 1. Deduplicate active medications
-  const normalizedMedsInput = Array.from(new Set(
-    (patient.active_medications || []).map(m => (m || '').trim().toLowerCase()).filter(Boolean)
-  ));
+  // 1. Resolve canonical R5 medication records (decomposing combos & preserving legacy fallback if needed)
+  const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const tokenCandidates: string[] = [];
+  for (const r of unifiedMeds.active_records) {
+    if (r.id) tokenCandidates.push(r.id.toLowerCase());
+    if (r.generic_name) tokenCandidates.push(r.generic_name.toLowerCase());
+    if (r.brand_name) tokenCandidates.push(r.brand_name.toLowerCase());
+    for (const ing of r.active_ingredients || []) {
+      tokenCandidates.push(ing.toLowerCase());
+    }
+  }
+  const normalizedMedsInput = Array.from(new Set(tokenCandidates.map(m => (m || '').trim().toLowerCase()).filter(Boolean)));
 
   const activeMeds: MedicineItem[] = [];
   const seenGenericNames = new Set<string>();
@@ -154,10 +163,10 @@ export function evaluateDNIAndTimeline(
         userMed === genericLower ||
         userMed.includes(genericLower) ||
         genericLower.includes(userMed) ||
-        genericParts.some(p => p === userMed || p.includes(userMed) || userMed.includes(p)) ||
+        genericParts.some(p => p.length > 2 && (p === userMed || p.includes(userMed) || userMed.includes(p))) ||
         m.brand_names_bd.some(b => {
           const bLower = b.toLowerCase();
-          return userMed === bLower || userMed.includes(bLower) || bLower.includes(userMed);
+          return userMed === bLower || (bLower.length > 2 && (userMed.includes(bLower) || bLower.includes(userMed)));
         })
       );
     });

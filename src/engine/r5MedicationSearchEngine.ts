@@ -50,14 +50,30 @@ const CLINICAL_RULE_COVERAGE_MAP: Record<string, R5RuleCoverageStatus> = {
   'insulin detemir': 'fully_covered',
   'insulin degludec': 'fully_covered',
   'biphasic isophane insulin': 'fully_covered',
+  'biphasic insulin aspart': 'fully_covered',
+  'biphasic insulin lispro': 'fully_covered',
+  'insulin nph': 'fully_covered',
+  'isophane insulin': 'fully_covered',
+  'insulin regular': 'fully_covered',
+  'insulin glulisine': 'fully_covered',
   'dapagliflozin': 'fully_covered',
   'empagliflozin': 'fully_covered',
   'canagliflozin': 'fully_covered',
   'semaglutide': 'fully_covered',
   'liraglutide': 'fully_covered',
+  'dulaglutide': 'fully_covered',
+  'tirzepatide': 'fully_covered',
+  'exenatide': 'fully_covered',
   'sitagliptin': 'partially_covered',
   'linagliptin': 'partially_covered',
   'vildagliptin': 'partially_covered',
+  'saxagliptin': 'partially_covered',
+  'alogliptin': 'partially_covered',
+  'repaglinide': 'fully_covered',
+  'nateglinide': 'fully_covered',
+  'pioglitazone': 'fully_covered',
+  'acarbose': 'fully_covered',
+  'miglitol': 'fully_covered',
   'levothyroxine': 'fully_covered',
   'levothyroxine sodium': 'fully_covered',
   'carbimazole': 'partially_covered',
@@ -462,7 +478,11 @@ export function normalizeMedicationRecord(rec: any): R5MedicationRecord {
     source: rec.source || 'clinician_entry',
     verified_by: rec.verified_by,
     verified_at: rec.verified_at,
-    notes: rec.notes
+    notes: rec.notes,
+    active_ingredients: Array.isArray(rec.active_ingredients) && rec.active_ingredients.length > 0
+      ? rec.active_ingredients
+      : generic.split('+').map((s: string) => s.trim().toLowerCase()).filter(Boolean),
+    is_combination_product: generic.includes('+') || (Array.isArray(rec.active_ingredients) && rec.active_ingredients.length > 1)
   };
 }
 

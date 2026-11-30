@@ -14,6 +14,7 @@
 import supplementsCatalog from '@/data/supplements.json';
 import medicinesCatalog from '@/data/medicines.json';
 import { PatientProfile, SupplementOverlapWarning } from '@/types';
+import { resolveUnifiedPatientMedications } from './canonicalMedicationReconciliation';
 import { 
   SupplementProtocolItem, 
   EvidenceGrade, 
@@ -394,7 +395,13 @@ export function checkAdvancedSupplementOverlaps(
  */
 export function generateCandidateSupplements(patient: PatientProfile): SupplementProtocolItem[] {
   const items: SupplementProtocolItem[] = [];
-  const activeMeds = (patient.active_medications || []).map(m => (m || '').toLowerCase());
+  const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const activeMeds = Array.from(
+    new Set([
+      ...(patient.active_medications || []).map(m => (m || '').toLowerCase()),
+      ...unifiedMeds.active_search_tokens
+    ].filter(Boolean))
+  );
   const conditions = patient.selected_conditions || [];
 
   const catalog = supplementsCatalog as any[];

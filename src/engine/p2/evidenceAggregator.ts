@@ -4,6 +4,7 @@
 
 import { PatientProfile } from '../../types';
 import { ClinicalObservation, FunctionalDomain } from './types';
+import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconciliation';
 
 // ─── Domain tag map ───────────────────────────────────────────────
 const TAG_DOMAIN_MAP: Record<string, FunctionalDomain[]> = {
@@ -157,27 +158,30 @@ export function aggregateEvidence(
     });
   }
 
-  // ── Medications ────────────────────────────────────────────────
-  const hepatotoxicMeds = ['methotrexate', 'isoniazid', 'statins', 'paracetamol_high_dose'];
-  const nutrientDepletingMeds = ['metformin', 'ppi', 'omeprazole', 'esomeprazole', 'pantoprazole', 'atorvastatin', 'rosuvastatin'];
-  const giAffectingMeds = ['metformin', 'nsaid', 'ibuprofen', 'diclofenac', 'antibiotics', 'iron_supplement'];
+  // ── Medications (Unified canonical R5 + combo decomposition + legacy fallback) ──
+  const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const hepatotoxicMeds = ['methotrexate', 'isoniazid', 'statin', 'atorvastatin', 'rosuvastatin', 'simvastatin', 'paracetamol_high_dose'];
+  const nutrientDepletingMeds = ['metformin', 'ppi', 'omeprazole', 'esomeprazole', 'pantoprazole', 'rabeprazole', 'atorvastatin', 'rosuvastatin', 'simvastatin'];
+  const giAffectingMeds = ['metformin', 'nsaid', 'ibuprofen', 'diclofenac', 'naproxen', 'antibiotics', 'ciprofloxacin', 'doxycycline', 'iron_supplement', 'semaglutide', 'liraglutide', 'tirzepatide'];
 
-  for (const med of patient.active_medications) {
-    const medLower = med.toLowerCase();
+  for (const medRec of unifiedMeds.active_records) {
+    const label = medRec.brand_name ? `${medRec.brand_name} (${medRec.generic_name})` : medRec.generic_name;
+    const medLower = `${medRec.generic_name || ''} ${medRec.brand_name || ''} ${(medRec.active_ingredients || []).join(' ')}`.toLowerCase();
     const tags: string[] = ['medication'];
     if (hepatotoxicMeds.some((h) => medLower.includes(h))) tags.push('hepatotoxic_medication');
     if (nutrientDepletingMeds.some((n) => medLower.includes(n))) tags.push('nutrient_depleting_medication');
     if (giAffectingMeds.some((g) => medLower.includes(g))) tags.push('gi_affecting_medication');
 
+    const isVerified = medRec.verification_status === 'clinician_verified' || medRec.verification_status === 'prescription_documented';
     add({
-      id: makeId(patient.id, 'medication', med),
+      id: makeId(patient.id, 'medication', `${medRec.id}_${label}`),
       patientId: patient.id,
       visitId,
       category: 'medication',
-      observedValue: med,
+      observedValue: label,
       date,
-      dataSource: 'clinician_recorded',
-      verificationStatus: 'clinician_verified',
+      dataSource: isVerified ? 'clinician_recorded' : 'patient_reported',
+      verificationStatus: isVerified ? 'clinician_verified' : 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
@@ -186,11 +190,10 @@ export function aggregateEvidence(
   // ── Lab values ─────────────────────────────────────────────────
   const labs = patient.labs;
 
-  const onExogenousInsulin =
-    (patient.medication_records || []).some(
-      m => m.status === 'active' && (m.generic_name || '').toLowerCase().includes('insulin')
-    ) ||
-    (patient.active_medications || []).some(m => m.toLowerCase().includes('insulin'));
+  const onExogenousInsulin = unifiedMeds.active_ingredient_tokens.some(t => t.includes('insulin')) ||
+    unifiedMeds.active_search_tokens.some(t =>
+      ['insulin', 'glargine', 'detemir', 'degludec', 'aspart', 'lispro', 'glulisine', 'isophane', 'nph'].some(k => t.includes(k))
+    );
 
   if (!onExogenousInsulin && labs.homa_ir !== undefined) {
     // Legacy scalar patient.labs.homa_ir lacks R7 paired-fasting & episode provenance: NEVER stamp 'lab_confirmed'

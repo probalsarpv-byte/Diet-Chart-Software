@@ -21,6 +21,8 @@ import {
 } from './types';
 import { ClinicalAssessment } from '../../types/assessment';
 import { interpretGlucoseMarker } from '../assessment/p2HandoffAdapter';
+import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconciliation';
+import { analyzeCombinedDiabetesMedications } from '../r5InsulinEngine';
 
 export function buildClinicalHealthAssessmentReport(params: {
   patient: PatientProfile;
@@ -294,31 +296,43 @@ export function buildClinicalHealthAssessmentReport(params: {
     missingInformation,
   };
 
-  // Section J: Medication Review
+  // Section J: Medication Review (Unified R5 canonical records + combo decomposition + legacy unverified fallback)
   const safetyConsiderations: string[] = [];
   const depletionRisks: string[] = [];
+  const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const diabetesRisk = analyzeCombinedDiabetesMedications(unifiedMeds.active_records);
+  const displayMedList: string[] =
+    unifiedMeds.active_records.length > 0
+      ? unifiedMeds.active_records.map(r => (r.brand_name ? `${r.brand_name} (${r.generic_name})` : r.generic_name))
+      : patient.active_medications || [];
 
-  for (const med of patient.active_medications) {
-    const medLower = med.toLowerCase();
+  for (const r of unifiedMeds.active_records) {
+    const medLower = `${r.generic_name || ''} ${r.brand_name || ''} ${(r.active_ingredients || []).join(' ')}`.toLowerCase();
     if (/metformin/i.test(medLower)) {
       depletionRisks.push('Metformin impairs ileal absorption of Vitamin B12; periodic B12 monitoring and supplementation warranted.');
       safetyConsiderations.push('Take with or immediately after meals to reduce gastrointestinal side effects.');
     }
-    if (/omeprazole|esomeprazole|pantoprazole|rabeprazole/i.test(medLower)) {
+    if (/omeprazole|esomeprazole|pantoprazole|rabeprazole|lansoprazole/i.test(medLower)) {
       depletionRisks.push('Proton Pump Inhibitors induce gastric hypochlorhydria, reducing extraction of dietary Vitamin B12, non-heme iron, magnesium, and calcium.');
       safetyConsiderations.push('Evaluate clinical indication for deprescribing or stepwise taper to prevent chronic malabsorption.');
     }
-    if (/statin|atorvastatin|rosuvastatin/i.test(medLower)) {
+    if (/atorvastatin|simvastatin|lovastatin/i.test(medLower)) {
+      depletionRisks.push('HMG-CoA reductase inhibition co-depletes endogenous Coenzyme Q10 (ubiquinone) synthesis; CYP3A4 statin requires avoiding regular grapefruit/pomelo.');
+      safetyConsiderations.push('Monitor for statin-associated muscle symptoms (SAMS) and liver transaminases.');
+    } else if (/rosuvastatin|pravastatin|fluvastatin|pitavastatin|statin/i.test(medLower)) {
       depletionRisks.push('HMG-CoA reductase inhibition co-depletes endogenous Coenzyme Q10 (ubiquinone) synthesis.');
       safetyConsiderations.push('Monitor for statin-associated muscle symptoms (SAMS) and liver transaminases.');
     }
-    if (/insulin|gliclazide|glimepiride|glipizide/i.test(medLower)) {
-      safetyConsiderations.push('HIGH RISK: Hypoglycemic medication requires strictly timed carbohydrate intake. Prolonged fasting or sudden carbohydrate restriction contraindicated.');
+    if (/levothyroxine|thyroxine|eltroxin|thyrox/i.test(medLower)) {
+      safetyConsiderations.push('Levothyroxine: take on empty stomach upon waking with plain water >=60 min before breakfast/coffee and >=4 hours apart from calcium/iron/magnesium.');
     }
+  }
+  for (const g of diabetesRisk.guidance_en) {
+    if (!safetyConsiderations.includes(g)) safetyConsiderations.push(g);
   }
 
   const sectionJ_medicationReview = {
-    medications: patient.active_medications,
+    medications: displayMedList,
     safetyConsiderations,
     depletionRisks,
   };

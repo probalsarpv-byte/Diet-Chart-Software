@@ -39,6 +39,8 @@ import { evaluateMealScheduleTiming } from '../clinical-safety/mealTimingEngine'
 import { aggregateMealItemsNutrients } from './r8/foodFoundation';
 import { evaluateDailyPlanConstraints } from './r8/substitutionEngine';
 import { R5NutritionAdjustmentContract } from '../types/r5Systems';
+import { resolveUnifiedPatientMedications } from './canonicalMedicationReconciliation';
+import { analyzeCombinedDiabetesMedications, analyzeInsulinRegimen } from './r5InsulinEngine';
 import foodsData from '../data/foods.json';
 
 const defaultFoods = foodsData as FoodItem[];
@@ -430,6 +432,13 @@ export function generateMealsForDay(
   const isFastingContraindicated = !fastingCheck.eligibility.is_eligible_for_fasting || 
     fastingCheck.safetyResults.some(r => r.decision === 'HARD_STOP');
 
+  // 1b. Reconciled medication & insulin/secretagogue coordination (R9.1 W26-W29)
+  const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const insulinCtx = analyzeInsulinRegimen(unifiedMeds.active_records);
+  const diabetesMedRisk = analyzeCombinedDiabetesMedications(unifiedMeds.active_records);
+  const requiresConsistentMeals =
+    insulinCtx.has_insulin || diabetesMedRisk.meal_carbohydrate_consistency_required;
+
   // 2. Determine Meal Structure
   let structure: '3_meals' | '3_meals_1_snack' | '5_meals_traditional' | 'intermittent_fasting_16_8' = '3_meals_1_snack';
 
@@ -438,10 +447,10 @@ export function generateMealsForDay(
     const hasBreakfast = existingDayMeals.some(m => m.meal_type === 'breakfast');
     const hasSnack = existingDayMeals.some(m => m.meal_type === 'evening_snack' || m.meal_type === 'mid_morning');
     if (!hasBreakfast && existingDayMeals.some(m => m.meal_type === 'lunch')) {
-      if (isExplicitFastingPrescribed && !isFastingContraindicated) {
+      if (isExplicitFastingPrescribed && !isFastingContraindicated && !requiresConsistentMeals) {
         structure = 'intermittent_fasting_16_8';
       } else {
-        structure = (pref === '3_meals') ? '3_meals' : '3_meals_1_snack';
+        structure = (pref === '3_meals' && !requiresConsistentMeals) ? '3_meals' : '3_meals_1_snack';
       }
     } else if (hasMorning) {
       structure = '5_meals_traditional';
@@ -452,13 +461,15 @@ export function generateMealsForDay(
     }
   } else {
     if (isExplicitFastingPrescribed) {
-      if (isFastingContraindicated) {
+      if (isFastingContraindicated || requiresConsistentMeals) {
         structure = '3_meals_1_snack'; // Override to safe regular schedule
       } else {
         structure = 'intermittent_fasting_16_8';
       }
     } else if (pref === '3_meals') {
-      structure = '3_meals';
+      structure = requiresConsistentMeals && insulinCtx.regimen_context.is_fixed_meal_dosing
+        ? '3_meals_1_snack'
+        : '3_meals';
     } else if (pref === '3_meals_1_snack') {
       structure = '3_meals_1_snack';
     } else if (patient.dietary_preferences?.include_morning_protocol === true) {
@@ -1791,6 +1802,24 @@ export function evaluateWeeklyPlanClinicalSafety(
       dayNotes.push(msg);
       if (!unresolvedHardStops.includes(msg)) {
         unresolvedHardStops.push(msg);
+      }
+    }
+
+    // R9.1 W26-W29: Insulin / Hypoglycemic Secretagogue Carbohydrate Consistency & Timing Buffer Check
+    if (effectiveR5Contract?.nutrient_constraints?.carbohydrate_consistency_required || effectiveR5Contract?.insulin_regimen?.active) {
+      const breakfastSlot = (day.meals || []).find(m => m.meal_type === 'breakfast');
+      const lunchSlot = (day.meals || []).find(m => m.meal_type === 'lunch');
+      const dinnerSlot = (day.meals || []).find(m => m.meal_type === 'dinner');
+      if (!breakfastSlot && (effectiveR5Contract.insulin_regimen?.fasting_contraindicated || effectiveR5Contract.diabetes_medications_risk?.prolonged_fasting_contraindicated)) {
+        const msg = `Day ${day.day_number}: Breakfast omitted despite active insulin/secretagogue therapy requiring consistent carbohydrate coverage.`;
+        dayNotes.push(msg);
+        if (!unresolvedHardStops.includes(msg)) {
+          unresolvedHardStops.push(msg);
+        }
+      } else if ((breakfastSlot && (breakfastSlot.meal_carbs_g || 0) < 10) || (lunchSlot && (lunchSlot.meal_carbs_g || 0) < 10) || (dinnerSlot && (dinnerSlot.meal_carbs_g || 0) < 10)) {
+        dayNotes.push(
+          `Day ${day.day_number}: Main meal has very low carbohydrate content (<10g) while on hypoglycemic/insulin therapy; verify prandial dose & carb match.`
+        );
       }
     }
 

@@ -78,13 +78,13 @@ export const R7_DNI_RULE_METADATA: Record<string, R7DniRuleMetadata> = {
     rule_id: 'RULE_LEVOTHYROXINE_MINERAL_TIMING',
     affected_nutrient_ids: ['calcium', 'iron', 'magnesium', 'zinc'],
     affected_nutrient_labels: ['Calcium', 'Iron', 'Magnesium', 'Zinc'],
-    interaction_mechanism: 'Intraluminal chelation and gastric pH changes reduce oral levothyroxine absorption by 20-40%.',
+    interaction_mechanism: 'Food/coffee reduces gastric absorption within 60 minutes, while polyvalent cations (Ca, Fe, Mg, Zn) chelate oral levothyroxine requiring >=4.0h separation.',
     route_applicability: ['oral'],
-    timing_requirements: 'Fasting waking administration >=4.0 hours apart from Ca, Fe, Mg, Zn, or soy.',
+    timing_requirements: 'Fasting waking administration with plain water >=60 minutes before breakfast/food/coffee AND >=4.0 hours apart from Ca, Fe, Mg, Zn, or soy.',
     relevant_lab_markers: ['tsh', 'free_t4', 'free_t3'],
     evidence_grade: 'A',
     evidence_id: 'DAILYMED_SPL_CURRENT',
-    rule_version: 'r7.1'
+    rule_version: 'r9.1'
   },
   RULE_CORTICOSTEROID_METABOLIC: {
     rule_id: 'RULE_CORTICOSTEROID_METABOLIC',
@@ -152,7 +152,74 @@ export const R7_DNI_RULE_METADATA: Record<string, R7DniRuleMetadata> = {
     relevant_lab_markers: ['total_cholesterol', 'ldl_c', 'alt'],
     evidence_grade: 'C',
     evidence_id: 'AHA_ACC_LIPIDS_2018',
-    rule_version: 'r7.1'
+    rule_version: 'r9.1'
+  },
+  RULE_STATIN_CYP3A4_GRAPEFRUIT: {
+    rule_id: 'RULE_STATIN_CYP3A4_GRAPEFRUIT',
+    affected_nutrient_ids: ['cyp3a4_grapefruit'],
+    affected_nutrient_labels: ['Grapefruit / Pomelo (CYP3A4)'],
+    interaction_mechanism: 'Furanocoumarins selectively inhibit intestinal CYP3A4, elevating systemic exposure of CYP3A4-metabolized statins (atorvastatin, simvastatin, lovastatin), unlike non-CYP3A4 statins (rosuvastatin, pravastatin).',
+    route_applicability: ['oral'],
+    timing_requirements: 'Avoid regular grapefruit/pomelo/grapefruit juice during atorvastatin, simvastatin, or lovastatin therapy.',
+    relevant_lab_markers: ['alt', 'ast', 'total_cholesterol', 'ldl_c'],
+    evidence_grade: 'A',
+    evidence_id: 'DAILYMED_SPL_CURRENT',
+    rule_version: 'r9.1'
+  },
+  RULE_GLP1_GIP_APPETITE_HYDRATION: {
+    rule_id: 'RULE_GLP1_GIP_APPETITE_HYDRATION',
+    affected_nutrient_ids: ['fluid', 'protein', 'carbohydrate_timing'],
+    affected_nutrient_labels: ['Hydration', 'Lean Protein Floor', 'Small Balanced Meals'],
+    interaction_mechanism: 'GLP-1/GIP receptor activation slows gastric emptying and blunts appetite, increasing nausea, dehydration, and lean-mass loss risk.',
+    route_applicability: ['subcutaneous', 'oral', 'all'],
+    relevant_lab_markers: ['creatinine', 'egfr', 'hba1c', 'albumin'],
+    evidence_grade: 'A',
+    evidence_id: 'ADA_STANDARDS_2026',
+    rule_version: 'r9.1'
+  },
+  RULE_MEGLITINIDE_MEAL_COORDINATED: {
+    rule_id: 'RULE_MEGLITINIDE_MEAL_COORDINATED',
+    affected_nutrient_ids: ['carbohydrate_timing'],
+    affected_nutrient_labels: ['Meal-Coordinated Carbohydrate'],
+    interaction_mechanism: 'Rapid short-acting beta-cell insulin secretagogues must ONLY be taken immediately (0-30 min) before a carbohydrate-containing meal; omit dose if meal skipped.',
+    route_applicability: ['oral'],
+    relevant_lab_markers: ['fasting_glucose', 'pp_glucose', 'hba1c'],
+    evidence_grade: 'A',
+    evidence_id: 'ADA_STANDARDS_2026',
+    rule_version: 'r9.1'
+  },
+  RULE_DPP4_INHIBITOR_MONITORING: {
+    rule_id: 'RULE_DPP4_INHIBITOR_MONITORING',
+    affected_nutrient_ids: ['carbohydrate_timing'],
+    affected_nutrient_labels: ['Glycemic Stability'],
+    interaction_mechanism: 'Glucose-dependent incretin enhancement carries low monotherapy hypoglycemia risk unless combined with insulin or sulfonylureas.',
+    route_applicability: ['oral'],
+    relevant_lab_markers: ['hba1c', 'fasting_glucose', 'egfr'],
+    evidence_grade: 'B',
+    evidence_id: 'ADA_STANDARDS_2026',
+    rule_version: 'r9.1'
+  },
+  RULE_TZD_EDEMA_BONE_CAUTION: {
+    rule_id: 'RULE_TZD_EDEMA_BONE_CAUTION',
+    affected_nutrient_ids: ['sodium', 'fluid', 'calcium', 'vitamin_d3'],
+    affected_nutrient_labels: ['Sodium Moderation', 'Fluid Retention Check', 'Bone Health'],
+    interaction_mechanism: 'PPAR-gamma agonism increases distal renal sodium reabsorption and peripheral edema risk and reduces bone mineral density.',
+    route_applicability: ['oral'],
+    relevant_lab_markers: ['hba1c', 'alt', 'calcium', 'vitamin_d_25oh'],
+    evidence_grade: 'A',
+    evidence_id: 'ADA_STANDARDS_2026',
+    rule_version: 'r9.1'
+  },
+  RULE_AGI_CARB_HYPO_RESCUE: {
+    rule_id: 'RULE_AGI_CARB_HYPO_RESCUE',
+    affected_nutrient_ids: ['carbohydrate_timing'],
+    affected_nutrient_labels: ['Pure Dextrose/Glucose Hypo Rescue'],
+    interaction_mechanism: 'Alpha-glucosidase inhibition blocks intestinal sucrose/starch hydrolysis, rendering sucrose ineffective for acute hypoglycemia rescue.',
+    route_applicability: ['oral'],
+    relevant_lab_markers: ['fasting_glucose', 'pp_glucose', 'hba1c'],
+    evidence_grade: 'A',
+    evidence_id: 'ADA_STANDARDS_2026',
+    rule_version: 'r9.1'
   },
   RULE_MAOI_TYRAMINE_RESTRICTION: {
     rule_id: 'RULE_MAOI_TYRAMINE_RESTRICTION',

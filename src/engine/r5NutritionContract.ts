@@ -5,7 +5,8 @@ import { R7NormalizedLabObservation } from '../types/r7Laboratory';
 import { evaluateR7LaboratoryIntelligence } from './r7/biomarkerIntelligence';
 import { isEligibleCanonicalScalarObservation } from './r7/labFoundation';
 import { evaluateMedicationNutritionInteractions } from './r5MedicationNutritionEngine';
-import { analyzeInsulinRegimen } from './r5InsulinEngine';
+import { analyzeCombinedDiabetesMedications, analyzeInsulinRegimen } from './r5InsulinEngine';
+import { resolveUnifiedPatientMedications } from './canonicalMedicationReconciliation';
 import { extractLabNumericValue } from './r5SystemsNetworkEngine';
 
 type MarkerAvailabilityState =
@@ -75,6 +76,9 @@ export function buildR5NutritionAdjustmentContract(options: {
   const contraindications: R5NutritionAdjustmentContract['absolute_contraindications'] = [];
   const cautions: R5NutritionAdjustmentContract['conditional_cautions'] = [];
 
+  const unifiedMeds = resolveUnifiedPatientMedications(patient, r5Medications);
+  const effectiveMeds = unifiedMeds.active_records;
+
   const activeVisitIdForLabs = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id;
   const r7LabSummary = evaluateR7LaboratoryIntelligence({
     patient,
@@ -83,7 +87,7 @@ export function buildR5NutritionAdjustmentContract(options: {
   });
 
   // 1. DNI Hard Stops & High-Risk Interventions (lab-qualified in R7)
-  const dni = evaluateMedicationNutritionInteractions(r5Medications, patient, {
+  const dni = evaluateMedicationNutritionInteractions(effectiveMeds, patient, {
     labSummary: r7LabSummary
   });
   for (const d of dni) {
@@ -444,7 +448,8 @@ export function buildR5NutritionAdjustmentContract(options: {
     });
   }
 
-  const insulin = analyzeInsulinRegimen(r5Medications);
+  const insulin = analyzeInsulinRegimen(effectiveMeds);
+  const diabetesRisk = analyzeCombinedDiabetesMedications(effectiveMeds);
   const fluidLimit = patient.fluid_prescription?.total_fluid_limit_ml || patient.clinical_safety?.fluid_restriction?.limit_ml;
   const phosphorusLimit = patientPrescriptions?.phosphorus?.limit_mg;
   if (phosphorusLimit) {
@@ -457,6 +462,154 @@ export function buildR5NutritionAdjustmentContract(options: {
     });
   }
 
+  // Deterministic medication-meal & medication-mineral timing buffers
+  const timingBuffers: R5NutritionAdjustmentContract['meal_schedule_rules']['timing_buffers'] = [];
+  const activeIngs = unifiedMeds.active_ingredient_tokens;
+  const hasIng = (patterns: string[]) =>
+    effectiveMeds.some(m => {
+      const txt = `${m.generic_name || ''} ${m.brand_name || ''} ${(m.active_ingredients || []).join(' ')}`.toLowerCase();
+      return patterns.some(p => txt.includes(p));
+    }) || patterns.some(p => activeIngs.some(i => i.includes(p)));
+
+  if (hasIng(['levothyroxine', 'thyroxine', 'eltroxin', 'thyrox'])) {
+    timingBuffers.push(
+      {
+        id: 'BUF_LEVOTHYROXINE_FOOD',
+        trigger_event: 'levothyroxine_dose',
+        target_event: 'breakfast_food_coffee_tea',
+        buffer_hours: 1.0,
+        buffer_minutes: 60,
+        severity: 'critical',
+        description: 'Take Levothyroxine with plain water upon waking; wait >=60 minutes before breakfast, coffee, or tea.',
+        description_bn: 'লেভোথাইরক্সিন গ্রহণের পর কমপক্ষে ৬০ মিনিট কোনো খাবার, চা বা কফি গ্রহণ করবেন না।'
+      },
+      {
+        id: 'BUF_LEVOTHYROXINE_MINERALS',
+        trigger_event: 'levothyroxine_dose',
+        target_event: 'calcium_iron_magnesium_zinc_supplements',
+        buffer_hours: 4.0,
+        buffer_minutes: 240,
+        severity: 'critical',
+        description: 'Maintain strict >=4.0 hour separation between Levothyroxine and Calcium, Iron, Magnesium, or Zinc.',
+        description_bn: 'লেভোথাইরক্সিন এবং ক্যালসিয়াম, আয়রন ও ম্যাগনেসিয়ামের মধ্যে কমপক্ষে ৪ ঘণ্টার ব্যবধান বজায় রাখুন।'
+      }
+    );
+  }
+
+  const hasOralBisphos = effectiveMeds.some(m => {
+    const txt = `${m.generic_name || ''} ${m.brand_name || ''}`.toLowerCase();
+    const route = (m.route || 'Oral').toLowerCase();
+    const isOral = !route.includes('iv') && !route.includes('intravenous') && !route.includes('infusion');
+    return isOral && ['alendronate', 'risedronate', 'ibandronate'].some(k => txt.includes(k));
+  });
+  if (hasOralBisphos) {
+    timingBuffers.push({
+      id: 'BUF_BISPHOSPHONATE_FOOD',
+      trigger_event: 'oral_bisphosphonate_dose',
+      target_event: 'first_food_beverage_supplement',
+      buffer_hours: 1.0,
+      buffer_minutes: 60,
+      severity: 'critical',
+      description: 'Take oral bisphosphonate upright with plain water >=60 min before any food, beverage, or supplement.',
+      description_bn: 'বাইসফসফোনেট গ্রহণের পর কমপক্ষে ৬০ মিনিট সোজা থাকুন এবং কোনো খাবার বা সাপ্লিমেন্ট খাবেন না।'
+    });
+  }
+
+  if (hasIng(['omeprazole', 'esomeprazole', 'pantoprazole', 'rabeprazole', 'lansoprazole'])) {
+    timingBuffers.push({
+      id: 'BUF_PPI_PREMEAL',
+      trigger_event: 'ppi_dose',
+      target_event: 'first_meal',
+      buffer_hours: 0.5,
+      buffer_minutes: 30,
+      severity: 'moderate',
+      description: 'Administer PPI 30-45 minutes prior to the first main meal of the day.',
+      description_bn: 'দিনের প্রথম প্রধান খাবারের ৩০-৪৫ মিনিট পূর্বে পিপিআই গ্রহণ করুন।'
+    });
+  }
+
+  if (insulin.has_insulin) {
+    const rt = insulin.regimen_context.regimen_type;
+    if (
+      rt === 'basal_bolus_multiple_daily_injections' ||
+      rt === 'rapid_acting_mealtime' ||
+      rt === 'nph_plus_rapid' ||
+      rt === 'continuous_subcutaneous_insulin_pump' ||
+      rt === 'automated_insulin_delivery'
+    ) {
+      timingBuffers.push({
+        id: 'BUF_INSULIN_RAPID_PRANDIAL',
+        trigger_event: 'rapid_insulin_bolus',
+        target_event: 'meal_ingestion',
+        buffer_hours: 0.25,
+        buffer_minutes: 15,
+        severity: 'critical',
+        description: 'Do not delay meal beyond 0-15 minutes after rapid-acting insulin injection; carry 15g fast-acting glucose.',
+        description_bn: 'র‍্যাপিড ইনসুলিন নেওয়ার ০-১৫ মিনিটের মধ্যে খাবার গ্রহণ নিশ্চিত করুন; সাথে ১৫ গ্রাম গ্লুকোজ রাখুন।'
+      });
+    }
+    if (
+      rt === 'regular_insulin' ||
+      rt === 'basal_plus_regular' ||
+      rt === 'nph_plus_regular' ||
+      rt === 'premixed_fixed_ratio' ||
+      rt === 'nph_only' ||
+      rt === 'mixed_unknown_requires_reconciliation'
+    ) {
+      timingBuffers.push({
+        id: 'BUF_INSULIN_REGULAR_NPH_PREMIX_PRANDIAL',
+        trigger_event: 'regular_nph_or_premix_insulin_dose',
+        target_event: 'meal_and_peak_carb_coverage',
+        buffer_hours: 0.5,
+        buffer_minutes: 30,
+        severity: 'critical',
+        description: 'Coordinate meal within 15-30 min of Regular/Premix dose and maintain consistent midday + bedtime carbohydrate coverage for NPH/Premix peak.',
+        description_bn: 'রেগুলার/প্রিমিক্সড ইনসুলিনের ১৫-৩০ মিনিটের মধ্যে খাবার এবং এনপিএইচ পিক কভারের জন্য দুপুর ও রাতের সুষম শর্করা বজায় রাখুন।'
+      });
+    }
+  }
+
+  if (diabetesRisk.active_classes.includes('sulfonylurea') || diabetesRisk.active_classes.includes('meglitinide')) {
+    timingBuffers.push({
+      id: 'BUF_SECRETAGOGUE_MEAL_SYNC',
+      trigger_event: 'sulfonylurea_or_meglitinide_dose',
+      target_event: 'carbohydrate_meal',
+      buffer_hours: 0.5,
+      buffer_minutes: 30,
+      severity: 'critical',
+      description: 'Take secretagogue within 0-30 min of a carbohydrate-containing meal; never fast through active dosing.',
+      description_bn: 'সালফোনিলইউরিয়া/মেগলিটিনাইড গ্রহণের ৩০ মিনিটের মধ্যে সুষম শর্করাযুক্ত খাবার খান; উপবাস নিষিদ্ধ।'
+    });
+  }
+
+  if (hasIng(['methotrexate'])) {
+    timingBuffers.push({
+      id: 'BUF_METHOTREXATE_FOLATE',
+      trigger_event: 'weekly_methotrexate_dose',
+      target_event: 'folic_acid_supplement',
+      buffer_hours: 24.0,
+      buffer_minutes: 1440,
+      severity: 'high',
+      description: 'Administer folic/folinic acid 24-48 hours away from weekly Methotrexate dose per prescriber protocol.',
+      description_bn: 'মেথোট্রেক্সেটের ২৪-৪৮ ঘণ্টা পর ফলিক এসিড গ্রহণ করুন (মেথোট্রেক্সেটের দিনে নয়)।'
+    });
+  }
+
+  const fastingContraindicatedByMeds =
+    Boolean(insulin.regimen_context.fasting_contraindicated ?? insulin.regimen_context.active) ||
+    diabetesRisk.prolonged_fasting_contraindicated;
+
+  const fastingReasons: string[] = [];
+  if (insulin.regimen_context.active) {
+    fastingReasons.push(`Insulin therapy active (${insulin.regimen_context.formulation_name}); prolonged fasting requires endocrinologist supervision`);
+  }
+  if (diabetesRisk.active_classes.includes('sulfonylurea') || diabetesRisk.active_classes.includes('meglitinide')) {
+    fastingReasons.push('Insulin secretagogue (sulfonylurea/meglitinide) carries acute hypoglycemia hazard during fasting');
+  }
+  if (diabetesRisk.ketoacidosis_euglycemic_risk) {
+    fastingReasons.push('SGLT2 inhibitor carries euglycemic ketoacidosis hazard under prolonged fasting');
+  }
+
   return {
     patient_id: patient.id,
     clinical_pathway_ids: pathwayIds,
@@ -466,18 +619,26 @@ export function buildR5NutritionAdjustmentContract(options: {
       phosphorus_mg_max: phosphorusLimit,
       protein_g_per_kg: proteinGPerKg,
       fluid_ml_max: fluidLimit,
-      carbohydrate_consistency_required: insulin.regimen_context.active
+      carbohydrate_consistency_required:
+        insulin.regimen_context.active || diabetesRisk.meal_carbohydrate_consistency_required
     },
     absolute_contraindications: contraindications,
     conditional_cautions: cautions,
     meal_schedule_rules: {
-      timing_buffers: [],
-      fasting_eligible: !insulin.regimen_context.active,
-      fasting_contraindication_reasons: insulin.regimen_context.active
-        ? ['Insulin therapy active; prolonged fasting requires endocrinologist supervision']
-        : [],
-      default_fasting_schedule: insulin.regimen_context.active ? 'none' : '12_12'
+      timing_buffers: timingBuffers,
+      fasting_eligible: !fastingContraindicatedByMeds,
+      fasting_contraindication_reasons: fastingReasons,
+      default_fasting_schedule: fastingContraindicatedByMeds ? 'none' : '12_12'
     },
+    reconciled_medications: {
+      active_count: unifiedMeds.active_records.length,
+      unverified_count: unifiedMeds.unverified_count,
+      legacy_fallback_used: unifiedMeds.legacy_fallback_used,
+      missing_reconciliation_items: unifiedMeds.missing_reconciliation_items,
+      decomposed_ingredients: unifiedMeds.active_ingredient_tokens
+    },
+    insulin_regimen: insulin.regimen_context,
+    diabetes_medications_risk: diabetesRisk,
     lab_safety_context: {
       potassium_state: potEval.state,
       serum_potassium_mmol_l: serumK,
@@ -491,7 +652,7 @@ export function buildR5NutritionAdjustmentContract(options: {
     adjustment_candidates: adjustmentCandidates,
     provenance: {
       generated_at: new Date().toISOString(),
-      engine_version: 'R7-CP-D-INTEGRATED'
+      engine_version: 'R9.1-UNIFIED-MED-CONTRACT'
     }
   };
 }

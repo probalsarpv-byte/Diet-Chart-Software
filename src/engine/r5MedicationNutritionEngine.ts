@@ -21,6 +21,7 @@ import {
   evaluateLabQualifiedDniState,
   R7_DNI_RULE_METADATA
 } from './r7/medicationNutritionIntelligence';
+import { extractDecomposedIngredients } from './canonicalMedicationReconciliation';
 
 export const MEDICATION_NUTRITION_RULES: MedicationNutritionRule[] = [
   // ── 1. Diabetes & Endocrine ───────────────────────────────────────
@@ -101,18 +102,108 @@ export const MEDICATION_NUTRITION_RULES: MedicationNutritionRule[] = [
     drug_category: 'diabetes_endocrine',
     generic_patterns: ['levothyroxine', 'levothyroxine sodium', 'thyroxine', 'eltroxin', 'thyrox'],
     severity: 'critical_hard_stop',
-    title_en: 'Levothyroxine Critical Chelation & Separation Rule',
-    title_bn: 'লেভোথাইরক্সিন ওষুধ ও খনিজ লবণের ৪ ঘণ্টার ব্যবধান',
-    trigger_criteria_en: 'Active Levothyroxine therapy with concurrent mineral supplements, iron, calcium, or coffee.',
-    trigger_criteria_bn: 'লেভোথাইরক্সিনের সাথে ক্যালসিয়াম, আয়রন, ম্যাগনেসিয়াম বা কফি গ্রহণ।',
-    nutritional_consequence_en: 'Up to 60-80% reduction in thyroid hormone bioavailability, causing persistent hypothyroidism, fatigue, and dyslipidemia.',
-    nutritional_consequence_bn: 'থাইরক্সিন ওষুধ শরীরে অপর্যাপ্তভাবে শোষিত হয়, ফলে ক্লান্তি, ওজন বৃদ্ধি এবং থাইরয়েড হরমোনের ঘাটতি অব্যাহত থাকে।',
+    title_en: 'Levothyroxine Food (60m) & Cation Chelation (4h) Separation Rule',
+    title_bn: 'লেভোথাইরক্সিন: খাবারের ৬০ মি. ও খনিজ লবণের ৪ ঘণ্টার ব্যবধান',
+    trigger_criteria_en: 'Active Levothyroxine therapy with breakfast/coffee/tea or mineral supplements (Ca, Fe, Mg, Zn).',
+    trigger_criteria_bn: 'লেভোথাইরক্সিনের সাথে সকালের নাশতা, চা/কফি বা ক্যালসিয়াম/আয়রন/ম্যাগনেসিয়াম গ্রহণ।',
+    nutritional_consequence_en: 'Up to 60-80% reduction in thyroid hormone bioavailability from food/coffee (<60m) or polyvalent cation chelation (<4h).',
+    nutritional_consequence_bn: '৬০ মিনিটের মধ্যে খাবার/কফি বা ৪ ঘণ্টার মধ্যে ক্যালসিয়াম-আয়রন নিলে থাইরক্সিন শোষণ মারাত্মকভাবে কমে যায়।',
     evidence_source: 'American Thyroid Association Guidelines for Hypothyroidism.',
-    revision_date: '2026-11-24',
-    mechanism_rationale_en: 'Divalent and trivalent metal ions (Ca2+, Fe2+, Fe3+, Mg2+, Al3+) form insoluble, unabsorbable chelates with levothyroxine in the gastric and jejunal lumen.',
-    mechanism_rationale_bn: 'ক্যালসিয়াম ও আয়রন থাইরক্সিনের সাথে অদ্রবণীয় জটিল যৌগ গঠন করে যা অন্ত্রে শোষিত হতে পারে না।',
-    required_action_en: 'Administer Levothyroxine immediately upon waking with plain water only. Enforce strict minimum 4-hour spacing before any calcium, iron, multivitamin, or high-fiber supplement.',
-    required_action_bn: 'সকালে খালি পেটে শুধুমাত্র এক গ্লাস সাধারণ পানি দিয়ে লেভোথাইরক্সিন সেবন করুন। যেকোনো ক্যালসিয়াম, আয়রন বা মাল্টিভিটামিন থেকে কমপক্ষে ৪ ঘণ্টা দূরে রাখুন।'
+    revision_date: '2026-11-30',
+    mechanism_rationale_en: 'Food/coffee impedes gastric dissolution (>=60 min gap needed); divalent and trivalent cations (Ca2+, Fe2+, Mg2+, Zn2+) form unabsorbable intestinal chelates (>=4 hour gap needed).',
+    mechanism_rationale_bn: 'খাবার/চা-কফি ৬০ মিনিটের মধ্যে এবং ক্যালসিয়াম-আয়রন ৪ ঘণ্টার মধ্যে থাইরক্সিনের শোষণে বাধা সৃষ্টি করে।',
+    required_action_en: 'Take Levothyroxine immediately upon waking with plain water only: wait >=60 minutes before breakfast/tea/coffee AND >=4 hours before Calcium, Iron, Magnesium, Zinc, or soy-rich supplements.',
+    required_action_bn: 'সকালে খালি পেটে শুধু সাধারণ পানিসহ লেভোথাইরক্সিন নিন: নাশতা/চা-কফির আগে কমপক্ষে ৬০ মিনিট এবং ক্যালসিয়াম, আয়রন ও ম্যাগনেসিয়ামের সাথে কমপক্ষে ৪ ঘণ্টার ব্যবধান রাখুন।'
+  },
+  {
+    rule_id: 'RULE_GLP1_GIP_APPETITE_HYDRATION',
+    drug_category: 'diabetes_endocrine',
+    generic_patterns: ['semaglutide', 'liraglutide', 'dulaglutide', 'tirzepatide', 'exenatide', 'lixisenatide'],
+    severity: 'high_clinical_review',
+    title_en: 'GLP-1 / Dual GIP-GLP-1 Agonist Delayed Gastric Emptying & Lean-Mass Protection',
+    title_bn: 'জিএলপি-১ / জিআইপি ইনক্রিটিন থেরাপি: পাকস্থলী ও পেশী সুরক্ষা নির্দেশনা',
+    trigger_criteria_en: 'Active GLP-1 or dual GIP/GLP-1 receptor agonist therapy.',
+    trigger_criteria_bn: 'সেমাগ্লুটাইড/লিরাগ্লুটাইড/টার্জেপাটাইড/ডুলাগ্লুটাইড থেরাপি চলমান।',
+    nutritional_consequence_en: 'Delayed gastric emptying, early satiety, nausea, inadequate protein intake leading to lean-mass loss, and dehydration.',
+    nutritional_consequence_bn: 'অতিরিক্ত ক্ষুধামন্দা, বমিভাব, পানিশূন্যতা ও পর্যাপ্ত প্রোটিনের অভাবে পেশী ক্ষয়ের ঝুঁকি।',
+    evidence_source: 'ADA Standards of Care in Diabetes (2026); Obesity Medicine Incretin Nutrition Consensus.',
+    revision_date: '2026-11-30',
+    mechanism_rationale_en: 'Pharmacologic GLP-1/GIP agonism slows gastric motility and suppresses hypothalamic hunger signals; oversized fatty meals trigger nausea/reflux while under-eating risks sarcopenia.',
+    mechanism_rationale_bn: 'ওষুধটি পাকস্থলী খালি হওয়ার গতি কমায় এবং ক্ষুধা দমন করে, ফলে ভারী চর্বিযুক্ত খাবারে বমি ও প্রোটিন ঘাটতি দেখা দিতে পারে।',
+    required_action_en: 'Prescribe smaller, protein-anchored meals; avoid heavy fried/greasy portions; maintain hydration target unless fluid-restricted; avoid aggressive prolonged fasting if GI-symptomatic or paired with insulin/SU.',
+    required_action_bn: 'একবারে বেশি খাবারের পরিবর্তে ছোট পরিসরে প্রোটিনসমৃদ্ধ খাবার, ভাজাপোড়া পরিহার এবং পর্যাপ্ত পানি পান নিশ্চিত করুন।'
+  },
+  {
+    rule_id: 'RULE_MEGLITINIDE_MEAL_COORDINATED',
+    drug_category: 'diabetes_endocrine',
+    generic_patterns: ['repaglinide', 'nateglinide'],
+    severity: 'high_clinical_review',
+    title_en: 'Meglitinide Prandial Meal Synchronization Rule',
+    title_bn: 'মেগলিটিনাইড ওষুধ: খাবারের সাথে তাৎক্ষণিক সমন্বয় বাধ্যতামূলক',
+    trigger_criteria_en: 'Active prescription of rapid-acting secretagogue (Repaglinide/Nateglinide).',
+    trigger_criteria_bn: 'রিপাগ্লিনাইড বা নেটেগ্লিনাইড জাতীয় ওষুধ সেবনরত।',
+    nutritional_consequence_en: 'Acute post-dose hypoglycemia if meal is skipped or delayed >30 minutes.',
+    nutritional_consequence_bn: 'ওষুধ গ্রহণের পর খাবার বাদ দিলে বা দেরি হলে দ্রুত হাইপোগ্লাইসেমিয়া হতে পারে।',
+    evidence_source: 'ADA Pharmacologic Approaches to Glycemic Treatment.',
+    revision_date: '2026-11-30',
+    mechanism_rationale_en: 'Short-acting ATP-sensitive K+ channel blockade triggers rapid prandial insulin burst matching the immediately following meal.',
+    mechanism_rationale_bn: 'দ্রুত ইনসুলিন নিঃসরণ ঘটায় বলে খাবারের ঠিক ০-৩০ মিনিট আগে গ্রহণ ও খাবার বাদ পড়লে ডোজ বাদ দেওয়ার চিকিৎসক নির্দেশনা জরুরি।',
+    required_action_en: 'Coordinate dose 0-30 min before carbohydrate-containing meals; never enforce unmonitored fasting windows overlapping active meglitinide dosing.',
+    required_action_bn: 'কার্বোহাইড্রেটযুক্ত খাবারের ০-৩০ মিনিট আগে সমন্বয় করুন; অসমন্বিত উপবাস নিষিদ্ধ।'
+  },
+  {
+    rule_id: 'RULE_DPP4_INHIBITOR_MONITORING',
+    drug_category: 'diabetes_endocrine',
+    generic_patterns: ['sitagliptin', 'linagliptin', 'vildagliptin', 'saxagliptin', 'alogliptin'],
+    severity: 'monitoring_advisory',
+    title_en: 'DPP-4 Inhibitor Glycemic Pattern & Co-Therapy Review',
+    title_bn: 'ডিপিপি-৪ ইনহিবিটর: গ্লাইসেমিক পর্যবেক্ষণ ও যৌথ ওষুধ যাচাই',
+    trigger_criteria_en: 'Active prescription of DPP-4 inhibitor (often co-formulated with Metformin or SGLT2i).',
+    trigger_criteria_bn: 'সিটাগ্লিপটিন/লিনাগ্লিপটিন/ভিল্ডাগ্লিপটিন থেরাপি চলমান।',
+    nutritional_consequence_en: 'Low hypoglycemia risk in monotherapy; additive hypoglycemia risk if co-prescribed with insulin or sulfonylureas.',
+    nutritional_consequence_bn: 'একক ব্যবহারে হাইপোগ্লাইসেমিয়া ঝুঁকি কম, তবে ইনসুলিন বা সালফোনিলইউরিয়ার সাথে থাকলে ঝুঁকি বাড়ে।',
+    evidence_source: 'ADA Standards of Care in Diabetes.',
+    revision_date: '2026-11-30',
+    mechanism_rationale_en: 'Inhibits GLP-1/GIP degradation via glucose-dependent mechanism; requires full combo ingredient verification.',
+    mechanism_rationale_bn: 'গ্লুকোজ-নির্ভর ইনক্রিটিন সংরক্ষণ করে; কম্বিনেশন ট্যাবলেটের অপর উপাদান যাচাই জরুরি।',
+    required_action_en: 'Verify if co-formulated (e.g., + Metformin or + Empagliflozin) and enforce combined regimen rules.',
+    required_action_bn: 'কম্বিনেশন ওষুধ হলে প্রতিটি উপাদানের নিয়মাবলী যৌথভাবে অনুসরণ করুন।'
+  },
+  {
+    rule_id: 'RULE_TZD_EDEMA_BONE_CAUTION',
+    drug_category: 'diabetes_endocrine',
+    generic_patterns: ['pioglitazone', 'rosiglitazone'],
+    severity: 'high_clinical_review',
+    title_en: 'Thiazolidinedione (TZD) Fluid Retention & Bone Health Precaution',
+    title_bn: 'টিজেডডি (পিওগ্লিটাজোন): পানি জমা ও হাড়ের ঘনত্ব সতর্কতা',
+    trigger_criteria_en: 'Active prescription of Pioglitazone/TZD.',
+    trigger_criteria_bn: 'পিওগ্লিটাজোন থেরাপি চলমান।',
+    nutritional_consequence_en: 'Peripheral fluid retention, weight gain, heart failure precipitation in susceptible patients, and peripheral fracture risk.',
+    nutritional_consequence_bn: 'শরীরে পানি ও সোডিয়াম জমে পা ফোলা এবং হাড়ের ঘনত্ব কমে যাওয়ার ঝুঁকি।',
+    evidence_source: 'ADA Standards of Care; DailyMed Pioglitazone SPL.',
+    revision_date: '2026-11-30',
+    mechanism_rationale_en: 'PPAR-gamma activation stimulates ENaC-mediated renal sodium retention and shifts mesenchymal stem cells from osteoblastogenesis.',
+    mechanism_rationale_bn: 'কিডনিতে সোডিয়াম ধরে রাখা বৃদ্ধি করে এবং হাড়ের গঠনে প্রভাব ফেলে।',
+    required_action_en: 'Moderate dietary sodium, screen for edema/orthopnea, and monitor Vitamin D/Calcium adequacy.',
+    required_action_bn: 'খাবারে অতিরিক্ত লবণ পরিমিত করুন, পায়ের ফোলাভাব পর্যবেক্ষণ করুন ও ভিটামিন ডি/ক্যালসিয়াম পর্যাপ্ততা যাচাই করুন।'
+  },
+  {
+    rule_id: 'RULE_AGI_CARB_HYPO_RESCUE',
+    drug_category: 'diabetes_endocrine',
+    generic_patterns: ['acarbose', 'miglitol', 'voglibose'],
+    severity: 'high_clinical_review',
+    title_en: 'Alpha-Glucosidase Inhibitor (AGI) Sucrose Rescue Block Advisory',
+    title_bn: 'অ্যাকারবোস/ভগ্লিবোস: হাইপোগ্লাইসেমিয়া পুনরুদ্ধারে গ্লুকোজ ব্যবহার নিয়ম',
+    trigger_criteria_en: 'Active prescription of Acarbose/Miglitol/Voglibose.',
+    trigger_criteria_bn: 'আলফা-গ্লুকোসিডেজ ইনহিবিটর ওষুধ চলমান।',
+    nutritional_consequence_en: 'Complex starch and sucrose digestion is competitively delayed; table sugar (sucrose) fails to correct acute hypoglycemia if combined with insulin/SU.',
+    nutritional_consequence_bn: 'চিনি বা স্টার্চ ভাঙা ধীর হওয়ায় লো সুগারে সাধারণ চিনি কার্যকর হয় না; বিশুদ্ধ গ্লুকোজ প্রয়োজন।',
+    evidence_source: 'DailyMed Acarbose SPL; ADA Hypoglycemia Treatment Guidance.',
+    revision_date: '2026-11-30',
+    mechanism_rationale_en: 'Competitive inhibition of intestinal brush-border alpha-glucosidases prevents sucrase cleavage of sucrose into glucose+fructose.',
+    mechanism_rationale_bn: 'অন্ত্রে সুক্রেজ এনজাইম ব্লক থাকায় সাধারণ চিনি দ্রুত গ্লুকোজে রূপান্তরিত হতে পারে না।',
+    required_action_en: 'If combined with insulin or sulfonylurea, instruct patient to rescue hypoglycemia exclusively with pure glucose/dextrose tablets or oral glucose gel, NOT table sugar.',
+    required_action_bn: 'হাইপোগ্লাইসেমিয়া হলে সাধারণ চিনি নয়, সরাসরি গ্লুকোজ বা ডেক্সট্রোজ পাউডার/ট্যাবলেট ব্যবহারের নির্দেশনা দিন।'
   },
   {
     rule_id: 'RULE_CORTICOSTEROID_METABOLIC',
@@ -209,20 +300,38 @@ export const MEDICATION_NUTRITION_RULES: MedicationNutritionRule[] = [
   {
     rule_id: 'RULE_STATIN_COQ10',
     drug_category: 'cardiovascular_renal',
-    generic_patterns: ['atorvastatin', 'rosuvastatin', 'simvastatin', 'pravastatin'],
+    generic_patterns: ['atorvastatin', 'rosuvastatin', 'simvastatin', 'pravastatin', 'fluvastatin', 'pitavastatin', 'lovastatin'],
     severity: 'moderate_caution',
-    title_en: 'HMG-CoA Reductase Inhibitor (Statin) CoQ10 Depletion & Grapefruit Interaction',
-    title_bn: 'স্ট্যাটিন ওষুধ: কোএনজাইম কিউ১০ হ্রাস ও জাম্বুরা/গ্রেপফ্রুট পরিহার',
+    title_en: 'HMG-CoA Reductase Inhibitor (Statin) CoQ10 & Myalgia Monitoring',
+    title_bn: 'স্ট্যাটিন ওষুধ: কোএনজাইম কিউ১০ ও পেশির ব্যথা পর্যবেক্ষণ',
     trigger_criteria_en: 'Active statin therapy, especially with reported muscle aches/myalgias.',
     trigger_criteria_bn: 'কোলেস্টেরলের স্ট্যাটিন ওষুধ সেবন ও পেশির ব্যথা।',
-    nutritional_consequence_en: 'Downregulated endogenous Coenzyme Q10 synthesis in skeletal muscle; CYP3A4 inhibition with grapefruit increases toxicity risk for atorvastatin/simvastatin.',
-    nutritional_consequence_bn: 'পেশির মাইটোকন্ড্রিয়ায় কোএনজাইম কিউ১০ হ্রাস পায়। গ্রেপফ্রুট বা জাম্বুরা খেলে রক্তে ওষুধের মাত্রা বিপজ্জনকভাবে বেড়ে যেতে পারে।',
+    nutritional_consequence_en: 'Downregulated endogenous Coenzyme Q10 synthesis in skeletal muscle; clinical benefit of routine prophylaxis remains individualized.',
+    nutritional_consequence_bn: 'পেশির মাইটোকন্ড্রিয়ায় কোএনজাইম কিউ১০ তৈরি কিছুটা কমতে পারে। পেশির ব্যথা থাকলে চিকিৎসকের পরামর্শে মূল্যায়ন করুন।',
     evidence_source: 'National Lipid Association; American College of Cardiology Statin Safety Task Force.',
-    revision_date: '2026-11-24',
+    revision_date: '2026-11-30',
     mechanism_rationale_en: 'Inhibition of HMG-CoA reductase blocks mevalonate pathway, downstream reducing farnesyl pyrophosphate needed for ubiquinone (CoQ10) side-chain assembly.',
     mechanism_rationale_bn: 'ওষুধটি মেভালোনেট পাথওয়ে ব্লক করায় শরীরে কোএনজাইম কিউ১০ তৈরি কমে যায়।',
-    required_action_en: 'Avoid regular consumption of grapefruit/grapefruit juice with CYP3A4-metabolized statins. Consider CoQ10 (Ubiquinol 100-200 mg/day) for muscle complaints under clinician review.',
-    required_action_bn: 'ওষুধ চলাকালীন গ্রেপফ্রুট বা জাম্বুরার রস পরিহার করুন। পেশির ব্যথায় চিকিৎসকের পরামর্শে কোএনজাইম কিউ১০ বিবেচনা করুন।'
+    required_action_en: 'Screen for statin-associated muscle symptoms; consider CoQ10 (Ubiquinol 100-200 mg/day) if symptomatic under clinician review. Note: Non-CYP3A4 statins (rosuvastatin/pravastatin) do NOT carry CYP3A4 grapefruit prohibition.',
+    required_action_bn: 'পেশির ব্যথা থাকলে চিকিৎসকের পরামর্শে কোএনজাইম কিউ১০ বিবেচনা করুন। (নোট: রোসুভাস্ট্যাটিন/প্রাভাস্ট্যাটিন CYP3A4-নির্ভর না হওয়ায় অযথা জাম্বুরা নিষিদ্ধ নয়)।'
+  },
+  {
+    rule_id: 'RULE_STATIN_CYP3A4_GRAPEFRUIT',
+    drug_category: 'cardiovascular_renal',
+    generic_patterns: ['atorvastatin', 'simvastatin', 'lovastatin'],
+    severity: 'high_clinical_review',
+    title_en: 'CYP3A4 Statin Selective Grapefruit / Pomelo Precaution',
+    title_bn: 'CYP3A4 স্ট্যাটিন (অ্যাটরভাস্ট্যাটিন/সিমভাস্ট্যাটিন): জাম্বুরা/গ্রেপফ্রুট সতর্কতা',
+    trigger_criteria_en: 'Active CYP3A4-metabolized statin therapy (atorvastatin, simvastatin, or lovastatin).',
+    trigger_criteria_bn: 'অ্যাটরভাস্ট্যাটিন, সিমভাস্ট্যাটিন বা লোভাস্ট্যাটিন সেবনরত।',
+    nutritional_consequence_en: 'Intestinal CYP3A4 inhibition by grapefruit/pomelo furanocoumarins elevates serum statin levels, increasing myopathy/rhabdomyolysis risk.',
+    nutritional_consequence_bn: 'গ্রেপফ্রুট বা জাম্বুরা CYP3A4 এনজাইম ব্লক করে রক্তে অ্যাটরভাস্ট্যাটিন/সিমভাস্ট্যাটিনের মাত্রা বিষাক্ত পর্যায়ে বাড়াতে পারে।',
+    evidence_source: 'DailyMed SPL (Atorvastatin/Simvastatin); FDA CYP3A4 Food-Drug Guidance.',
+    revision_date: '2026-11-30',
+    mechanism_rationale_en: 'Selective intestinal CYP3A4 inactivation reduces first-pass clearance of atorvastatin, simvastatin, and lovastatin; does NOT apply to rosuvastatin, pravastatin, pitavastatin, or fluvastatin.',
+    mechanism_rationale_bn: 'অন্ত্রের CYP3A4 এনজাইম বাধাগ্রস্ত হয়ে অ্যাটরভাস্ট্যাটিন/সিমভাস্ট্যাটিন ভাঙন কমে যায়।',
+    required_action_en: 'Avoid regular grapefruit, pomelo (বাতাবি লেবু/জাম্বুরা), and grapefruit juice during atorvastatin, simvastatin, or lovastatin therapy.',
+    required_action_bn: 'অ্যাটরভাস্ট্যাটিন, সিমভাস্ট্যাটিন বা লোভাস্ট্যাটিন চলাকালীন জাম্বুরা/গ্রেপফ্রুটের রস পরিহার করুন।'
   },
 
   // ── 3. Psychiatric & Neurological ─────────────────────────────────
@@ -439,7 +548,10 @@ export function evaluateMedicationNutritionInteractions(
       status === 'held';
     if (isHistoricalOrHeld && !options?.includeHistorical) return;
 
-    const medNameLower = `${med.generic_name || ''} ${med.brand_name || ''}`.toLowerCase();
+    const decomposed = med.active_ingredients && med.active_ingredients.length > 0
+      ? med.active_ingredients
+      : extractDecomposedIngredients(med.generic_name, med.brand_name);
+    const medNameLower = `${med.generic_name || ''} ${med.brand_name || ''} ${decomposed.join(' ')}`.toLowerCase();
 
     MEDICATION_NUTRITION_RULES.forEach(rule => {
       // Explicit route-aware gating (IV vs Oral bisphosphonates, inhaled vs systemic steroids, IV vs Oral chelation)

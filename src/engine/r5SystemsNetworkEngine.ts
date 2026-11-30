@@ -1079,6 +1079,255 @@ export function evaluateFunctionalMatrix(input: MatrixEvaluationInput): Function
     atm.antecedents.push(antObsQ);
   }
 
+  // R9.1 W03: Expanded 14-Domain Functional Assessment Traceability (Strict positive-signal matching — normal/benign options NEVER trigger!)
+  // 8a. Endocrine & Hormonal Domain -> Communication
+  if (['hypothyroid_primary', 'hashimotos_autoimmune', 'hyperthyroid'].includes(String(answers.thyroid_condition_diagnosed || ''))) {
+    const obsThyroid: FunctionalObservation = {
+      id: 'OBS_COMM_THYROID_Q',
+      observation_id: 'OBS_COMM_THYROID_Q',
+      patient_id: input.patient_id,
+      domain: 'communication',
+      clinical_domain: 'endocrine_hormonal',
+      observation_type: 'symptom',
+      atm_type: 'mediator',
+      title_en: `Reported Thyroid Condition (${answers.thyroid_condition_diagnosed})`,
+      title_bn: 'থাইরয়েড হরমোনের অসামঞ্জস্যের ইতিহাস',
+      description_en: `Patient reports diagnosed thyroid condition (${answers.thyroid_condition_diagnosed}). Requires levothyroxine timing verification and goitrogen cooking guidance.`,
+      description_bn: 'থাইরয়েডের অবস্থা অনুযায়ী ওষুধের সময়সূচী ও রান্না করা গয়ট্রোজেন নির্দেশনা প্রযোজ্য।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_thyroid_condition_diagnosed',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Coordinate morning empty-stomach levothyroxine (60m food / 4h minerals) and thoroughly cook brassicas.',
+      recorded_at: now
+    };
+    domains.communication.push(obsThyroid);
+    atm.mediators.push(obsThyroid);
+  }
+
+  if (['with_breakfast_or_tea', 'with_calcium_iron_multivitamin'].includes(String(answers.thyroid_medication_timing || ''))) {
+    const obsThyTiming: FunctionalObservation = {
+      id: 'OBS_COMM_THYROID_CHELATION',
+      observation_id: 'OBS_COMM_THYROID_CHELATION',
+      patient_id: input.patient_id,
+      domain: 'communication',
+      clinical_domain: 'endocrine_hormonal',
+      observation_type: 'medication_impact',
+      atm_type: 'trigger',
+      title_en: `Suboptimal Thyroid Medication Timing (${answers.thyroid_medication_timing})`,
+      title_bn: 'থাইরয়েড ওষুধ গ্রহণের ভুল সময়সূচী (শোষণ ব্যাহত)',
+      description_en: 'Thyroid hormone co-ingested with food/tea/minerals markedly impairs absorption.',
+      description_bn: 'খাবার বা খনিজের সাথে থাইরয়েড ওষুধ গ্রহণে শোষণ কমে যায়।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_thyroid_medication_timing',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Enforce 60-min pre-breakfast water-only window and 4-hour mineral buffer.',
+      recorded_at: now
+    };
+    domains.communication.push(obsThyTiming);
+    atm.triggers.push(obsThyTiming);
+  }
+
+  if (['irregular_pcos_pattern', 'frequent_short_cycles', 'amenorrhea_absent'].includes(String(answers.menstrual_regularity || ''))) {
+    const obsCycle: FunctionalObservation = {
+      id: 'OBS_COMM_MENSTRUAL_Q',
+      observation_id: 'OBS_COMM_MENSTRUAL_Q',
+      patient_id: input.patient_id,
+      domain: 'communication',
+      clinical_domain: 'endocrine_hormonal',
+      observation_type: 'symptom',
+      atm_type: 'mediator',
+      title_en: `Irregular / Dysregulated Menstrual Cycle Pattern (${answers.menstrual_regularity})`,
+      title_bn: 'অনিয়মিত মাসিক বা হরমোন চক্রের অসামঞ্জস্য',
+      description_en: 'Irregular or absent cycles require individualized reproductive/energy adequacy evaluation and non-restrictive nutrition.',
+      description_bn: 'অনিয়মিত মাসিকের কারণে শক্তির পর্যাপ্ততা ও হরমোন সহায়ক পুষ্টি মূল্যায়ন প্রয়োজন।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_menstrual_regularity',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Ensure adequate energy availability; avoid aggressive prolonged fasting escalation in amenorrhea or irregularity.',
+      recorded_at: now
+    };
+    domains.communication.push(obsCycle);
+    atm.mediators.push(obsCycle);
+  }
+
+  // 8b. Hepatic & Biotransformation Domain
+  if (['grade_1_mild', 'grade_2_moderate', 'grade_3_severe'].includes(String(answers.fatty_liver_diagnosis || ''))) {
+    const obsLiverQ: FunctionalObservation = {
+      id: 'OBS_BIOTRANS_FATTY_LIVER_Q',
+      observation_id: 'OBS_BIOTRANS_FATTY_LIVER_Q',
+      patient_id: input.patient_id,
+      domain: 'biotransformation',
+      clinical_domain: 'hepatic_biotransformation',
+      observation_type: 'symptom',
+      atm_type: 'mediator',
+      title_en: `Reported Fatty Liver / Steatosis (${answers.fatty_liver_diagnosis})`,
+      title_bn: 'ফ্যাটি লিভার / যকৃতের চর্বি জমার ইতিহাস',
+      description_en: 'Reported fatty liver requires fructose/added-sugar elimination and hepatic choline/fiber support.',
+      description_bn: 'ফ্যাটি লিভারের জন্য চিনি ও ফ্রুক্টোজ বর্জন এবং যকৃত-সহায়ক পুষ্টি প্রয়োজন।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_fatty_liver_diagnosis',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Eliminate liquid fructose/sweetened drinks; prioritize cruciferous, bitter vegetables, and lean protein.',
+      recorded_at: now
+    };
+    domains.biotransformation.push(obsLiverQ);
+    atm.mediators.push(obsLiverQ);
+  }
+
+  // 8c. Sleep & Circadian + Stress & Neurobehavioral Domains -> Communication & Energy
+  if (['less_than_5_hours', '5_to_6_hours'].includes(String(answers.sleep_duration_hours || '')) || answers.shift_work_schedule === 'yes' || answers.shift_work_schedule === true || answers.snoring_apnea_gasping === 'yes' || answers.snoring_apnea_gasping === true) {
+    const obsSleepQ: FunctionalObservation = {
+      id: 'OBS_COMM_SLEEP_Q',
+      observation_id: 'OBS_COMM_SLEEP_Q',
+      patient_id: input.patient_id,
+      domain: 'communication',
+      clinical_domain: 'sleep_circadian',
+      observation_type: 'lifestyle',
+      atm_type: 'trigger',
+      title_en: 'Sleep Debt, Shift Work, or Possible Sleep Apnea Burden',
+      title_bn: 'ঘুমের ঘাটতি বা সার্কাডিয়ান ছন্দের ব্যাঘাত',
+      description_en: 'Insufficient sleep, shift work, or snoring/apnea impairs nocturnal glucose tolerance and appetite hormones.',
+      description_bn: 'ঘুমের ঘাটতি বা শিফট কাজের কারণে হরমোন ও গ্লুকোজ নিয়ন্ত্রণে বিঘ্ন।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_sleep_circadian',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Coordinate meal window with actual sleep-wake schedule; screen apnea if snoring/gasping reported.',
+      recorded_at: now
+    };
+    domains.communication.push(obsSleepQ);
+    atm.triggers.push(obsSleepQ);
+  }
+
+  if (['high_chronic', 'overwhelming_burnout'].includes(String(answers.perceived_stress_level || '')) || answers.anxiety_panic_racing_heart === 'yes' || answers.emotional_eating_coping === 'yes' || answers.adolescent_body_image_restriction === 'yes') {
+    const hasEatingConcern = answers.emotional_eating_coping === 'yes' || answers.adolescent_body_image_restriction === 'yes';
+    const obsStressQ: FunctionalObservation = {
+      id: 'OBS_COMM_STRESS_NEURO_Q',
+      observation_id: 'OBS_COMM_STRESS_NEURO_Q',
+      patient_id: input.patient_id,
+      domain: 'communication',
+      clinical_domain: 'stress_neurobehavioral',
+      observation_type: 'lifestyle',
+      atm_type: 'mediator',
+      title_en: hasEatingConcern
+        ? 'High Stress / Emotional Eating or Restrictive Eating Vulnerability'
+        : 'Chronic Stress / Autonomic Hyperarousal Burden',
+      title_bn: 'দীর্ঘস্থায়ী মানসিক চাপ ও আবেগতাড়িত/সংবেদনশীল খাদ্যাভ্যাস',
+      description_en: 'Elevated stress or body-image/emotional-eating vulnerability contraindicates rigid punitive dietary restriction or unmonitored fasting.',
+      description_bn: 'মানসিক চাপ বা সংবেদনশীল খাদ্যাভ্যাসে কঠোর উপবাস বা অতিরিক্ত নিষেধাজ্ঞা ঝুঁকিপূর্ণ।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_stress_neurobehavioral',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Use trauma-informed non-punitive meal support; pause/avoid fasting if body-image restriction present.',
+      recorded_at: now
+    };
+    domains.communication.push(obsStressQ);
+    atm.mediators.push(obsStressQ);
+  }
+
+  // 8d. Metabolic Hypoglycemia Symptom Screening -> Energy & Communication
+  if (answers.shakiness_if_meal_delayed === 'yes' || answers.shakiness_if_meal_delayed === true || ['one_two_hours_post_carb', 'extended_fasting_only'].includes(String(answers.reactive_hypoglycemia_timing || ''))) {
+    const obsHypoSx: FunctionalObservation = {
+      id: 'OBS_ENERGY_HYPO_SYMPTOM_Q',
+      observation_id: 'OBS_ENERGY_HYPO_SYMPTOM_Q',
+      patient_id: input.patient_id,
+      domain: 'energy',
+      clinical_domain: 'metabolic',
+      observation_type: 'symptom',
+      atm_type: 'mediator',
+      title_en: 'Post-Delay Shakiness / Reactive Hypoglycemic Pattern',
+      title_bn: 'খাবারে দেরি হলে হাত-পা কাঁপা বা সুগার কমে যাওয়ার লক্ষণ',
+      description_en: 'Reported adrenergic shakiness with delayed meals signals impaired fasting tolerance and reactive glycemic instability.',
+      description_bn: 'দেরিতে খেলে অস্থিরতা দেখা দেয়ায় দীর্ঘ সময় না খেয়ে থাকা এড়িয়ে চলা জরুরি।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_hypoglycemia_symptoms',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Avoid prolonged fasting; ensure balanced protein-fiber breakfast and regular meal spacing.',
+      recorded_at: now
+    };
+    domains.energy.push(obsHypoSx);
+    atm.mediators.push(obsHypoSx);
+  }
+
+  // 8e. Medication Adverse/Timing Screening & Environmental/Lifestyle -> Defense/Biotransformation/Structural
+  if (['weekly_multiple', 'daily_chronic'].includes(String(answers.nsaid_painkiller_frequency || ''))) {
+    const obsNsaid: FunctionalObservation = {
+      id: 'OBS_ASSIM_NSAID_GASTRIC_Q',
+      observation_id: 'OBS_ASSIM_NSAID_GASTRIC_Q',
+      patient_id: input.patient_id,
+      domain: 'assimilation',
+      clinical_domain: 'medication_supplements',
+      observation_type: 'medication_impact',
+      atm_type: 'trigger',
+      title_en: `Frequent NSAID Analgesic Exposure (${answers.nsaid_painkiller_frequency})`,
+      title_bn: 'ঘন ঘন ব্যথানাশক (NSAID) ওষুধ গ্রহণের ঝুঁকি',
+      description_en: 'Chronic NSAID use damages gastric mucosa; Betaine HCl is contraindicated and mucosal protection is indicated.',
+      description_bn: 'নিয়মিত ব্যথানাশক ওষুধ পাকস্থলীর মিউকোসা ক্ষতিগ্রস্ত করে।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_nsaid_painkiller_frequency',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Strictly avoid Betaine HCl supplements; prioritize warm soothing mucosal-supportive meals.',
+      recorded_at: now
+    };
+    domains.assimilation.push(obsNsaid);
+    atm.triggers.push(obsNsaid);
+  }
+
+  if (answers.statin_myopathy_muscle_ache === 'yes' || answers.statin_myopathy_muscle_ache === true) {
+    const obsStatinMyalgia: FunctionalObservation = {
+      id: 'OBS_ENERGY_STATIN_MYALGIA_Q',
+      observation_id: 'OBS_ENERGY_STATIN_MYALGIA_Q',
+      patient_id: input.patient_id,
+      domain: 'energy',
+      clinical_domain: 'medication_supplements',
+      observation_type: 'symptom',
+      atm_type: 'mediator',
+      title_en: 'Reported Statin-Associated Muscle Ache / Myalgia',
+      title_bn: 'স্ট্যাটিন ওষুধকালীন পেশি ব্যথা ও দুর্বলতা',
+      description_en: 'Reported myalgia during statin therapy warrants clinician CK/symptom evaluation and CoQ10 discussion.',
+      description_bn: 'পেশি ব্যথার জন্য চিকিৎসকের মূল্যায়ন ও কোএনজাইম কিউ১০ পর্যালোচনা প্রয়োজন।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_statin_myopathy_muscle_ache',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Review CoQ10 candidate and Vitamin D adequacy alongside prescriber myopathy check.',
+      recorded_at: now
+    };
+    domains.energy.push(obsStatinMyalgia);
+    atm.mediators.push(obsStatinMyalgia);
+  }
+
+  if (answers.daily_sunlight_exposure === 'less_than_10_mins' || ['daily_cigarette_smoker', 'smokeless_jarda_gul'].includes(String(answers.tobacco_smoking_usage || '')) || answers.lifestyle_sedentary_sitting_hours === 'over_8_hours_sedentary') {
+    const obsEnv: FunctionalObservation = {
+      id: 'OBS_STRUCT_ENV_LIFESTYLE_Q',
+      observation_id: 'OBS_STRUCT_ENV_LIFESTYLE_Q',
+      patient_id: input.patient_id,
+      domain: 'structural_integrity',
+      clinical_domain: 'environmental_lifestyle',
+      observation_type: 'lifestyle',
+      atm_type: 'trigger',
+      title_en: 'Environmental / Lifestyle Modifiers (Low Sunlight, Tobacco/Jarda, or Prolonged Sedentary Time)',
+      title_bn: 'জীবনধারা ও পরিবেশগত ঝুঁকি (কম রোদ, তামাক/জর্দা বা দীর্ঘ সময় বসে থাকা)',
+      description_en: 'Inadequate sunlight impairs endogenous Vitamin D; tobacco/jarda or >8h sedentary sitting elevates oxidative and cardiometabolic risk.',
+      description_bn: 'রোদের অভাব, তামাক বা দীর্ঘক্ষণ বসে থাকা বিপাকীয় ও হাড়ের স্বাস্থ্যের ওপর প্রভাব ফেলে।',
+      confidence_status: 'PATIENT_REPORTED',
+      evidence_source: 'assessment_environmental_lifestyle',
+      source_type: 'intake_self_report',
+      clinician_verified: false,
+      potential_nutrition_implication: 'Screen Vitamin D status, increase antioxidant-rich vegetables, and schedule light movement breaks.',
+      recorded_at: now
+    };
+    domains.structural_integrity.push(obsEnv);
+    atm.triggers.push(obsEnv);
+  }
+
   // R7-D: Canonical Biomarker & Multi-System Intelligence Integration
   // Normal labs NEVER inject false dysfunction; unverified observations NEVER promote to verified facts;
   // abnormal / threshold-meeting biomarkers populate across ALL affected physiological systems with observation_id provenance.

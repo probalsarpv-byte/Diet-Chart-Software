@@ -12,11 +12,12 @@
  */
 
 import { PatientProfile } from '@/types';
-import { 
-  LifestyleProtocol, 
-  LifestyleRecommendation, 
-  LifestyleCategory 
+import {
+  LifestyleProtocol,
+  LifestyleRecommendation,
+  LifestyleCategory
 } from '@/types/r4Protocol';
+import { resolveUnifiedPatientMedications } from './canonicalMedicationReconciliation';
 
 export function generateLifestyleProtocol(patient: PatientProfile): LifestyleProtocol {
   const recommendations: LifestyleRecommendation[] = [];
@@ -24,7 +25,13 @@ export function generateLifestyleProtocol(patient: PatientProfile): LifestylePro
   const isShiftWorker = Boolean(patient.shift_worker);
   const sleepHours = patient.sleep_hours || 7;
   const conditions = patient.selected_conditions || [];
-  const activeMeds = (patient.active_medications || []).map(m => (m || '').toLowerCase());
+  const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const activeMeds = Array.from(
+    new Set([
+      ...(patient.active_medications || []).map(m => (m || '').toLowerCase()),
+      ...unifiedMeds.active_search_tokens
+    ].filter(Boolean))
+  );
   const activityLevel = patient.activity_level || 'sedentary';
   const gutProfile = patient.gut_profile || {};
 

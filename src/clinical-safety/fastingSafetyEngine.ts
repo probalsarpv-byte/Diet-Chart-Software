@@ -7,6 +7,8 @@
  */
 
 import { PatientProfile, FastingSafetyEligibility, ClinicalSafetyResult } from '../types';
+import { resolveUnifiedPatientMedications } from '../engine/canonicalMedicationReconciliation';
+import { analyzeCombinedDiabetesMedications, analyzeInsulinRegimen } from '../engine/r5InsulinEngine';
 
 export function evaluateFastingEligibility(
   patient: PatientProfile,
@@ -24,7 +26,15 @@ export function evaluateFastingEligibility(
   let requiresMedAdjustment = false;
   let glucoseMonitoring = false;
 
-  const activeMeds = (patient.active_medications || []).map(m => m.toLowerCase());
+  const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const activeMeds = Array.from(
+    new Set([
+      ...(patient.active_medications || []).map(m => (m || '').toLowerCase()),
+      ...unifiedMeds.active_search_tokens
+    ].filter(Boolean))
+  );
+  const insulinContext = analyzeInsulinRegimen(unifiedMeds.active_records);
+  const diabetesRisk = analyzeCombinedDiabetesMedications(unifiedMeds.active_records);
   const pop = patient.population_group;
   const age = patient.age;
   const weight = patient.weight_kg;
@@ -125,20 +135,29 @@ export function evaluateFastingEligibility(
     });
   }
 
-  // 4. Insulin and Sulfonylureas (Severe Hypoglycemia Risk)
-  const hasInsulin = activeMeds.some(m => m.includes('insulin'));
-  const hasSulfonylurea = activeMeds.some(m => 
-    m.includes('glimepiride') || m.includes('gliclazide') || m.includes('glibenclamide') || m.includes('glipizide')
-  );
+  // 4. Insulin, Sulfonylureas, and Meglitinides (Severe Hypoglycemia Risk via unified R5 + combo reconciliation)
+  const hasInsulin =
+    insulinContext.has_insulin ||
+    activeMeds.some(m =>
+      ['insulin', 'glargine', 'detemir', 'degludec', 'aspart', 'lispro', 'glulisine', 'isophane', 'nph', 'mixtard', 'novomix', 'lantus', 'actrapid'].some(k => m.includes(k))
+    );
+  const hasSulfonylurea =
+    diabetesRisk.active_classes.includes('sulfonylurea') ||
+    activeMeds.some(m =>
+      m.includes('glimepiride') || m.includes('gliclazide') || m.includes('glibenclamide') || m.includes('glipizide') || m.includes('glyburide')
+    );
+  const hasMeglitinide =
+    diabetesRisk.active_classes.includes('meglitinide') ||
+    activeMeds.some(m => m.includes('repaglinide') || m.includes('nateglinide'));
 
-  if (hasInsulin || hasSulfonylurea) {
+  if (hasInsulin || hasSulfonylurea || hasMeglitinide) {
     requiresMedAdjustment = true;
     glucoseMonitoring = true;
     if (isEligible) {
       riskLevel = 'high_risk_supervised';
       maxHours = 12; // Maximum 12 hours overnight physiological rest only
-      reasons_en.push('Patient is taking hypoglycemic medications (insulin/sulfonylurea). Fasting >12h is restricted without medical dose tapering.');
-      reasons_bn.push('ইনসুলিন বা সালফোনিলইউরিয়া ওষুধ গ্রহণের কারণে ১২ ঘণ্টার বেশি উপবাস অত্যন্ত ঝুঁকিপূর্ণ।');
+      reasons_en.push('Patient is taking hypoglycemic medications (insulin/sulfonylurea/meglitinide). Fasting >12h is restricted without medical dose tapering.');
+      reasons_bn.push('ইনসুলিন বা সালফোনিলইউরিয়া/মেগলিটিনাইড ওষুধ গ্রহণের কারণে ১২ ঘণ্টার বেশি উপবাস অত্যন্ত ঝুঁকিপূর্ণ।');
       safetyResults.push({
         rule_id: 'FASTING_HYPOGLYCEMIA_MED_STOP',
         rule_version: '1.0.0',
@@ -151,7 +170,10 @@ export function evaluateFastingEligibility(
         clinical_explanation_bn: 'ওষুধের ডোজ না কমিয়ে রোজা বা উপবাস রাখলে রক্তে সুগার বিপজ্জনকভাবে কমে অজ্ঞান হওয়ার ঝুঁকি থাকে।',
         required_action_en: 'Cap fasting at 12 hours max. Require daily glucometer self-monitoring. Never adjust insulin without physician order.',
         required_action_bn: '১২ ঘণ্টার বেশি উপবাস বন্ধ রাখুন। নিয়মিত রক্তের সুগার পরীক্ষা করুন।',
-        triggering_observations: activeMeds.filter(m => m.includes('insulin') || m.includes('gli')),
+        triggering_observations: activeMeds.filter(m =>
+          m.includes('insulin') || m.includes('gli') || m.includes('repaglinide') || m.includes('nateglinide') ||
+          m.includes('glargine') || m.includes('aspart') || m.includes('lispro') || m.includes('nph')
+        ),
         clinician_review_required: true,
         provenance_reference: 'IDF-DAR Diabetes & Fasting Clinical Guidelines',
         timestamp: new Date().toISOString()

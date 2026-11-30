@@ -20,12 +20,12 @@ export const DISEASE_RULES: Record<ClinicalConditionId, DiseaseRule> = {
     },
     mealTimingRules: [
       {
-        rule_bn: "খাবারের মাঝখানে কোনো স্ন্যাকস বা চা-বিস্কুট খাওয়া সম্পূর্ণ বন্ধ রাখুন (দিনে ২-৩ টি মূল খাবার)।",
-        rule_en: "Strictly eliminate inter-meal snacking to allow basal insulin levels to drop to baseline."
+        rule_bn: "রক্তে গ্লুকোজ স্থিতিশীল রাখতে প্রতিদিন নির্দিষ্ট সময়ে পরিমিত পরিমাণে সুষম শর্করা, প্রোটিন ও ফাইবারযুক্ত মূল খাবার গ্রহণ করুন; অপ্রয়োজনীয় প্রক্রিয়াজাত চা-বিস্কুট এড়িয়ে চলুন।",
+        rule_en: "Maintain regular, balanced meal timing with consistent complex carbohydrate portions; avoid refined sugar snacks. Apply overnight fasting ONLY when cleared by medication and fasting safety assessment."
       },
       {
-        rule_bn: "রাতে অন্তত ১২-১৪ ঘণ্টার প্রাকৃতিক উপবাস (Intermittent Fasting) বজায় রাখুন।",
-        rule_en: "Maintain a consistent 12-14 hour overnight fast to restore nocturnal insulin sensitivity."
+        rule_bn: "ইনসুলিন বা সালফোনিলইউরিয়া ওষুধ চললে কোনো মূল খাবার বাদ দেবেন না এবং চিকিৎসকের অনুমোদন ছাড়া উপবাস শুরু করবেন না।",
+        rule_en: "If treated with insulin or insulin secretagogues, never skip meals or initiate fasting intervals without prescribing clinician coordination."
       }
     ],
     clinicalRationaleBn: "ইনসুলিন রেজিস্ট্যান্সে অতিরিক্ত শর্করা ও চিনি যকৃতে চর্বি জমা করে এবং অগ্ন্যাশয়কে ক্লান্ত করে।",
@@ -82,8 +82,8 @@ export const DISEASE_RULES: Record<ClinicalConditionId, DiseaseRule> = {
     },
     mealTimingRules: [
       {
-        rule_bn: "রাত ৮টার মধ্যে রাতের খাবার শেষ করুন এবং সকালে প্রথম খাবার পর্যন্ত ১৪ ঘণ্টার ফাস্টিং বজায় রাখুন (লিভারের ফ্যাট বার্নিং বাড়ে)।",
-        rule_en: "Finish dinner by 8:00 PM and maintain a 14-hour fasting window to promote hepatic fatty acid oxidation."
+        rule_bn: "ঘুমানোর অন্তত ৩ ঘণ্টা পূর্বে রাতের হালকা ও সুষম আহার শেষ করুন; রাত জাগা ও গভীর রাতে খাওয়া পরিহার করুন (ব্যক্তিগত উপবাস সময়সূচি ক্লিনিক্যাল নিরাপদতা যাচাই সাপেক্ষে)।",
+        rule_en: "Complete an early balanced dinner at least 3 hours before sleep to support hepatic lipid clearance; apply structured overnight fasting only when individualized fasting safety checks confirm eligibility."
       }
     ],
     clinicalRationaleBn: "ফ্রি ফ্রুক্টোজ সরাসরি যকৃতে ট্রাইগ্লিসারাইডে রূপান্তরিত হয়; চিনি ও ফলের রস বন্ধ করলে লিভারের চর্বি দ্রুত গলে।",
@@ -252,8 +252,8 @@ export const DISEASE_RULES: Record<ClinicalConditionId, DiseaseRule> = {
     },
     mealTimingRules: [
       {
-        rule_bn: "প্রতিদিন ১২-১৪ ঘণ্টার প্রাকৃতিক উপবাস (Intermittent Fasting) পালন করুন এবং খাবারের মাঝের অনর্থক স্ন্যাকস খাওয়া বন্ধ রাখুন।",
-        rule_en: "Adopt a consistent 12-14 hour overnight fasting interval and eliminate intermediate snacking to lower basal hyperinsulinemia."
+        rule_bn: "প্রতিদিন নির্দিষ্ট সময়ে সুষম খাবার গ্রহণ করুন এবং অযথা প্রক্রিয়াজাত স্ন্যাকিং পরিহার করুন; উপবাস শুধুমাত্র ওষুধ ও ক্লিনিক্যাল নিরাপদতা যাচাইয়ের পর নির্ধারিত হবে।",
+        rule_en: "Follow a regular, circadian-aligned meal schedule eliminating ultra-processed snacks; apply structured overnight fasting only after clinical safety and medication clearance."
       }
     ],
     clinicalRationaleBn: "ইনসুলিন ও ভিসেরাল ফ্যাটের পারস্পরিক চক্র ভাঙতে কার্বোহাইড্রেট নিয়ন্ত্রণ ও দীর্ঘ বিরতির উপবাস অত্যন্ত কার্যকরী।",
@@ -387,8 +387,8 @@ export const DISEASE_RULES: Record<ClinicalConditionId, DiseaseRule> = {
     },
     mealTimingRules: [
       {
-        rule_bn: "সন্ধ্যা ৮টার মধ্যে রাতের খাবার সম্পন্ন করে ১২-১৪ ঘণ্টার স্বাভাবিক নৈশ উপবাস রক্ষা করুন যা সিস্টেমিক প্রদাহ কমাতে সহায়ক।",
-        rule_en: "Maintain an overnight anti-inflammatory fast of 12-14 hours to modulate circulating inflammatory cytokine peaks."
+        rule_bn: "ঘুমানোর অন্তত ৩ ঘণ্টা পূর্বে রাতের খাবার সম্পন্ন করুন; প্রদাহরোধী খাদ্য ও নিয়মিত আহার সময়সূচি অনুসরণ করুন (দীর্ঘ উপবাস কেবলমাত্র চিকিৎসকের নিরাপদতা যাচাই সাপেক্ষে)।",
+        rule_en: "Finish evening dinner >=3 hours prior to sleep with regular anti-inflammatory meals; only incorporate prolonged overnight fasting if cleared for medications and nutritional status."
       }
     ],
     clinicalRationaleBn: "রিফাইন্ড চিনি ও ট্রান্স ফ্যাট প্রো-ইনফ্ল্যামেটরি সাইটোকাইন ও জয়েন্টের প্রদাহ বহুগুণ বাড়িয়ে দেয়।",
