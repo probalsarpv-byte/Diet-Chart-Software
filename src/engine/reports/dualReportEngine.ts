@@ -44,6 +44,7 @@ import {
   computeRecipeClinicalContextSignature,
   validatePatientRecipeAuthorization,
 } from '@/engine/r9/personalizedRecipeIntelligence';
+import { evaluateCrossProtocolSafetyGate } from '@/engine/r91/crossProtocolSafetyGate';
 import {
   calculateDayPlanMarketCost,
   computeFlexibleClinicalContextSignature,
@@ -931,6 +932,27 @@ export function validateReportReleaseEligibility(options: {
             );
           }
         }
+      }
+    }
+  }
+
+  // Check 16: R9.1-E Integrated Cross-Protocol Final Safety Gate (W06, W08)
+  if (patient && patient.id) {
+    const crossGate = evaluateCrossProtocolSafetyGate({
+      patient,
+      weeklyDietPlan,
+      r4Protocol: options.r4Protocol,
+      standaloneSupplements,
+      medications: effectiveMedications,
+      r5NutritionContract: effectiveContract,
+      isR4ProtocolDirty: options.isR4ProtocolDirty
+    });
+    if (crossGate.blocks_release) {
+      for (const msg of crossGate.blocking_reasons_en) {
+        if (!blockingReasons.includes(msg)) blockingReasons.push(msg);
+      }
+      for (const msgBn of crossGate.blocking_reasons_bn) {
+        if (!blockingReasons_bn.includes(msgBn)) blockingReasons_bn.push(msgBn);
       }
     }
   }

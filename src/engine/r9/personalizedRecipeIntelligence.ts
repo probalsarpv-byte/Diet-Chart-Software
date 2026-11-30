@@ -26,7 +26,7 @@ import { computeRecipeAnalysis } from '../r8/recipeEngine';
 import { evaluateDailyPlanConstraints } from '../r8/substitutionEngine';
 import { evaluatePatientFoodEligibility } from '../r8/knowledgeNetwork';
 import { validateClinicianCredentials } from '../longitudinal/comparisonEngine';
-import { computeFlexibleRulesFingerprint, computeFlexibleSnapshotContentFingerprint } from './affordabilityOptimizer';
+import { computeFlexibleRulesFingerprint, computeFlexibleSnapshotContentFingerprint, validateFlexibleSelectionSpace } from './affordabilityOptimizer';
 import { buildR5NutritionAdjustmentContract } from '../r5NutritionContract';
 import { evaluateR7LaboratoryIntelligence } from '../r7/biomarkerIntelligence';
 import { calculateServingCostFromPrice } from './priceNormalization';
@@ -1213,6 +1213,16 @@ export function validatePatientRecipeAuthorization(options: {
     }
   }
 
+  // Reject orphan unassociated recipes that claim neither an active Structured Diet Plan nor an approved Flexible Prescription
+  const hasStructuredBinding = Boolean(record.plan_id && record.plan_id !== 'no_plan');
+  const hasFlexibleBinding = Boolean(record.flexible_prescription_id);
+  if (!hasStructuredBinding && !hasFlexibleBinding) {
+    return {
+      ok: false,
+      reason: 'Unassociated recipe is neither linked to a Structured Diet Plan nor bound to an approved Flexible Food Selection Prescription.'
+    };
+  }
+
   // Branch A: Flexible Prescription-linked recipe (standalone flexible mode without a structured 7-day plan)
   const isFlexibleLinked = Boolean(record.flexible_prescription_id) && (!record.plan_id || record.plan_id === 'no_plan');
   if (isFlexibleLinked) {
@@ -1246,7 +1256,9 @@ export function validatePatientRecipeAuthorization(options: {
       ? flexiblePrescription.meal_rules.filter(r => r.meal_slot === record.linked_meal_id)
       : flexiblePrescription.meal_rules;
     const allowedOptions = candidateRules.flatMap(r => r.authorized_options);
-    for (const ing of record.recipe.ingredients) {
+    const scaledRecipeAuthorizedOptions: typeof allowedOptions = [];
+    for (let idx = 0; idx < record.recipe.ingredients.length; idx++) {
+      const ing = record.recipe.ingredients[idx];
       const f = foodMap.get(ing.food_id)!;
       if (isPlainNonNutritiveCookingWater(f)) continue;
       const scaledG = ing.raw_weight_g * scaleToPatient;
@@ -1258,6 +1270,40 @@ export function validatePatientRecipeAuthorization(options: {
         return {
           ok: false,
           reason: `Ingredient "${f.name_en}" scaled weight (${scaledG.toFixed(1)}g) exceeds Flexible Prescription maximum (${optMatch.max_portion_g}g).`,
+        };
+      }
+      scaledRecipeAuthorizedOptions.push({
+        ...optMatch,
+        raw_weight_g: scaledG,
+        max_portion_g: scaledG,
+        mutually_exclusive_group: `recipe_ing_${idx}_${ing.food_id}`,
+      });
+    }
+
+    // W09-A: Validate FULL selection-space combinations with remaining Flexible meal slots (cartesian / envelope check, allowNarrowing: false)
+    if (scaledRecipeAuthorizedOptions.length > 0 && flexiblePrescription.meal_rules.length > 0) {
+      const targetSlotId = record.linked_meal_id || flexiblePrescription.meal_rules[0].meal_slot;
+      const simulatedRules = flexiblePrescription.meal_rules.map(rule => {
+        if (rule.meal_slot !== targetSlotId) return rule;
+        return {
+          ...rule,
+          required_food_groups_en: Array.from(new Set(scaledRecipeAuthorizedOptions.map(o => o.food_group_key))),
+          authorized_options: scaledRecipeAuthorizedOptions,
+        };
+      });
+      const selectionEnvelopeCheck = validateFlexibleSelectionSpace({
+        mealRules: simulatedRules,
+        patient,
+        r5Contract: r5c,
+        r7LabSummary: r7Summary,
+        foodPool: pool,
+        allowNarrowing: false,
+      });
+      if (!selectionEnvelopeCheck.safetyCompliant) {
+        return {
+          ok: false,
+          reason: selectionEnvelopeCheck.blockingReasons[0] ||
+            'Flexible-linked recipe violates daily clinical nutrient/safety bounds across permitted Flexible Prescription combinations.',
         };
       }
     }
@@ -1643,6 +1689,7 @@ export function recoverPendingRecipeTransaction(
   visitId?: string
 ): {
   recovered: boolean;
+  recoveredForActiveContext: boolean;
   recoveryRequired: boolean;
   restoredPlan?: WeeklyDietPlan | null;
   restoredHistory?: R9PatientRecipeRecord[];
@@ -1654,26 +1701,44 @@ export function recoverPendingRecipeTransaction(
     const blocked = hasUnresolvedRecipeRecoveryState(storage, patientId, visitId);
     return {
       recovered: false,
+      recoveredForActiveContext: false,
       recoveryRequired: blocked,
       error: blocked ? 'Unresolved recipe persistence recovery state detected.' : undefined,
     };
   }
 
+  const matchesActiveContext = Boolean(
+    (!patientId && !visitId) ||
+    (patientId && visitId && journal.patient_id === patientId && journal.visit_id === visitId)
+  );
+
   if (journal.status === 'recovery_required') {
-    const relevant = !patientId || !visitId || (journal.patient_id === patientId && journal.visit_id === visitId);
     return {
       recovered: false,
-      recoveryRequired: relevant,
-      error: relevant ? journal.reason || 'Unresolved recipe persistence recovery state detected.' : undefined,
+      recoveredForActiveContext: false,
+      recoveryRequired: matchesActiveContext,
+      error: matchesActiveContext ? journal.reason || 'Unresolved recipe persistence recovery state detected.' : undefined,
     };
   }
 
   const rb = rollbackJournaledRecipeTransaction(storage, journal, 'Crash/reload recovery of pending recipe transaction');
   if (rb.rolledBack) {
+    // W09-B Strict (patientId, visitId) isolation: recover another patient/visit's journal to STORAGE ONLY, never inject into active React workspace state!
+    if (!matchesActiveContext) {
+      return {
+        recovered: true,
+        recoveredForActiveContext: false,
+        recoveryRequired: hasUnresolvedRecipeRecoveryState(storage, patientId, visitId),
+      };
+    }
     return {
       recovered: true,
+      recoveredForActiveContext: true,
       recoveryRequired: false,
-      restoredPlan: journal.before.plan,
+      restoredPlan:
+        journal.before.plan && journal.before.plan.patient_id === journal.patient_id
+          ? journal.before.plan
+          : null,
       restoredHistory: journal.before.history,
       restoredFlexibleRxMap: journal.before.flexible_rx_map ?? null,
     };
@@ -1681,8 +1746,11 @@ export function recoverPendingRecipeTransaction(
 
   return {
     recovered: false,
-    recoveryRequired: true,
-    error: 'Pending recipe transaction could not be rolled back safely on startup; clinician recovery required.',
+    recoveredForActiveContext: false,
+    recoveryRequired: matchesActiveContext || hasUnresolvedRecipeRecoveryState(storage, patientId, visitId),
+    error: matchesActiveContext
+      ? 'Pending recipe transaction could not be rolled back safely on startup; clinician recovery required.'
+      : undefined,
   };
 }
 

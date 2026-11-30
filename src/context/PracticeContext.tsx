@@ -3635,14 +3635,18 @@ function createTypedPlanningContextFallback(
     });
   }, [isStorageHydrated, patient?.id, patient?.current_visit_id, currentVisit?.visit_id, currentVisit?.id, weeklyDietPlan, activeDietSignature]);
 
-  // Startup / visit-switch transaction recovery for pending two-phase recipe writes
+  // Startup / visit-switch transaction recovery for pending two-phase recipe writes (W09-B strict patient/visit isolation)
   useEffect(() => {
     if (!isStorageHydrated || !patient?.id || typeof window === 'undefined') return;
     const activeVId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
     const recRes = recoverPendingRecipeTransaction(safeStorage, patient.id, activeVId);
-    if (recRes.recovered) {
+    if (recRes.recovered && recRes.recoveredForActiveContext) {
       if (recRes.restoredHistory) setAllRecipeHistory(recRes.restoredHistory);
-      if (recRes.restoredPlan) {
+      if (
+        recRes.restoredPlan &&
+        recRes.restoredPlan.patient_id === patient.id &&
+        (!recRes.restoredPlan.visit_id || recRes.restoredPlan.visit_id === activeVId)
+      ) {
         setWeeklyDietPlan(recRes.restoredPlan);
         const d = recRes.restoredPlan.days?.[0];
         if (d) setDietChart(d.meals);
