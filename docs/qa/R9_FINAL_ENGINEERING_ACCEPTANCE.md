@@ -45,3 +45,32 @@
 - **Zero Production Database DDL:** No live Supabase schema migrations, production tables, or RLS policies were modified in R8/R9. Client-side CRUD records (`shuddho_r9_configs`, `shuddho_flexible_rx`, `shuddho_r9_households`, `shuddho_r9_scenarios`, `shuddho_recipe_history`, `shuddho_custom_recipes`) persist strictly in local browser storage pending post-R15 backend deployment.
 - **No Paid APIs, No Runtime AI, No TLS Bypass:** Official `dam.gov.bd` / `tcb.gov.bd` endpoints remain gated by upstream `.gov.bd` TLS certificate chain errors (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`) and `market.dam.gov.bd` / `shwapno.com` / `daam-kemon.vercel.app` client shells; TLS validation is never disabled and manual CSV import/export remains operational.
 - **Clinical & Production Authorization:** Engineering acceptance is complete (`GO — R8/R9 ENGINEERING ACCEPTANCE PASSED`); independent clinical nutritionist review of provisional baseline tiers and deployment authorization remain separate clinical/operational sign-offs.
+
+---
+
+## 4. Definitive Clinical Safety & Data Integrity Closure (`R9-I` through `R9-V` & `F01–P07`)
+
+Starting Reviewed Commit: `6b328ecccfd95ec2e7eb2d5e553d0933a5815a1a` (synced `origin/main` fast-forward `ab8a3c055da781d875f72c37999ff67ead14f68e`)  
+Closure Commit Sequence: `55fe3d7` (`R9-I`) -> `785d097` (`R9-II/III`) -> `62f947b` (`R9-IV/V`) -> Commit 4 (`R9-H` tests & docs)
+
+| Closure Track | Verified Defective Pathways Closed | Primary Files |
+| --- | --- | --- |
+| **R9-I (`55fe3d7`)** | Eliminated hardcoded `'DR_R9_FLEX_MD'`; bound live `clinical_context_signature` (patient/labs/allergies/R5/R7/plan version) and role-gated sign-off (`ASSISTANT_DIETITIAN` rejected); replaced single-option check with full bounded cartesian + conservative envelope validation (`validateFlexibleSelectionSpace`), separated `staple` / `protein` / `vegetable` / `dairy` food groups (`slot.categories` matched to actual FCTB categories), removed `+25%` portion inflation (`max_portion_g === raw_weight_g`), removed all `\|\| 55` / `* 25` / `STANDARD_BANGLADESHI_EXCHANGES` fallback portion guesses, propagated full YELLOW preparation/frequency notes, and enforced release signature re-verification in `validateReportReleaseEligibility` + `composeR6Prescription` + `buildPatientReportProjection`. | `src/types/r9Affordability.ts`, `src/engine/r9/affordabilityOptimizer.ts`, `src/engine/r6PrescriptionComposer.ts`, `src/engine/reports/dualReportEngine.ts`, `src/context/PracticeContext.tsx`, `src/components/tabs/PrecisionNutritionR9Workspace.tsx`, `src/components/reports/PatientDietReportView.tsx` |
+| **R9-II & R9-III (`785d097`)** | Replaced blind status flip with `authorizeAndApprovePatientRecipe`, eliminating `'DR_RECIPE_MD'` and `'CLINICIAN_VERIFIED'`; enforced `patient_id` / `visit_id` / `plan_id` / `plan_version` / `source_diet_signature` / live clinical safety re-verification across approval and patient report projection; scoped `markStalePatientRecipesForDietChange` by `{ visitId, planId }` to preserve finalized historical visits; added content fingerprint deduplication in `upsertPatientRecipeRecord` (edited content creates new versions); enforced cumulative `allocation_ledger` caps (`5g oil`), unprescribed `preparation_only` ingredient rejection, strict positive finite `prescribedServings` (rejecting `0`, `-1`, `NaN`, `Infinity`), removed `1600 kcal` macro fallback and `* 1.3`/`* 1.4` fabricated cooked yields, renamed partial template matches (`Adapted ...`), and scaled patient report ingredients by `prescribed_servings / recipe.servings` (never batch totals). | `src/types/r9RecipeIntelligence.ts`, `src/engine/r9/personalizedRecipeIntelligence.ts`, `src/context/PracticeContext.tsx`, `src/components/tabs/FoodKnowledgeWorkspace.tsx`, `src/engine/reports/dualReportEngine.ts`, `src/components/reports/PatientDietReportView.tsx` |
+| **R9-IV & R9-V (`62f947b`)** | Rejected missing `proposal.created_at`, non-finite `original_raw_g`, duplicate targets, true no-ops, and `UNCLASSIFIED` swaps under explicit Traffic Light in `validateAndApplyProposalToWeeklyPlan`; eliminated `{ calories: 1600 }` fallback; used `invalidateWeeklyPlanApproval` (`version` bumped cleanly and `previous_approval` preserved); enforced `persistWeeklyPlan` write-back verification before React state commits in `applyR9ProposalAsDraft`; replaced indiscriminate `'official_verified'` provenance with honest `govt_official_verified` / `direct_retailer_verified` / `aggregator_sourced` / `provisional_seed` classifications across schema, adapters, and `priceSnapshot.json`; prevented missing/`unknown` `source_observation_date` from being forged as `retrieved_at`. | `src/types/r9Affordability.ts`, `src/engine/r9/affordabilityOptimizer.ts`, `src/context/PracticeContext.tsx`, `src/engine/r9/priceRegistry.ts`, `src/engine/r9/priceResolution.ts`, `scripts/market-prices/adapters.ts`, `src/data/r9/priceSnapshot.json` |
+
+### Updated Closure Verification Matrix
+
+| Check | Command | Exact Observed Result |
+| --- | --- | --- |
+| TypeScript Check | `npx.cmd tsc --noEmit` | **PASS (exit 0)** |
+| Production Static Build | `npm.cmd run build` | **PASS (exit 0)** — `out/`, `7/7` static pages |
+| Full Unit & Adversarial Suite | `npm.cmd test` | **PASS (exit 0 across all 21 package scripts `p0`..`r9`)** (`test:r8` **33/33**, `test:r9` **14/14** covering `R9-A..H`, `R9-C..G`, `F01–F08`, `R01–R10`, `N01–N12`, `M01–M09`, `P01–P07`) |
+| R9 Browser & Chromium A4 PDF | `npm.cmd run test:r9:browser` | **51/51 PASS, 0 FAIL**; Hybrid Chromium A4 PDF (`957,626` bytes, `21` pages); standalone Mode B authorized & `RELEASED`; zero placeholder strings; reload persistence verified; `0px` horizontal overflow at `390x844`; `0` uncaught runtime errors |
+| R8 Browser & PDF Regression | `npm.cmd run test:r8:browser` | **38/38 PASS, 0 FAIL** |
+| R7 Browser & PDF Regression | `npm.cmd run test:r7:browser` | **47/47 PASS, 0 FAIL** |
+| R6 Browser & PDF Regression | `npm.cmd run test:r6:browser` | **49/49 PASS, 0 FAIL** |
+| R5 Browser Regression | `npm.cmd run test:r5:browser` | **37/37 PASS, 0 FAIL** |
+| R4 Browser Regression | `npm.cmd run test:r4:browser` | **24/24 PASS, 0 FAIL** |
+
+- **Final Closure Decision:** **GO — R8/R9 DEFINITIVE ENGINEERING CLOSURE**

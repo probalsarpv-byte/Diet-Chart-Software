@@ -134,3 +134,15 @@
 | **J** | Alternative authorization reconstructs complete proposed daily plan, runs `evaluateDailyPlanConstraints` & `evaluatePatientFoodEligibility`, requires strict `patient` / `visit` / `plan_id` / `plan_version` / `day` / `meal` / `item` provenance, preserves prep & portion notes, and detects collective multi-swap limits (`replacement_scope_en` / `replacement_scope_bn`) | `src/engine/r8/substitutionEngine.ts` (`authorizeDayAlternativesWithScope`, `filterAuthorizedPatientAlternatives`), `src/context/PracticeContext.tsx` (`approveWeeklyPlan`), `src/engine/r6PrescriptionComposer.ts`, `src/engine/reports/dualReportEngine.ts`, `src/components/reports/PatientDietReportView.tsx` | `test:r8` (`CP-J1..J8`), `test:r6`, `test:r8:browser` (**38/38 PASS**) | **PASS** |
 | **K** | Indeterminate safety-critical hard nutrient constraint (`indeterminate_incomplete_data`) blocks `evaluateWeeklyPlanClinicalSafety` (`HARD_STOP`) and `validateReportReleaseEligibility` Check 7b, while missing nutrients unrelated to active hard limits do not block release | `src/engine/weeklyPlanner.ts`, `src/engine/reports/dualReportEngine.ts`, `src/engine/r8/substitutionEngine.ts` | `test:r8` (`CP-K1..K6`), `test:r1` | **PASS** |
 | **L** | Final regression, fresh `out/` build, exact raw-weight exchange match (`authorized_raw_weight_g` in `FoodExchangeItem`, `filterAuthorizedPatientAlternatives`, `authorizeDayAlternativesWithScope`), and Chromium A4 PDF verification | `src/types/index.ts`, `src/engine/r8/substitutionEngine.ts`, `test/r8_food_nutrition_intelligence.test.ts` (`33/33`), `test/r8_browser_e2e.test.ts` (`38/38`), `test/r6_prescription_composer.test.ts`, `npm test` | `tsc --noEmit` (0), `build` (`7/7`), `test:r8` (**33/33**), `test:r8:browser` (**38/38**; PDF `856,360` bytes, `19` pages, `321` decompressed streams), `test:r6` (`23/23 + 25/25`) | **PASS** |
+
+---
+
+## 7. Post-Closure R8 Regression Verification (Definitive R8/R9 Safety Closure)
+
+Re-verified on baseline `6b328ec` + R8/R9 Definitive Safety Closure commits (`55fe3d7`, `785d097`, `62f947b`):
+- `npx.cmd tsc --noEmit`: **PASS (exit 0)**
+- `npm.cmd run build`: **PASS (exit 0)** — static `out/`, `7/7` pages
+- `npm.cmd run test:r8`: **33/33 PASS, 0 FAIL**
+- `npm.cmd run test:r8:browser`: **38/38 PASS, 0 FAIL**
+- `npm.cmd test`: **PASS (exit 0 across all 21 package scripts)**
+- Final R8 Engineering Decision: **GO — R8 DEFINITIVE ENGINEERING CLOSURE RECONFIRMED**

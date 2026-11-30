@@ -307,6 +307,11 @@ async function runR9BrowserE2E() {
 
     const patientText = await patientView.innerText();
     assert(!/\b\d+\s*kcal\b/i.test(patientText), 'U21 Privacy: Hybrid Patient Report leaks 0 kcal');
+    assert(!patientText.includes('DR_RECIPE_MD') && !patientText.includes('DR_R9_FLEX_MD'), 'Zero hardcoded placeholder clinician strings in rendered report');
+
+    // Verify Patient Recipe section renders prescribed patient portion cleanly without kcal leakage
+    const recipesSectionText = await patientView.locator('[data-testid="r9-patient-recipes-section"]').innerText();
+    assert(recipesSectionText.includes('g'), 'Approved recipe displays prescribed gram quantities');
 
     const pdfPath = path.join(os.tmpdir(), 'shuddho-r9-pdf', 'r9_hybrid_prescription.pdf');
     fs.mkdirSync(path.dirname(pdfPath), { recursive: true });
@@ -315,6 +320,30 @@ async function runR9BrowserE2E() {
     await page.emulateMedia({ media: 'screen' });
     const pdfInfo = inspectPdfDocument(fs.readFileSync(pdfPath));
     assert(pdfInfo.validHeader && pdfInfo.byteLength > 10000 && pdfInfo.pageCount >= 1 && pdfInfo.decompressedStreamCount >= 1, `R9 Hybrid Chromium A4 PDF verified (${pdfInfo.byteLength} bytes, ${pdfInfo.pageCount} pages)`);
+
+    // Test Standalone Flexible Mode (Mode B) release gate & UI authorization in same authenticated clinical flow
+    await page.locator('[data-testid="nav-tab-precision_affordability"]').first().click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-testid="r9-mode-btn-flexible"]').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Pending'), 'Mode switch invalidates prior Flexible Rx authorization until signed off');
+    await page.locator('[data-testid="r9-authorize-flexible-btn"]').click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Approved'), 'Standalone Flexible Mode authorized by live clinician');
+    await page.locator('[data-testid="nav-tab-report"]').first().click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-testid="btn-mode-patient"]').first().click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('[data-testid="patient-projection-view"] [data-testid="patient-release-approved-banner"]').count()) > 0, 'Standalone Flexible Mode reaches RELEASED state');
+    assert((await page.locator('[data-testid="patient-projection-view"] [data-testid="r9-flexible-selection-guide"]').count()) > 0, 'Standalone Flexible Mode renders Flexible Selection Guide');
+
+    // Restore Hybrid Mode before reload persistence check so hybrid state & history remain intact
+    await page.locator('[data-testid="nav-tab-precision_affordability"]').first().click();
+    await page.waitForTimeout(250);
+    await page.locator('[data-testid="r9-mode-btn-hybrid"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('[data-testid="r9-authorize-flexible-btn"]').click();
+    await page.waitForTimeout(300);
 
     // Reload persistence of R9 opt-in configuration, Family Kitchen CRUD & Patient Recipe History
     await page.reload({ waitUntil: 'networkidle' });

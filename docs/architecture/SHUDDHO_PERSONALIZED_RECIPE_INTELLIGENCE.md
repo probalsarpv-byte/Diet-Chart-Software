@@ -38,3 +38,11 @@
 - Only explicitly clinician-approved (`status === 'approved' && is_approved === true`) records opted into report inclusion (`include_in_patient_report && report_sections.recipe_and_prep_guide && !clinician_only_analysis_mode`) project to `r9_patient_recipes_guide`.
 - Stale or draft recipes never render in released patient output.
 - Patient-facing output displays Bangla & English dish names, ingredients in household/gram weights, servings, and cooking steps only — strictly omitting `kcal`, macros, and internal clinical biomarkers (`0 kcal` U21 compliance).
+
+---
+
+## 3. Definitive Safety & Serving Integrity Closures (`R9-II` & `R9-III`)
+
+- **Scoped Authorization (`authorizeAndApprovePatientRecipe`):** Requires live licensed clinician credentials (`ASSISTANT_DIETITIAN` & placeholder strings `'DR_RECIPE_MD'`/`'CLINICIAN_VERIFIED'` rejected), non-stale status, exact `patient_id`/`visit_id`/`plan_id`/`plan_version`/`source_diet_signature` match, and live allergen/renal/R5/R7 revalidation.
+- **Visit-Scoped Historical Immutability:** `markStalePatientRecipesForDietChange` accepts `{ visitId, planId }` scope so editing an active consultation plan never corrupts prior finalized visit recipe snapshots.
+- **Exact Prescribed Serving Scaling & Unmeasured Yields:** `applyRecipeToMealSafely` strictly rejects non-finite/non-positive `prescribedServings` (including `0`, `-1`, `NaN`, `Infinity`) and cumulative allocation exceedance (`allocationLedger` checks across active meal recipes); patient reports project `ing.raw_weight_g * (prescribed_servings / recipe.servings)` instead of total batch quantities, and derived/partial matches without established cooked yields emit `final_cooked_yield_g: 0` and omit unmeasured cooked gram fabrications (`Adapted ...`).

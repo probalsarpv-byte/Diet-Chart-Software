@@ -54,5 +54,6 @@ Live audit executed `2026-11-29` via `npx tsx scripts/market-prices/sync-banglad
 
 - **Canonical FCTB Foods:** `381`
 - **Foods with Structural Baseline Tier:** `377` (`86 economy`, `223 moderate`, `49 premium`, `19 luxury`) + `4 unclassified` = `381` total
-- **Total Active Observations:** `37` (`30` historical series entries) across DAM/TCB reference seed and live BazarDor Dhaka retail sync
+- **Total Active Observations:** `37` (`30` historical series entries) across DAM/TCB reference seed (`verification_status: 'provisional_seed'`, `10` rows) and live BazarDor Dhaka retail sync (`verification_status: 'aggregator_sourced'`, `27` rows)
+- **Honest Verification & Date Provenance:** Source adapters classify `TCB`/`DAM` official imports as `govt_official_verified`, `Agora` direct product cards as `direct_retailer_verified`, `BazarDor` multi-shop medians as `aggregator_sourced`, CSV manual entries as `admin_reviewed`, and seed rows as `provisional_seed`. Missing or `'unknown'` `source_observation_date` fields are never substituted with `retrieved_at` dates and evaluate as `freshness_status: 'unpriced'`.
 - **Commodity Mappings:** `39` total (confirmed single-food mappings + explicitly staged `ambiguous` cultivar entries)
