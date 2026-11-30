@@ -59,6 +59,7 @@ import {
   validateAndApplyProposalToWeeklyPlan,
 } from '@/engine/r9/affordabilityOptimizer';
 import {
+  R9FlexibleApprovalResult,
   R9FlexiblePrescriptionSnapshot,
   R9Household,
   R9PatientVisitConfig,
@@ -352,7 +353,7 @@ export interface PracticeContextType {
   approveFlexibleRx: (
     clinicianId?: string,
     overrideDraft?: R9FlexiblePrescriptionSnapshot
-  ) => { ok: true; approved: R9FlexiblePrescriptionSnapshot } | { ok: false; reason: string };
+  ) => R9FlexibleApprovalResult;
   invalidateFlexibleRx: (reason: string) => void;
   r9Households: R9Household[];
   activeHousehold: R9Household | null;
@@ -3269,17 +3270,17 @@ function createTypedPlanningContextFallback(
     }
   }, [activeFlexibleRx, liveFlexibleContextSignature, patient?.id, invalidateFlexibleRx]);
 
-  const approveFlexibleRx = useCallback((clinicianId?: string, overrideDraft?: R9FlexiblePrescriptionSnapshot) => {
+  const approveFlexibleRx = useCallback((clinicianId?: string, overrideDraft?: R9FlexiblePrescriptionSnapshot): R9FlexibleApprovalResult => {
     if (!currentClinician && (!clinicianId || clinicianId.trim().length < 3)) {
-      return { ok: false as const, reason: 'Active licensed clinician authentication is required to authorize flexible prescriptions.' };
+      return { ok: false, code: 'validation_failed', reason: 'Active licensed clinician authentication is required to authorize flexible prescriptions.' };
     }
     if (currentClinician?.role === 'ASSISTANT_DIETITIAN') {
-      return { ok: false as const, reason: 'Assistant Dietitians cannot approve clinical flexible prescriptions.' };
+      return { ok: false, code: 'validation_failed', reason: 'Assistant Dietitians cannot approve clinical flexible prescriptions.' };
     }
     const effectiveClinician = (clinicianId && clinicianId.trim()) ? clinicianId.trim() : (currentClinician?.name || '');
     const targetDraft = overrideDraft || activeFlexibleRx || generateFlexibleRxDraft();
     if (!targetDraft || !patient?.id) {
-      return { ok: false as const, reason: 'No active patient/visit flexible draft available.' };
+      return { ok: false, code: 'validation_failed', reason: 'No active patient/visit flexible draft available.' };
     }
     const visitId = currentVisit?.visit_id || currentVisit?.id || patient.current_visit_id || 'default_visit';
     const storedLabs = getStoredAssessmentLabsForVisit(patient.id, visitId);
@@ -3299,10 +3300,18 @@ function createTypedPlanningContextFallback(
       weeklyDietPlan,
       foodPool: allFoods,
     });
-    if (!res.ok) return res;
+    if (!res.ok) {
+      if (res.corrected_draft) {
+        const draftMap = { ...flexibleRxMap, [activeR9ConfigKey]: res.corrected_draft };
+        if (safeStorage.setItem('shuddho_flexible_rx', draftMap)) {
+          setFlexibleRxMap(draftMap);
+        }
+      }
+      return res;
+    }
     const nextMap = { ...flexibleRxMap, [activeR9ConfigKey]: res.approved };
     if (!safeStorage.setItem('shuddho_flexible_rx', nextMap)) {
-      return { ok: false as const, reason: 'Local persistence verification failed while saving Flexible Prescription.' };
+      return { ok: false, code: 'validation_failed', reason: 'Local persistence verification failed while saving Flexible Prescription.' };
     }
     setFlexibleRxMap(nextMap);
     return res;

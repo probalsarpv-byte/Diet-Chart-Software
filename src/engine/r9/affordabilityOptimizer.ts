@@ -11,6 +11,7 @@ import {
   R9BaselineAffordabilityTier,
   R9BudgetOptimizationRequest,
   R9BudgetOptimizationResult,
+  R9FlexibleApprovalResult,
   R9FlexibleMealRule,
   R9FlexiblePrescriptionSnapshot,
   R9OptimizationMode,
@@ -897,11 +898,64 @@ function buildYellowConditionDetails(
   };
 }
 
+export function computeFlexibleRulesFingerprint(mealRules: R9FlexibleMealRule[]): string {
+  const canonical = (mealRules || []).map(rule => ({
+    slot: rule.meal_slot,
+    req: [...(rule.required_food_groups_en || [])].sort(),
+    opt: [...(rule.optional_food_groups_en || [])].sort(),
+    minSel: rule.min_selections_per_group ?? 1,
+    maxSel: rule.max_selections_per_group ?? 1,
+    fixed: (rule.fixed_required_foods || [])
+      .map(f => ({ id: f.food_id, g: f.raw_weight_g }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    freq: rule.frequency_rule_en || '',
+    prep: rule.preparation_rule_en || '',
+    opts: (rule.authorized_options || [])
+      .map(o => ({
+        id: o.food_id,
+        gk: o.food_group_key,
+        grp: o.mutually_exclusive_group,
+        g: o.raw_weight_g,
+        maxG: o.max_portion_g,
+        st: o.traffic_status,
+        cond: o.conditional_note_en || '',
+        prep: o.preparation_condition_en || '',
+        freq: o.frequency_restriction_en || '',
+      }))
+      .sort((a, b) => `${a.grp}:${a.id}`.localeCompare(`${b.grp}:${b.id}`)),
+  }));
+  return JSON.stringify(canonical);
+}
+
+export function computeFlexibleSnapshotContentFingerprint(
+  snapshot: Pick<
+    R9FlexiblePrescriptionSnapshot,
+    | 'patient_id'
+    | 'visit_id'
+    | 'prescription_id'
+    | 'version'
+    | 'clinical_context_signature'
+    | 'prescription_mode'
+    | 'meal_rules'
+    | 'combination_rules_en'
+  >
+): string {
+  return JSON.stringify({
+    pid: snapshot.patient_id,
+    vid: snapshot.visit_id,
+    rxId: snapshot.prescription_id,
+    ver: snapshot.version,
+    ctx: snapshot.clinical_context_signature,
+    mode: snapshot.prescription_mode,
+    comboRules: [...(snapshot.combination_rules_en || [])],
+    rules: computeFlexibleRulesFingerprint(snapshot.meal_rules),
+  });
+}
+
 /**
  * Evaluates the COMPLETE permitted selection space across all meal groups:
- * - Both conservative max-load envelope across ALL groups AND bounded cartesian combination enumeration.
- * - If any permitted combination fails OR lacks safety-critical nutrients under hard limits, iteratively narrows
- *   high-load offending options until all permitted combinations verify SAFE, or marks blocked/unverified.
+ * - When allowNarrowing=true (draft construction): may iteratively narrow high-load offending options until all permitted combinations verify SAFE.
+ * - When allowNarrowing=false (exact approval & release validation): NEVER narrows, trims, or alters options or portions; rejects with requiresClinicianReauthorization=true if ANY option/combination fails!
  */
 export function validateFlexibleSelectionSpace(options: {
   mealRules: R9FlexibleMealRule[];
@@ -909,14 +963,17 @@ export function validateFlexibleSelectionSpace(options: {
   r5Contract: R5NutritionAdjustmentContract;
   r7LabSummary?: R7LabIntelligenceSummary;
   foodPool?: FoodItem[];
+  allowNarrowing?: boolean;
 }): {
   mealRules: R9FlexibleMealRule[];
   safetyCompliant: boolean;
+  requiresClinicianReauthorization: boolean;
   validationMode: R9FlexiblePrescriptionSnapshot['combination_validation_mode'];
   evaluatedCombinationsCount: number;
   narrowedExcludedFoods: Array<{ food_id: string; name_en: string; reason: string }>;
   blockingReasons: string[];
 } {
+  const allowNarrowing = options.allowNarrowing !== false;
   const pool = options.foodPool || R8_BASELINE_FOODS;
   const foodMap = new Map(pool.map(f => [f.id, f]));
   let workingRules: R9FlexibleMealRule[] = options.mealRules.map(r => ({
@@ -926,6 +983,86 @@ export function validateFlexibleSelectionSpace(options: {
   const narrowedExcludedFoods: Array<{ food_id: string; name_en: string; reason: string }> = [];
   let totalEvaluated = 0;
   let usedEnvelopeFallback = false;
+
+  if (options.r5Contract?.acute_escalation?.block_release || options.r7LabSummary?.blocks_patient_release) {
+    return {
+      mealRules: workingRules.map(r => ({
+        ...r,
+        combination_safety_status: 'blocked_unsafe_or_indeterminate',
+        safety_compliant: false,
+      })),
+      safetyCompliant: false,
+      requiresClinicianReauthorization: !allowNarrowing,
+      validationMode: 'blocked_or_reconciliation_required',
+      evaluatedCombinationsCount: 0,
+      narrowedExcludedFoods,
+      blockingReasons: [
+        options.r7LabSummary?.blocking_reasons_en?.[0] ||
+          options.r5Contract?.acute_escalation?.message_en ||
+          'Acute clinical or R7 lab release block active.',
+      ],
+    };
+  }
+
+  // Exact option-level clinical eligibility recheck BEFORE combinations (no allergen/disallowed/clinical leakage)
+  for (const rule of workingRules) {
+    const keptOptions: R9FlexibleMealRule['authorized_options'] = [];
+    for (const opt of rule.authorized_options) {
+      if (!Number.isFinite(opt.raw_weight_g) || opt.raw_weight_g <= 0 || !Number.isFinite(opt.max_portion_g) || opt.max_portion_g <= 0) {
+        if (!allowNarrowing) {
+          return {
+            mealRules: workingRules.map(r => ({ ...r, combination_safety_status: 'blocked_unsafe_or_indeterminate', safety_compliant: false })),
+            safetyCompliant: false,
+            requiresClinicianReauthorization: true,
+            validationMode: 'blocked_or_reconciliation_required',
+            evaluatedCombinationsCount: 0,
+            narrowedExcludedFoods,
+            blockingReasons: [`requires_clinician_reauthorization: Option "${opt.name_en}" has invalid non-positive portion.`],
+          };
+        }
+        narrowedExcludedFoods.push({ food_id: opt.food_id, name_en: opt.name_en, reason: 'Invalid portion weight.' });
+        continue;
+      }
+      const foodObj = foodMap.get(opt.food_id);
+      if (!foodObj) {
+        if (!allowNarrowing) {
+          return {
+            mealRules: workingRules.map(r => ({ ...r, combination_safety_status: 'blocked_unsafe_or_indeterminate', safety_compliant: false })),
+            safetyCompliant: false,
+            requiresClinicianReauthorization: true,
+            validationMode: 'blocked_or_reconciliation_required',
+            evaluatedCombinationsCount: 0,
+            narrowedExcludedFoods,
+            blockingReasons: [`requires_clinician_reauthorization: Option "${opt.food_id}" not found in canonical FCTB catalog.`],
+          };
+        }
+        narrowedExcludedFoods.push({ food_id: opt.food_id, name_en: opt.name_en, reason: 'Unrecognized FCTB food.' });
+        continue;
+      }
+      const elig = evaluatePatientFoodEligibility(foodObj, options.patient, {
+        r5NutritionContract: options.r5Contract,
+        labSummary: options.r7LabSummary,
+      });
+      if (!elig.is_safe_for_patient) {
+        const msg = elig.exclusion_reasons_en[0] || `Option "${opt.name_en}" is clinically ineligible.`;
+        if (!allowNarrowing) {
+          return {
+            mealRules: workingRules.map(r => ({ ...r, combination_safety_status: 'blocked_unsafe_or_indeterminate', safety_compliant: false })),
+            safetyCompliant: false,
+            requiresClinicianReauthorization: true,
+            validationMode: 'blocked_or_reconciliation_required',
+            evaluatedCombinationsCount: 0,
+            narrowedExcludedFoods,
+            blockingReasons: [`requires_clinician_reauthorization: ${msg}`],
+          };
+        }
+        narrowedExcludedFoods.push({ food_id: opt.food_id, name_en: opt.name_en, reason: msg });
+        continue;
+      }
+      keptOptions.push(opt);
+    }
+    rule.authorized_options = keptOptions;
+  }
 
   for (let pass = 0; pass < 12; pass++) {
     // Build group buckets: every populated mutually_exclusive_group across all slots
@@ -957,6 +1094,7 @@ export function validateFlexibleSelectionSpace(options: {
           safety_compliant: false,
         })),
         safetyCompliant: false,
+        requiresClinicianReauthorization: !allowNarrowing,
         validationMode: 'blocked_or_reconciliation_required',
         evaluatedCombinationsCount: totalEvaluated,
         narrowedExcludedFoods,
@@ -978,6 +1116,7 @@ export function validateFlexibleSelectionSpace(options: {
           safety_compliant: false,
         })),
         safetyCompliant: false,
+        requiresClinicianReauthorization: !allowNarrowing,
         validationMode: 'blocked_or_reconciliation_required',
         evaluatedCombinationsCount: totalEvaluated,
         narrowedExcludedFoods,
@@ -987,9 +1126,26 @@ export function validateFlexibleSelectionSpace(options: {
       };
     }
 
-    // Compute total cartesian product size; if > 800, trim each group conservatively to top-3 options keeping highest-load & lowest-load boundary representatives so enumeration stays exact on the retained set
+    // Compute total cartesian product size; if > 800, draft mode may trim conservatively, exact mode NEVER silently trims!
     const product = groupBuckets.reduce((acc, b) => acc * b.options.length, 1);
     if (product > 800) {
+      if (!allowNarrowing) {
+        return {
+          mealRules: workingRules.map(r => ({
+            ...r,
+            combination_safety_status: 'blocked_unsafe_or_indeterminate',
+            safety_compliant: false,
+          })),
+          safetyCompliant: false,
+          requiresClinicianReauthorization: true,
+          validationMode: 'blocked_or_reconciliation_required',
+          evaluatedCombinationsCount: totalEvaluated,
+          narrowedExcludedFoods,
+          blockingReasons: [
+            `requires_clinician_reauthorization: Selection space (${product} combinations) exceeds exact bounded verification ceiling; regenerate a narrower clinician-reviewed draft.`,
+          ],
+        };
+      }
       usedEnvelopeFallback = true;
       for (const rule of workingRules) {
         const byG = new Map<string, R9FlexibleMealRule['authorized_options']>();
@@ -1025,6 +1181,8 @@ export function validateFlexibleSelectionSpace(options: {
       violatedParam?: string;
     } | null = null;
 
+    const carbConsistency = Boolean(options.r5Contract?.nutrient_constraints?.carbohydrate_consistency_required);
+
     for (const combo of combinations) {
       totalEvaluated++;
       const dailyItems = combo.map(entry => ({
@@ -1053,6 +1211,40 @@ export function validateFlexibleSelectionSpace(options: {
         };
         break;
       }
+
+      // Check per-meal carbohydrate bolus/consistency if diabetes/insulin consistency is active
+      if (carbConsistency) {
+        const mealCarbs = new Map<string, number>();
+        let missingCarbFood: string | null = null;
+        for (const entry of combo) {
+          const fObj = foodMap.get(entry.opt.food_id);
+          if (!fObj) continue;
+          const cMeas = extractFoodNutrientMeasurement(fObj, 'available_carbohydrate');
+          if (cMeas.value === null) {
+            missingCarbFood = entry.opt.name_en;
+            break;
+          }
+          const gCarb = (cMeas.value * entry.opt.max_portion_g) / 100;
+          mealCarbs.set(entry.meal_slot, (mealCarbs.get(entry.meal_slot) || 0) + gCarb);
+        }
+        if (missingCarbFood) {
+          firstFailure = {
+            combo,
+            reasons: [`Carbohydrate consistency check indeterminate: "${missingCarbFood}" lacks measured carbohydrate data.`],
+            violatedParam: 'carb',
+          };
+          break;
+        }
+        const highCarbSlot = Array.from(mealCarbs.entries()).find(([, c]) => c > 120);
+        if (highCarbSlot) {
+          firstFailure = {
+            combo,
+            reasons: [`Carbohydrate distribution exceedance in ${highCarbSlot[0]} (${Math.round(highCarbSlot[1])}g > 120g consistent meal limit).`],
+            violatedParam: 'carb',
+          };
+          break;
+        }
+      }
     }
 
     if (!firstFailure) {
@@ -1066,12 +1258,32 @@ export function validateFlexibleSelectionSpace(options: {
           safety_compliant: true,
         })),
         safetyCompliant: true,
+        requiresClinicianReauthorization: false,
         validationMode: usedEnvelopeFallback || narrowedExcludedFoods.length > 0
           ? 'conservative_envelope_and_narrowed'
           : 'complete_bounded_enumeration',
         evaluatedCombinationsCount: totalEvaluated,
         narrowedExcludedFoods,
         blockingReasons: [],
+      };
+    }
+
+    // In exact verification mode (allowNarrowing === false), NEVER silently drop/narrow offending combinations!
+    if (!allowNarrowing) {
+      return {
+        mealRules: workingRules.map(r => ({
+          ...r,
+          combination_safety_status: 'blocked_unsafe_or_indeterminate',
+          safety_compliant: false,
+        })),
+        safetyCompliant: false,
+        requiresClinicianReauthorization: true,
+        validationMode: 'blocked_or_reconciliation_required',
+        evaluatedCombinationsCount: totalEvaluated,
+        narrowedExcludedFoods,
+        blockingReasons: firstFailure.reasons.length
+          ? firstFailure.reasons.map(r => `requires_clinician_reauthorization: ${r}`)
+          : ['requires_clinician_reauthorization: Authorized flexible selection space failed live combination safety validation.'],
       };
     }
 
@@ -1112,6 +1324,7 @@ export function validateFlexibleSelectionSpace(options: {
           safety_compliant: false,
         })),
         safetyCompliant: false,
+        requiresClinicianReauthorization: false,
         validationMode: 'blocked_or_reconciliation_required',
         evaluatedCombinationsCount: totalEvaluated,
         narrowedExcludedFoods,
@@ -1146,6 +1359,7 @@ export function validateFlexibleSelectionSpace(options: {
       safety_compliant: false,
     })),
     safetyCompliant: false,
+    requiresClinicianReauthorization: !allowNarrowing,
     validationMode: 'blocked_or_reconciliation_required',
     evaluatedCombinationsCount: totalEvaluated,
     narrowedExcludedFoods,
@@ -1170,6 +1384,7 @@ export function buildFlexibleMealConstructionGuide(options: {
   division?: string;
   include_affordability_labels?: boolean;
   foodPool?: FoodItem[];
+  skipSpaceValidation?: boolean;
 }): R9FlexibleMealRule[] {
   const pool = options.foodPool || R8_BASELINE_FOODS;
   const slots: Array<{
@@ -1349,19 +1564,24 @@ export function buildFlexibleMealConstructionGuide(options: {
     };
   });
 
+  if (options.skipSpaceValidation) {
+    return initialRules;
+  }
+
   const validated = validateFlexibleSelectionSpace({
     mealRules: initialRules,
     patient: options.patient,
     r5Contract,
     r7LabSummary: options.r7_lab_summary,
     foodPool: pool,
+    allowNarrowing: true,
   });
 
   return validated.mealRules;
 }
 
 /**
- * Creates a canonical clinician-reviewable Flexible Prescription Snapshot (R9-A + R9-I).
+ * Creates a canonical clinician-reviewable Flexible Prescription Snapshot (R9-A + R9-I + Finding VI).
  */
 export function buildFlexiblePrescriptionDraft(options: {
   patient: Partial<PatientProfile>;
@@ -1376,19 +1596,24 @@ export function buildFlexiblePrescriptionDraft(options: {
   include_affordability_labels?: boolean;
   existingVersion?: number;
   foodPool?: FoodItem[];
+  overrideMealRules?: R9FlexibleMealRule[];
+  allowNarrowing?: boolean;
 }): R9FlexiblePrescriptionSnapshot {
   const { patient, visitId, mode } = options;
   const pool = options.foodPool || R8_BASELINE_FOODS;
   const r5Contract =
     options.r5_contract ||
     buildR5NutritionAdjustmentContract({ patient: options.patient as PatientProfile });
-  const initialRules = buildFlexibleMealConstructionGuide({ ...options, r5_contract: r5Contract });
+  const initialRules =
+    options.overrideMealRules ||
+    buildFlexibleMealConstructionGuide({ ...options, r5_contract: r5Contract, skipSpaceValidation: true });
   const validated = validateFlexibleSelectionSpace({
     mealRules: initialRules,
     patient: options.patient,
     r5Contract,
     r7LabSummary: options.r7_lab_summary,
     foodPool: pool,
+    allowNarrowing: options.allowNarrowing !== false,
   });
 
   const rules = validated.mealRules;
@@ -1429,7 +1654,7 @@ export function buildFlexiblePrescriptionDraft(options: {
     weeklyDietPlan: options.weeklyDietPlan,
   });
 
-  return {
+  const draftBase: R9FlexiblePrescriptionSnapshot = {
     prescription_id: `flex_rx_${patient.id || 'p'}_${visitId}`,
     patient_id: patient.id || '',
     visit_id: visitId,
@@ -1468,6 +1693,10 @@ export function buildFlexiblePrescriptionDraft(options: {
     created_at: nowIso,
     updated_at: nowIso,
   };
+  return {
+    ...draftBase,
+    selection_fingerprint: computeFlexibleSnapshotContentFingerprint(draftBase),
+  };
 }
 
 export function approveFlexiblePrescriptionSnapshot(options: {
@@ -1480,25 +1709,71 @@ export function approveFlexiblePrescriptionSnapshot(options: {
   r7_lab_summary?: R7LabIntelligenceSummary;
   weeklyDietPlan?: WeeklyDietPlan | null;
   foodPool?: FoodItem[];
-}): { ok: true; approved: R9FlexiblePrescriptionSnapshot } | { ok: false; reason: string } {
+}): R9FlexibleApprovalResult {
   const { draft, clinicianId, clinicianRole } = options;
   if (!clinicianId || clinicianId.trim().length < 3) {
-    return { ok: false, reason: 'Valid licensed clinician credentials required to approve Flexible Prescription.' };
+    return {
+      ok: false,
+      code: 'validation_failed',
+      reason: 'Valid licensed clinician credentials required to approve Flexible Prescription.',
+    };
   }
   if (clinicianRole === 'ASSISTANT_DIETITIAN') {
-    return { ok: false, reason: 'Assistant Dietitians are not authorized to sign off Flexible Prescriptions.' };
+    return {
+      ok: false,
+      code: 'validation_failed',
+      reason: 'Assistant Dietitians are not authorized to sign off Flexible Prescriptions.',
+    };
   }
-  if (!draft.patient_id || !draft.visit_id || !draft.prescription_id) {
-    return { ok: false, reason: 'Flexible Prescription is missing mandatory patient/visit/prescription identity.' };
+  if (!draft.patient_id || !draft.visit_id || !draft.prescription_id || !Number.isFinite(draft.version) || draft.version < 1) {
+    return {
+      ok: false,
+      code: 'requires_clinician_reauthorization',
+      requires_clinician_reauthorization: true,
+      reason: 'requires_clinician_reauthorization: Flexible Prescription is missing mandatory patient/visit/prescription/version identity.',
+    };
   }
   if (options.patient && options.patient.id && draft.patient_id !== options.patient.id) {
-    return { ok: false, reason: 'Patient identity mismatch: cannot approve foreign flexible prescription.' };
+    return {
+      ok: false,
+      code: 'validation_failed',
+      reason: 'Patient identity mismatch: cannot approve foreign flexible prescription.',
+    };
   }
   if (options.visitId && draft.visit_id !== options.visitId) {
-    return { ok: false, reason: 'Visit identity mismatch: cannot approve stale-visit flexible prescription.' };
+    return {
+      ok: false,
+      code: 'validation_failed',
+      reason: 'Visit identity mismatch: cannot approve stale-visit flexible prescription.',
+    };
   }
 
-  // Re-verify live clinical context & full combination space (never blindly trust an old safety_compliant flag!)
+  // Finding VI: Bind exact selection identity & verify unmodified draft content BEFORE approval
+  const expectedFingerprint = computeFlexibleSnapshotContentFingerprint(draft);
+  if (!draft.selection_fingerprint || draft.selection_fingerprint !== expectedFingerprint) {
+    const regenerated =
+      options.patient && options.patient.id
+        ? buildFlexiblePrescriptionDraft({
+            patient: options.patient,
+            visitId: options.visitId || draft.visit_id,
+            mode: draft.prescription_mode,
+            weeklyDietPlan: options.weeklyDietPlan,
+            r5_contract: options.r5_contract,
+            r7_lab_summary: options.r7_lab_summary,
+            existingVersion: draft.version,
+            foodPool: options.foodPool,
+          })
+        : undefined;
+    return {
+      ok: false,
+      code: 'requires_clinician_reauthorization',
+      requires_clinician_reauthorization: true,
+      reason: 'requires_clinician_reauthorization: Selection fingerprint missing or modified after draft generation; review and reauthorize updated selection space.',
+      corrected_draft: regenerated,
+    };
+  }
+
+  // Exact re-verification WITHOUT silent narrowing/truncation (never mutate or approve an unvalidated draft!)
   if (options.patient) {
     const liveSig = computeFlexibleClinicalContextSignature({
       patient: options.patient,
@@ -1508,22 +1783,65 @@ export function approveFlexiblePrescriptionSnapshot(options: {
       weeklyDietPlan: options.weeklyDietPlan,
     });
     if (draft.clinical_context_signature !== liveSig) {
-      return { ok: false, reason: 'Clinical context (labs, allergies, R5 limits, or plan version) changed; regenerate flexible draft before approval.' };
+      const corrected = buildFlexiblePrescriptionDraft({
+        patient: options.patient,
+        visitId: options.visitId || draft.visit_id,
+        mode: draft.prescription_mode,
+        weeklyDietPlan: options.weeklyDietPlan,
+        r5_contract: options.r5_contract,
+        r7_lab_summary: options.r7_lab_summary,
+        existingVersion: draft.version,
+        foodPool: options.foodPool,
+      });
+      return {
+        ok: false,
+        code: 'requires_clinician_reauthorization',
+        requires_clinician_reauthorization: true,
+        reason: 'requires_clinician_reauthorization: Clinical context (labs, allergies, R5 limits, or plan version) changed; review and authorize the updated draft.',
+        corrected_draft: corrected,
+      };
     }
+
     const r5c =
       options.r5_contract ||
       buildR5NutritionAdjustmentContract({ patient: options.patient as PatientProfile });
-    const liveCombos = validateFlexibleSelectionSpace({
+    const draftRulesSig = computeFlexibleRulesFingerprint(draft.meal_rules);
+    const exactCheck = validateFlexibleSelectionSpace({
       mealRules: draft.meal_rules,
       patient: options.patient,
       r5Contract: r5c,
       r7LabSummary: options.r7_lab_summary,
       foodPool: options.foodPool,
+      allowNarrowing: false,
     });
-    if (!liveCombos.safetyCompliant) {
+    const exactRulesSig = computeFlexibleRulesFingerprint(exactCheck.mealRules);
+
+    if (
+      !exactCheck.safetyCompliant ||
+      exactCheck.requiresClinicianReauthorization ||
+      exactCheck.narrowedExcludedFoods.length > 0 ||
+      exactRulesSig !== draftRulesSig
+    ) {
+      const narrowedSuggestion = buildFlexiblePrescriptionDraft({
+        patient: options.patient,
+        visitId: options.visitId || draft.visit_id,
+        mode: draft.prescription_mode,
+        weeklyDietPlan: options.weeklyDietPlan,
+        r5_contract: r5c,
+        r7_lab_summary: options.r7_lab_summary,
+        existingVersion: draft.version,
+        foodPool: options.foodPool,
+        overrideMealRules: draft.meal_rules,
+        allowNarrowing: true,
+      });
       return {
         ok: false,
-        reason: liveCombos.blockingReasons[0] || 'Live combination safety verification failed.',
+        code: 'requires_clinician_reauthorization',
+        requires_clinician_reauthorization: true,
+        reason:
+          exactCheck.blockingReasons[0] ||
+          'requires_clinician_reauthorization: Live verification requires narrowing or modifying the reviewed selection space.',
+        corrected_draft: narrowedSuggestion,
       };
     }
   }
@@ -1531,22 +1849,27 @@ export function approveFlexiblePrescriptionSnapshot(options: {
   if (!draft.safety_compliant || draft.requires_reconciliation || draft.blocking_reasons_en.length > 0) {
     return {
       ok: false,
+      code: 'validation_failed',
       reason: draft.blocking_reasons_en.join(' ') || 'Flexible prescription cannot be approved with unresolved safety or reconciliation issues.',
     };
   }
   const nowIso = new Date().toISOString();
+  const approvedBase: R9FlexiblePrescriptionSnapshot = {
+    ...draft,
+    status: 'approved',
+    is_approved: true,
+    approved_by: clinicianId,
+    approval_role: clinicianRole,
+    approved_at: nowIso,
+    invalidated_at: undefined,
+    invalidation_reason: undefined,
+    updated_at: nowIso,
+  };
   return {
     ok: true,
     approved: {
-      ...draft,
-      status: 'approved',
-      is_approved: true,
-      approved_by: clinicianId,
-      approval_role: clinicianRole,
-      approved_at: nowIso,
-      invalidated_at: undefined,
-      invalidation_reason: undefined,
-      updated_at: nowIso,
+      ...approvedBase,
+      selection_fingerprint: computeFlexibleSnapshotContentFingerprint(approvedBase),
     },
   };
 }

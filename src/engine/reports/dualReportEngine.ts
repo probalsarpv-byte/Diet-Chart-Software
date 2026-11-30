@@ -46,6 +46,8 @@ import {
 import {
   calculateDayPlanMarketCost,
   computeFlexibleClinicalContextSignature,
+  computeFlexibleRulesFingerprint,
+  computeFlexibleSnapshotContentFingerprint,
   validateFlexibleSelectionSpace,
 } from '@/engine/r9/affordabilityOptimizer';
 import { buildMealPrepSchedule, buildSmartGroceryPlan } from '@/engine/r9/groceryPlanner';
@@ -482,12 +484,26 @@ function evaluateFlexiblePrescriptionReleaseAuth(options: {
     r5Contract: r5c,
     r7LabSummary: r7Summary,
     foodPool: R8_BASELINE_FOODS,
+    allowNarrowing: false,
   });
-  if (!liveSpace.safetyCompliant) {
+  const expectedRxFingerprint = computeFlexibleSnapshotContentFingerprint(flexRx);
+  if (!flexRx.selection_fingerprint || flexRx.selection_fingerprint !== expectedRxFingerprint) {
     return {
       authorized: false,
-      reason_en: liveSpace.blockingReasons[0] || 'Flexible prescription selection combination fails live clinical safety bounds.',
-      reason_bn: 'নমনীয় প্রেসক্রিপশনের সমন্বিত খাদ্য বিকল্প ক্লিনিক্যাল নিরাপত্তা সীমা অতিক্রম করেছে।',
+      reason_en: 'requires_clinician_reauthorization: Approved flexible prescription selection identity is missing or modified since clinician sign-off.',
+      reason_bn: 'নমনীয় প্রেসক্রিপশনের অনুমোদিত খাদ্য তালিকা পরিবর্তিত হয়েছে; চিকিৎসকের পুনরায় অনুমোদন আবশ্যক।',
+    };
+  }
+  if (
+    !liveSpace.safetyCompliant ||
+    liveSpace.requiresClinicianReauthorization ||
+    liveSpace.narrowedExcludedFoods.length > 0 ||
+    computeFlexibleRulesFingerprint(liveSpace.mealRules) !== computeFlexibleRulesFingerprint(flexRx.meal_rules)
+  ) {
+    return {
+      authorized: false,
+      reason_en: liveSpace.blockingReasons[0] || 'requires_clinician_reauthorization: Approved flexible prescription selection combination fails live clinical safety bounds.',
+      reason_bn: 'নমনীয় প্রেসক্রিপশনের সমন্বিত খাদ্য বিকল্প ক্লিনিক্যাল নিরাপত্তা সীমা অতিক্রম করেছে; চিকিৎসকের পুনঃঅনুমোদন প্রয়োজন।',
     };
   }
 

@@ -643,6 +643,7 @@ export interface R9FlexiblePrescriptionSnapshot {
   invalidated_at?: string;
   invalidation_reason?: string;
   clinical_context_signature: string;
+  selection_fingerprint?: string;
   source_plan_id?: string;
   source_plan_version?: number;
   combination_validation_mode:
@@ -669,5 +670,15 @@ export interface R9FlexiblePrescriptionSnapshot {
   created_at: string;
   updated_at: string;
 }
+
+export type R9FlexibleApprovalResult =
+  | { ok: true; approved: R9FlexiblePrescriptionSnapshot }
+  | {
+      ok: false;
+      reason: string;
+      code?: 'requires_clinician_reauthorization' | 'validation_failed';
+      requires_clinician_reauthorization?: boolean;
+      corrected_draft?: R9FlexiblePrescriptionSnapshot;
+    };
 
 export type R9FoodLookupMap = Map<string, FoodItem>;

@@ -355,6 +355,8 @@ export function PrecisionNutritionR9Workspace() {
     const res = approveFlexibleRx(currentClinician.name, draft);
     if (res.ok) {
       setActionNotice(`Authorized Flexible Prescription v${res.approved.version} (${res.approved.prescription_mode} mode).`);
+    } else if (res.requires_clinician_reauthorization && res.corrected_draft) {
+      setActionNotice(`Requires clinician reauthorization: ${res.reason}. A corrected draft (v${res.corrected_draft.version}) has been prepared for review.`);
     } else {
       setActionNotice(`Flexible Prescription authorization blocked: ${res.reason}`);
     }
