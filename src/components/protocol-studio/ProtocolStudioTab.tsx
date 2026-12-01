@@ -32,8 +32,8 @@ import {
   recalculateProtocolSafety,
   getProtocolCandidateSuggestions
 } from '@/engine/r4ProtocolStudioEngine';
-import { evaluateRealTimeProtocolFeedback } from '@/engine/r91/authoringEngine';
-import { ChronotherapyTimelineItem } from '@/types/r4Protocol';
+import { evaluateRealTimeProtocolFeedback, ClinicalAuthoringMode } from '@/engine/r91/authoringEngine';
+import { ChronotherapyTimelineItem, ProtocolSectionId } from '@/types/r4Protocol';
 
 export type ProtocolSubTab =
   | 'overview'
@@ -52,6 +52,9 @@ export const ProtocolStudioTab: React.FC = () => {
     language, 
     currentClinician,
     r4Protocol,
+    r4SectionWorkspaces,
+    switchR4SectionAuthoringMode,
+    initBlankManualR4Section,
     updateR4Protocol,
     generateR4Draft,
     createManualR4Protocol,
@@ -285,10 +288,26 @@ export const ProtocolStudioTab: React.FC = () => {
       {(() => {
         const liveProtoFeedback = evaluateRealTimeProtocolFeedback(r4Protocol, patient, r5NutritionContract);
         const candidates = getProtocolCandidateSuggestions(patient);
+        const currentSectionId: ProtocolSectionId | null =
+          activeSubTab === 'lifestyle' ||
+          activeSubTab === 'exercise' ||
+          activeSubTab === 'sleep' ||
+          activeSubTab === 'hydration' ||
+          activeSubTab === 'supplements'
+            ? activeSubTab
+            : activeSubTab === 'chronotherapy'
+            ? 'chrononutrition'
+            : null;
+        const currentSectionMode: ClinicalAuthoringMode =
+          (currentSectionId && (r4SectionWorkspaces?.active_modes?.[currentSectionId] || r4Protocol.section_authoring_modes?.[currentSectionId])) ||
+          r4Protocol.authoring_mode ||
+          (r4Protocol.mode === 'manual_created' ? 'manual_assisted' : r4Protocol.mode === 'hybrid_edited' ? 'hybrid' : 'automatic');
         const isManualOrHybrid =
           r4Protocol.mode === 'manual_created' ||
           r4Protocol.authoring_mode === 'manual_assisted' ||
-          r4Protocol.authoring_mode === 'hybrid';
+          r4Protocol.authoring_mode === 'hybrid' ||
+          currentSectionMode === 'manual_assisted' ||
+          currentSectionMode === 'hybrid';
 
         return (
           <div className="space-y-3">
@@ -403,6 +422,59 @@ export const ProtocolStudioTab: React.FC = () => {
           );
         })}
       </div>
+
+      {/* ── Per-Section Non-Destructive Authoring Mode Switcher (E09 Item 11) ── */}
+      {(() => {
+        const sectionKey: ProtocolSectionId | null =
+          activeSubTab === 'lifestyle' ||
+          activeSubTab === 'exercise' ||
+          activeSubTab === 'sleep' ||
+          activeSubTab === 'hydration' ||
+          activeSubTab === 'supplements'
+            ? activeSubTab
+            : activeSubTab === 'chronotherapy'
+            ? 'chrononutrition'
+            : null;
+        if (!sectionKey) return null;
+        const activeSecMode: ClinicalAuthoringMode =
+          r4SectionWorkspaces?.active_modes?.[sectionKey] ||
+          r4Protocol.section_authoring_modes?.[sectionKey] ||
+          'automatic';
+        return (
+          <div data-testid={`protocol-section-mode-bar-${sectionKey}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl border border-border bg-secondary/20 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider">
+                {sectionKey} {bn ? 'অথরিং মোড:' : 'Authoring Mode:'}
+              </span>
+              {(['automatic', 'manual_assisted', 'hybrid'] as ClinicalAuthoringMode[]).map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  data-testid={`btn-protocol-section-${sectionKey}-${m}`}
+                  onClick={() => switchR4SectionAuthoringMode(sectionKey, m, false)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                    activeSecMode === m
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-background text-muted-foreground hover:text-foreground border-border'
+                  }`}
+                >
+                  {m === 'automatic' ? 'Automatic' : m === 'manual_assisted' ? 'Manual Assisted' : 'Hybrid'}
+                </button>
+              ))}
+            </div>
+            {activeSecMode === 'manual_assisted' && (
+              <button
+                type="button"
+                data-testid={`btn-protocol-section-blank-${sectionKey}`}
+                onClick={() => initBlankManualR4Section(sectionKey)}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-border bg-background hover:bg-secondary text-foreground"
+              >
+                {bn ? 'খালি ম্যানুয়াল সেকশন' : 'Reset This Section Blank (Preserves Others)'}
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ── Active Sub-Tab Workspace ── */}
       <div className="pt-2">

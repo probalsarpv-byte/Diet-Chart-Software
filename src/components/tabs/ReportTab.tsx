@@ -68,6 +68,7 @@ export const ReportTab: React.FC = () => {
     progressReports,
     visitSnapshots,
     weeklyDietPlan,
+    selectedClinicalWeeklyPlan,
     generateWeeklyPlan,
     isDietPlanDirty,
     r5NutritionContract,
@@ -134,19 +135,20 @@ export const ReportTab: React.FC = () => {
   // For the active current consultation: use live weeklyDietPlan and dietChart.
   // For historical visits: retrieve the snapshot recorded for that visit.
   // If the historical snapshot has no diet plan, DO NOT leak the live current plan!
+  const canonicalSelectedPlan = selectedClinicalWeeklyPlan || weeklyDietPlan;
   const effectiveWeeklyDietPlan = useMemo<WeeklyDietPlan | null>(() => {
     if (isCurrentActiveVisit) {
-      return weeklyDietPlan;
+      return canonicalSelectedPlan;
     }
     return (visitSnapshot as any)?.weekly_diet_plan || null;
-  }, [isCurrentActiveVisit, weeklyDietPlan, visitSnapshot]);
+  }, [isCurrentActiveVisit, canonicalSelectedPlan, visitSnapshot]);
 
   const effectiveDietChart = useMemo<any[]>(() => {
     if (isCurrentActiveVisit) {
-      return dietChart;
+      return (canonicalSelectedPlan?.days?.[0]?.meals) || dietChart;
     }
     return (visitSnapshot as any)?.diet_chart || (effectiveWeeklyDietPlan?.days?.[0]?.meals) || [];
-  }, [isCurrentActiveVisit, dietChart, visitSnapshot, effectiveWeeklyDietPlan]);
+  }, [isCurrentActiveVisit, canonicalSelectedPlan, dietChart, visitSnapshot, effectiveWeeklyDietPlan]);
 
   const isHistoricalVisitWithoutPlan = !isCurrentActiveVisit && !effectiveWeeklyDietPlan && (!effectiveDietChart || effectiveDietChart.length === 0);
 
@@ -430,15 +432,15 @@ export const ReportTab: React.FC = () => {
                 <AlertTriangle className="h-3 w-3" />
                 <span>{bn ? 'রিলিজ গেট সক্রিয় (যাচাইকরণ ও অনুমোদন বাকি)' : 'Release Blocked (Pending Clinical Verification)'}</span>
               </span>
-            ) : weeklyDietPlan?.status === 'approved' && weeklyDietPlan?.is_approved ? (
+            ) : canonicalSelectedPlan?.status === 'approved' && canonicalSelectedPlan?.is_approved ? (
               <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                 <CheckCircle className="h-3 w-3" />
                 <span>
                   {bn ? 'অনুমোদিত: ' : 'Approved: '}
-                  {weeklyDietPlan?.approved_by || weeklyDietPlan?.approval_metadata?.clinician_name}
+                  {canonicalSelectedPlan?.approved_by || canonicalSelectedPlan?.approval_metadata?.clinician_name}
                 </span>
               </span>
-            ) : weeklyDietPlan?.status === 'requires_review' ? (
+            ) : canonicalSelectedPlan?.status === 'requires_review' ? (
               <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center gap-1">
                 <AlertTriangle className="h-3 w-3" />
                 <span>{bn ? 'পুনঃনিরীক্ষণ প্রয়োজন (ডাটা পরিমার্জিত)' : 'Requires Re-Review (Plan Modified)'}</span>

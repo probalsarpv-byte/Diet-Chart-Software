@@ -655,6 +655,7 @@ export interface DayPlanSummary {
 
 export interface DayPlan {
   day_number: number; // 1 to 7
+  calendar_date?: string; // ISO YYYY-MM-DD intended calendar date
   day_name_bn: string;
   day_name_en: string;
   meals: DietChartMeal[];
@@ -793,6 +794,12 @@ export interface WeeklyDietPlan {
   meal_structure?: '3_meals' | '3_meals_1_snack' | '5_meals_traditional' | 'intermittent_fasting_16_8';
   authoring_mode?: 'automatic' | 'manual_assisted' | 'hybrid';
   delivery_mode?: 'structured' | 'flexible' | 'hybrid';
+  workspace_id?: string;
+  intended_start_date?: string;
+  target_completeness_status?: 'complete' | 'incomplete_requires_reconciliation';
+  target_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate' | 'unconfirmed_candidate' | 'missing_required_info';
+  missing_target_fields?: string[];
+  source_provenance?: PrescriptionWorkspaceSourceProvenance;
   fasting_schedule?: FastingScheduleInfo;
   nutritional_adequacy?: NutritionalAdequacyEvaluation;
   p2_handoff_summary?: {
@@ -804,6 +811,73 @@ export interface WeeklyDietPlan {
   };
   invalidation_reason?: string;
   invalidated_at?: string;
+}
+
+// ─── R9.1-E09 Independent Prescription Workspace Contracts ──────────────────
+export type WorkspaceLifecycleStatus =
+  | 'not_created'
+  | 'saved_draft'
+  | 'unsaved_changes'
+  | 'approved'
+  | 'stale_review_required'
+  | 'persistence_error';
+
+export type WorkspacePersistenceStatus = 'verified' | 'unsaved' | 'error';
+
+export type HybridInitializationStrategy =
+  | 'copy_automatic'
+  | 'copy_manual'
+  | 'generate_new_draft';
+
+export interface PrescriptionWorkspaceSourceProvenance {
+  initialization_strategy:
+    | HybridInitializationStrategy
+    | 'automatic_engine'
+    | 'blank_manual'
+    | 'legacy_migration';
+  source_mode?: 'automatic' | 'manual_assisted' | 'hybrid';
+  source_prescription_id?: string;
+  source_plan_version?: number;
+  created_at: string;
+}
+
+export interface PrescriptionWorkspaceRecord {
+  workspace_id: string;
+  prescription_id: string;
+  patient_id: string;
+  visit_id: string;
+  authoring_mode: 'automatic' | 'manual_assisted' | 'hybrid';
+  delivery_mode: 'structured' | 'flexible' | 'hybrid';
+  plan_version: number;
+  plan: WeeklyDietPlan;
+  flexible_rx_id?: string;
+  recipe_ids?: string[];
+  clinical_context_signature?: string;
+  source_provenance?: PrescriptionWorkspaceSourceProvenance;
+  status: WorkspaceLifecycleStatus;
+  persistence_status: WorkspacePersistenceStatus;
+  persistence_error?: string;
+  last_saved_at?: string;
+  last_modified_at: string;
+  clinician_modified?: boolean;
+  previous_revision?: WeeklyDietPlan;
+}
+
+export interface VisitPrescriptionWorkspace {
+  patient_id: string;
+  visit_id: string;
+  active_authoring_mode: 'automatic' | 'manual_assisted' | 'hybrid';
+  workspaces: {
+    automatic?: PrescriptionWorkspaceRecord;
+    manual_assisted?: PrescriptionWorkspaceRecord;
+    hybrid?: PrescriptionWorkspaceRecord;
+  };
+  selected_prescription_id?: string;
+  selected_authoring_mode?: 'automatic' | 'manual_assisted' | 'hybrid';
+  released_prescription_id?: string;
+  schema_version: number;
+  updated_at: string;
+  migrated_from_legacy_key?: string;
 }
 
 export interface DailyTimelineItem {

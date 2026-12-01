@@ -1577,8 +1577,10 @@ export const RECIPE_HISTORY_STORAGE_KEY = 'shuddho_recipe_history';
 export const FLEXIBLE_RX_STORAGE_KEY = 'shuddho_flexible_rx';
 export const PENDING_RECIPE_TX_KEY = 'shuddho_tx_recipe_pending';
 
-export function getWeeklyPlanStorageKey(patientId: string, visitId: string): string {
-  return `shuddho_weekly_plan_${patientId}_${visitId}`;
+export function getWeeklyPlanStorageKey(patientId: string, visitId: string, workspaceId?: string): string {
+  return workspaceId
+    ? `shuddho_weekly_plan_${patientId}_${visitId}_${workspaceId}`
+    : `shuddho_weekly_plan_${patientId}_${visitId}`;
 }
 
 export function getRecipeRecoveryFlagKey(patientId: string, visitId: string): string {
@@ -1791,7 +1793,7 @@ export function executeAtomicRecipeApplicationTransaction(options: {
     };
   }
 
-  const planKey = getWeeklyPlanStorageKey(patientId, visitId);
+  const planKey = getWeeklyPlanStorageKey(patientId, visitId, nextPlan?.workspace_id);
   const beforePlan = storage.getItem<WeeklyDietPlan>(planKey);
   const beforeHistory = storage.getItem<R9PatientRecipeRecord[]>(RECIPE_HISTORY_STORAGE_KEY) || [];
   const beforeFlexMap = nextFlexibleRxMap

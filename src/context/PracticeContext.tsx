@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { 
   FoodItem, 
   MedicineItem, 
@@ -33,7 +33,9 @@ import {
   ClinicalProgressPlanningContext,
   DayPlanSummary,
   DayPlan,
-  WeeklyDietPlan
+  WeeklyDietPlan,
+  VisitPrescriptionWorkspace,
+  HybridInitializationStrategy
 } from '@/types';
 import { 
   validateInterventionPlan, 
@@ -137,7 +139,7 @@ import { AuditHistoryModal } from '@/components/audit/AuditHistoryModal';
 import { DataMigrationWizard } from '@/components/migration/DataMigrationWizard';
 import { ClinicianInvitationModal } from '@/components/intake/ClinicianInvitationModal';
 import { IntakeReconciliationModal } from '@/components/intake/IntakeReconciliationModal';
-import { R4ProtocolStudioData } from '@/types/r4Protocol';
+import { R4ProtocolStudioData, ProtocolSectionId, R4SectionWorkspaceContainer } from '@/types/r4Protocol';
 import { 
   generateAutomaticProtocolDraft, 
   createManualProtocolTemplate, 
@@ -149,6 +151,28 @@ import {
   ClinicalDeliveryMode,
   createEmptyManualWeeklyPlan
 } from '@/engine/r91/authoringEngine';
+import {
+  assertAutomaticGenerationAllowed,
+  getAllWorkspaceStatusBadges,
+  getSelectedClinicalWorkspaceRecord,
+  initializeHybridWorkspace as initializeHybridWorkspaceRecord,
+  initializeManualAssistedWorkspace,
+  loadOrMigrateVisitWorkspace,
+  markAllWorkspacesStaleOnClinicalChange,
+  recoverPreviousWorkspaceRevision,
+  saveWorkspaceRecordDurably,
+  selectPrescriptionWorkspace,
+  switchVisitWorkspaceMode,
+  WorkspaceStatusBadgeInfo
+} from '@/engine/r91/prescriptionWorkspaceEngine';
+import {
+  applySectionDataToProtocol,
+  createBlankSectionData,
+  extractSectionData,
+  loadOrInitializeProtocolSectionWorkspaces,
+  saveSectionWorkspaceEntry,
+  switchProtocolSectionAuthoringMode
+} from '@/engine/r91/protocolWorkspaceEngine';
 import { 
   PatientPathwayState, 
   R5MedicationRecord, 
@@ -230,6 +254,9 @@ export interface PracticeContextType {
   r5NutritionContract: R5NutritionAdjustmentContract;
 
   r4Protocol: R4ProtocolStudioData | null;
+  r4SectionWorkspaces: R4SectionWorkspaceContainer | null;
+  switchR4SectionAuthoringMode: (sectionId: ProtocolSectionId, targetMode: ClinicalAuthoringMode, initializeBlankIfMissing?: boolean) => boolean;
+  initBlankManualR4Section: (sectionId: ProtocolSectionId) => void;
   isR4ProtocolDirty: boolean;
   generateR4Draft: () => Promise<R4ProtocolStudioData>;
   createManualR4Protocol: () => Promise<R4ProtocolStudioData>;
@@ -340,13 +367,23 @@ export interface PracticeContextType {
   approveP2Analysis: (clinicianId: string, notes?: string, targetVisitId?: string) => boolean;
   invalidateP2Approval: (reason?: string) => void;
 
-  // Step 05: 7-Day Personalized Diet Planning & Prescription
+  // Step 05: 7-Day Personalized Diet Planning & Prescription (E09 Independent Workspaces)
   weeklyDietPlan: WeeklyDietPlan | null;
+  visitPrescriptionWorkspace: VisitPrescriptionWorkspace | null;
+  workspaceStatusBadges: Record<ClinicalAuthoringMode, WorkspaceStatusBadgeInfo>;
+  selectedClinicalWeeklyPlan: WeeklyDietPlan | null;
+  pendingWorkspaceInitMode: 'manual_assisted' | 'hybrid' | null;
+  workspaceActionError: string | null;
+  clearWorkspaceActionError: () => void;
   dietAuthoringMode: ClinicalAuthoringMode;
-  setDietAuthoringMode: (mode: ClinicalAuthoringMode) => void;
+  setDietAuthoringMode: (mode: ClinicalAuthoringMode) => boolean;
   dietDeliveryMode: ClinicalDeliveryMode;
   setDietDeliveryMode: (mode: ClinicalDeliveryMode) => void;
   createManualWeeklyPlan: () => WeeklyDietPlan | null;
+  initializeHybridWorkspace: (strategy: HybridInitializationStrategy) => WeeklyDietPlan | null;
+  confirmResetActiveWorkspace: () => WeeklyDietPlan | null;
+  recoverPreviousActiveWorkspaceRevision: () => WeeklyDietPlan | null;
+  selectPrescriptionWorkspaceForReport: (mode: ClinicalAuthoringMode) => boolean;
   activeDayNumber: number;
   setActiveDayNumber: (dayNumber: number) => void;
   generateWeeklyPlan: (forceRegenerate?: boolean) => WeeklyDietPlan | null;
@@ -647,6 +684,8 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const [r4Protocol, setR4Protocol] = useState<R4ProtocolStudioData | null>(null);
+  const [r4SectionWorkspaces, setR4SectionWorkspaces] = useState<R4SectionWorkspaceContainer | null>(null);
+  const r4SectionWorkspacesRef = useRef<R4SectionWorkspaceContainer | null>(null);
   const [isR4ProtocolDirty, setIsR4ProtocolDirty] = useState<boolean>(false);
   const [reportStudioMode, setReportStudioMode] = useState<'clinician' | 'patient'>('clinician');
   const [reportReleaseGate, setReportReleaseGate] = useState<{
@@ -680,8 +719,13 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [currentProgressReport, setCurrentProgressReport] = useState<ComparativeProgressReport | null>(null);
   const [dietChart, setDietChart] = useState<DietChartMeal[]>([]);
   const [weeklyDietPlan, setWeeklyDietPlan] = useState<WeeklyDietPlan | null>(null);
+  const [visitPrescriptionWorkspace, setVisitPrescriptionWorkspace] = useState<VisitPrescriptionWorkspace | null>(null);
+  const visitWorkspaceRef = useRef<VisitPrescriptionWorkspace | null>(null);
   const [dietAuthoringMode, setDietAuthoringModeState] = useState<ClinicalAuthoringMode>('automatic');
   const [dietDeliveryMode, setDietDeliveryModeState] = useState<ClinicalDeliveryMode>('structured');
+  const [pendingWorkspaceInitMode, setPendingWorkspaceInitMode] = useState<'manual_assisted' | 'hybrid' | null>(null);
+  const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
+  const clearWorkspaceActionError = useCallback(() => setWorkspaceActionError(null), []);
   const [activeDayNumber, setActiveDayNumber] = useState<number>(1);
   const [weeklyPlanApprovalError, setWeeklyPlanApprovalError] = useState<string | null>(null);
   const clearWeeklyPlanApprovalError = useCallback(() => setWeeklyPlanApprovalError(null), []);
@@ -856,18 +900,45 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [refreshSyncStatus]);
 
+  const getActiveWorkspaceContainer = useCallback((patientId: string, visitId: string, legacyFallbackPlan?: WeeklyDietPlan | null): VisitPrescriptionWorkspace => {
+    const effectiveVisitId = visitId || 'default_visit';
+    if (
+      visitWorkspaceRef.current &&
+      visitWorkspaceRef.current.patient_id === patientId &&
+      visitWorkspaceRef.current.visit_id === effectiveVisitId
+    ) {
+      return visitWorkspaceRef.current;
+    }
+    const loaded = loadOrMigrateVisitWorkspace(patientId, effectiveVisitId, legacyFallbackPlan, safeStorage);
+    visitWorkspaceRef.current = loaded;
+    setVisitPrescriptionWorkspace(loaded);
+    return loaded;
+  }, []);
+
   const persistWeeklyPlan = useCallback((plan: WeeklyDietPlan): boolean => {
     if (!plan || !plan.patient_id) return false;
     const targetVisitId = plan.visit_id || patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
-    const planKey = `shuddho_weekly_plan_${plan.patient_id}_${targetVisitId}`;
-    const saved = safeStorage.setItem(planKey, plan);
-    if (!saved) return false;
-    const readBack = safeStorage.getItem<WeeklyDietPlan>(planKey);
-    if (!readBack || readBack.plan_id !== plan.plan_id || readBack.version !== plan.version) {
+    const mode = (plan.authoring_mode || dietAuthoringMode || 'automatic') as ClinicalAuthoringMode;
+    const container = getActiveWorkspaceContainer(plan.patient_id, targetVisitId, plan);
+    const res = saveWorkspaceRecordDurably(
+      container,
+      mode,
+      plan,
+      {
+        deliveryMode: (plan.delivery_mode || dietDeliveryMode) as ClinicalDeliveryMode,
+        selectIfApproved: true
+      },
+      safeStorage
+    );
+    visitWorkspaceRef.current = res.container;
+    setVisitPrescriptionWorkspace(res.container);
+    if (!res.success) {
+      setWorkspaceActionError(res.error || 'Failed to persist prescription workspace.');
       return false;
     }
+    setWorkspaceActionError(null);
     return true;
-  }, [patient?.current_visit_id, currentVisit]);
+  }, [patient?.current_visit_id, currentVisit, dietAuthoringMode, dietDeliveryMode, getActiveWorkspaceContainer]);
   const [candidateSupplements, setCandidateSupplements] = useState<CandidateSupplement[]>([]);
   const [savedPatients, setSavedPatients] = useState<PatientRecord[]>([]);
 
@@ -940,13 +1011,29 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return updated;
     });
 
-    setWeeklyDietPlan(wPrev => {
-      if (!wPrev || (!wPrev.is_approved && wPrev.status !== 'approved')) return wPrev;
-      const inv = invalidateWeeklyPlanApproval(wPrev, `Clinical assessment invalidated: ${reason}`);
-      persistWeeklyPlan(inv);
-      return inv;
-    });
-  }, [patient?.id, patient?.visit_date, patient?.current_visit_id, persistWeeklyPlan]);
+    const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    if (patient.id) {
+      const container = getActiveWorkspaceContainer(patient.id, targetVisitId, weeklyDietPlan);
+      const staledContainer = markAllWorkspacesStaleOnClinicalChange(
+        container,
+        `Clinical assessment invalidated: ${reason}`,
+        safeStorage
+      );
+      visitWorkspaceRef.current = staledContainer;
+      setVisitPrescriptionWorkspace(staledContainer);
+      const activeRec = staledContainer.workspaces[staledContainer.active_authoring_mode];
+      if (activeRec?.plan) {
+        setWeeklyDietPlan(activeRec.plan);
+      }
+    } else {
+      setWeeklyDietPlan(wPrev => {
+        if (!wPrev || (!wPrev.is_approved && wPrev.status !== 'approved')) return wPrev;
+        const inv = invalidateWeeklyPlanApproval(wPrev, `Clinical assessment invalidated: ${reason}`);
+        persistWeeklyPlan(inv);
+        return inv;
+      });
+    }
+  }, [patient?.id, patient?.visit_date, patient?.current_visit_id, currentVisit, weeklyDietPlan, getActiveWorkspaceContainer, persistWeeklyPlan]);
 
   // Load patient-isolated P2 analysis from LocalStorage
   useEffect(() => {
@@ -1557,18 +1644,29 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             console.warn('Failed to rehydrate P2 analysis on mount:', err);
           }
 
-          // Rehydrate Step 05 Weekly Diet Plan for restored patient and active visit
-          const planKey = `shuddho_weekly_plan_${match.patient.id}_${targetVisitId || 'default_visit'}`;
+          // Rehydrate Step 05 Independent Prescription Workspaces (E09)
           try {
-            const savedPlan = safeStorage.getItem<WeeklyDietPlan>(planKey) || match.weekly_diet_plan || null;
-            if (savedPlan) {
-              setWeeklyDietPlan(savedPlan);
-              if (savedPlan.days && savedPlan.days[0]) {
-                setDietChart(savedPlan.days[0].meals);
+            const wsContainer = loadOrMigrateVisitWorkspace(
+              match.patient.id,
+              targetVisitId || 'default_visit',
+              match.weekly_diet_plan || null,
+              safeStorage
+            );
+            visitWorkspaceRef.current = wsContainer;
+            setVisitPrescriptionWorkspace(wsContainer);
+            setDietAuthoringModeState(wsContainer.active_authoring_mode);
+            const activeRec = wsContainer.workspaces[wsContainer.active_authoring_mode];
+            if (activeRec?.plan) {
+              setWeeklyDietPlan(activeRec.plan);
+              setDietDeliveryModeState((activeRec.delivery_mode || 'structured') as ClinicalDeliveryMode);
+              if (activeRec.plan.days && activeRec.plan.days[0]) {
+                setDietChart(activeRec.plan.days[0].meals);
               }
+            } else {
+              setWeeklyDietPlan(null);
             }
           } catch (err) {
-            console.warn('Failed to rehydrate weekly diet plan on mount:', err);
+            console.warn('Failed to rehydrate weekly prescription workspace on mount:', err);
           }
         }
       }
@@ -1865,11 +1963,17 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     if (weeklyDietPlan && (weeklyDietPlan.status === 'approved' || weeklyDietPlan.is_approved)) {
-      const invalidated = invalidateWeeklyPlanApproval(weeklyDietPlan, 'Patient profile or nutrition targets updated');
-      setWeeklyDietPlan(invalidated);
-      persistWeeklyPlan(invalidated);
+      const targetVisitId = weeklyDietPlan.visit_id || patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+      const container = getActiveWorkspaceContainer(patient.id, targetVisitId, weeklyDietPlan);
+      const staled = markAllWorkspacesStaleOnClinicalChange(container, 'Patient profile or nutrition targets updated', safeStorage);
+      visitWorkspaceRef.current = staled;
+      setVisitPrescriptionWorkspace(staled);
+      const activeRec = staled.workspaces[staled.active_authoring_mode];
+      if (activeRec?.plan) {
+        setWeeklyDietPlan(activeRec.plan);
+      }
     }
-  }, [patient, trafficLight, weeklyDietPlan, persistWeeklyPlan]);
+  }, [patient, trafficLight, weeklyDietPlan, currentVisit, getActiveWorkspaceContainer]);
 
   const recalculateDayPlanSummary = useCallback((day: DayPlan, patientProfile: PatientProfile, targetMacros?: { calories: number; protein_g: number; carbs_g: number; fat_g: number }): DayPlan => {
     const macros = targetMacros || weeklyDietPlan?.target_macros || {
@@ -1984,10 +2088,21 @@ function createTypedPlanningContextFallback(
   const generateWeeklyPlan = useCallback((forceRegenerate: boolean = false): WeeklyDietPlan | null => {
     if (!patient?.id) return null;
     const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
-    const planKey = `shuddho_weekly_plan_${patient.id}_${targetVisitId}`;
+    const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
+    const activeMode = container.active_authoring_mode || dietAuthoringMode || 'automatic';
 
-    if (!forceRegenerate && weeklyDietPlan && weeklyDietPlan.patient_id === patient.id && weeklyDietPlan.visit_id === targetVisitId) {
-      return weeklyDietPlan;
+    // E09 Workspace Safety Guard: never let automatic generation overwrite Manual Assisted workspace
+    const guard = assertAutomaticGenerationAllowed(activeMode);
+    if (!guard.allowed) {
+      setWorkspaceActionError(guard.reason || 'Automatic generation blocked in Manual Assisted workspace.');
+      return null;
+    }
+
+    const existingForMode = container.workspaces[activeMode]?.plan || null;
+    if (!forceRegenerate && existingForMode && existingForMode.patient_id === patient.id && existingForMode.visit_id === targetVisitId) {
+      setWeeklyDietPlan(existingForMode);
+      if (existingForMode.days?.[0]?.meals) setDietChart(existingForMode.days[0].meals);
+      return existingForMode;
     }
 
     // P0-004 & P1-002: Ensure typed planning context and R5 Nutrition Contract ALWAYS reach Diet Engine
@@ -2000,48 +2115,155 @@ function createTypedPlanningContextFallback(
       allFoods,
       trafficLight,
       effectiveP3Context,
-      forceRegenerate ? (weeklyDietPlan || null) : null,
+      forceRegenerate ? existingForMode : null,
       { preserveLocks: true, forceRegenerate }
     );
+    const now = new Date().toISOString();
     const taggedPlan: WeeklyDietPlan = {
       ...plan,
-      authoring_mode: dietAuthoringMode === 'hybrid' ? 'hybrid' : 'automatic',
-      delivery_mode: dietDeliveryMode
+      authoring_mode: activeMode,
+      delivery_mode: dietDeliveryMode,
+      source_provenance: existingForMode?.source_provenance || {
+        initialization_strategy: 'automatic_engine',
+        source_mode: activeMode,
+        created_at: now
+      }
     };
 
-    setWeeklyDietPlan(taggedPlan);
-    if (taggedPlan.days && taggedPlan.days.length > 0 && taggedPlan.days[0].meals) {
-      setDietChart(taggedPlan.days[0].meals);
+    const res = saveWorkspaceRecordDurably(
+      container,
+      activeMode,
+      taggedPlan,
+      {
+        deliveryMode: dietDeliveryMode,
+        previousRevision: forceRegenerate && existingForMode ? existingForMode : undefined
+      },
+      safeStorage
+    );
+    if (!res.success || !res.record) {
+      setWorkspaceActionError(res.error || 'Failed to save generated diet workspace.');
+      return null;
     }
-    persistWeeklyPlan(taggedPlan);
-    return taggedPlan;
-  }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult?.p3PlanningContext, trafficLight, allFoods, persistWeeklyPlan, r5NutritionContract, dietAuthoringMode, dietDeliveryMode]);
+    visitWorkspaceRef.current = res.container;
+    setVisitPrescriptionWorkspace(res.container);
+    setPendingWorkspaceInitMode(null);
+    setWorkspaceActionError(null);
+    setWeeklyDietPlan(res.record.plan);
+    if (res.record.plan.days && res.record.plan.days.length > 0 && res.record.plan.days[0].meals) {
+      setDietChart(res.record.plan.days[0].meals);
+    }
+    return res.record.plan;
+  }, [patient, currentVisit, p2AnalysisResult?.p3PlanningContext, trafficLight, allFoods, r5NutritionContract, dietAuthoringMode, dietDeliveryMode, getActiveWorkspaceContainer]);
 
   const createManualWeeklyPlan = useCallback((): WeeklyDietPlan | null => {
     if (!patient?.id) return null;
-    const emptyPlan = createEmptyManualWeeklyPlan(
+    const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
+
+    // Save outgoing active workspace first if it is NOT manual_assisted
+    if (container.active_authoring_mode !== 'manual_assisted' && weeklyDietPlan && weeklyDietPlan.authoring_mode === container.active_authoring_mode) {
+      const outSave = saveWorkspaceRecordDurably(container, container.active_authoring_mode, weeklyDietPlan, {}, safeStorage);
+      if (!outSave.success) {
+        setWorkspaceActionError(outSave.error || 'Failed to save current workspace before opening Manual Assisted.');
+        return null;
+      }
+    }
+
+    const res = initializeManualAssistedWorkspace(
+      visitWorkspaceRef.current || container,
       patient,
       p2AnalysisResult?.p3PlanningContext || null,
-      dietDeliveryMode
+      dietDeliveryMode,
+      { preservePreviousOnReset: true },
+      safeStorage
     );
-    setDietAuthoringModeState('manual_assisted');
-    setWeeklyDietPlan(emptyPlan);
-    if (emptyPlan.days && emptyPlan.days.length > 0) {
-      setDietChart(emptyPlan.days[0].meals);
+    if (!res.success || !res.record) {
+      setWorkspaceActionError(res.error || 'Failed to create Manual Assisted workspace.');
+      return null;
     }
-    persistWeeklyPlan(emptyPlan);
-    return emptyPlan;
-  }, [patient, p2AnalysisResult?.p3PlanningContext, dietDeliveryMode, persistWeeklyPlan]);
 
-  const setDietAuthoringMode = useCallback((mode: ClinicalAuthoringMode) => {
+    visitWorkspaceRef.current = res.container;
+    setVisitPrescriptionWorkspace(res.container);
+    setDietAuthoringModeState('manual_assisted');
+    setPendingWorkspaceInitMode(null);
+    setWorkspaceActionError(null);
+    setWeeklyDietPlan(res.record.plan);
+    if (res.record.plan.days && res.record.plan.days.length > 0) {
+      setDietChart(res.record.plan.days[0].meals);
+    }
+    return res.record.plan;
+  }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult?.p3PlanningContext, dietDeliveryMode, getActiveWorkspaceContainer]);
+
+  const initializeHybridWorkspace = useCallback((strategy: HybridInitializationStrategy): WeeklyDietPlan | null => {
+    if (!patient?.id) return null;
+    const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
+    const effectiveP3Context: P3NutritionPlanningContext = p2AnalysisResult?.p3PlanningContext
+      ? { ...p2AnalysisResult.p3PlanningContext, r5NutritionConstraints: r5NutritionContract }
+      : createTypedPlanningContextFallback(patient, targetVisitId, r5NutritionContract);
+
+    const res = initializeHybridWorkspaceRecord(
+      container,
+      strategy,
+      patient,
+      allFoods,
+      trafficLight,
+      effectiveP3Context,
+      dietDeliveryMode,
+      safeStorage
+    );
+    if (!res.success || !res.record) {
+      setWorkspaceActionError(res.error || 'Failed to initialize Hybrid workspace.');
+      return null;
+    }
+    visitWorkspaceRef.current = res.container;
+    setVisitPrescriptionWorkspace(res.container);
+    setDietAuthoringModeState('hybrid');
+    setPendingWorkspaceInitMode(null);
+    setWorkspaceActionError(null);
+    setWeeklyDietPlan(res.record.plan);
+    if (res.record.plan.days?.[0]?.meals) {
+      setDietChart(res.record.plan.days[0].meals);
+    }
+    return res.record.plan;
+  }, [patient, currentVisit, p2AnalysisResult?.p3PlanningContext, r5NutritionContract, allFoods, trafficLight, dietDeliveryMode, getActiveWorkspaceContainer]);
+
+  const setDietAuthoringMode = useCallback((mode: ClinicalAuthoringMode): boolean => {
+    if (!patient?.id) return false;
+    const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
+    const switchRes = switchVisitWorkspaceMode(
+      container,
+      mode,
+      { currentInMemoryPlan: weeklyDietPlan },
+      safeStorage
+    );
+    visitWorkspaceRef.current = switchRes.container;
+    setVisitPrescriptionWorkspace(switchRes.container);
+
+    if (!switchRes.success) {
+      setWorkspaceActionError(switchRes.error || 'Failed to preserve current workspace before switching modes.');
+      return false;
+    }
+
+    setWorkspaceActionError(null);
     setDietAuthoringModeState(mode);
-    setWeeklyDietPlan(prev => {
-      if (!prev) return prev;
-      const updated = { ...prev, authoring_mode: mode, updated_at: new Date().toISOString() };
-      persistWeeklyPlan(updated);
-      return updated;
-    });
-  }, [persistWeeklyPlan]);
+    setWeeklyDietPlan(switchRes.activePlan);
+    if (switchRes.activePlan?.delivery_mode) {
+      setDietDeliveryModeState(switchRes.activePlan.delivery_mode as ClinicalDeliveryMode);
+    }
+    if (switchRes.activePlan?.days?.[0]?.meals) {
+      setDietChart(switchRes.activePlan.days[0].meals);
+    } else {
+      setDietChart([]);
+    }
+    setPendingWorkspaceInitMode(
+      switchRes.needsInitialization && (mode === 'manual_assisted' || mode === 'hybrid')
+        ? mode
+        : null
+    );
+    return true;
+  }, [patient?.id, patient?.current_visit_id, currentVisit, weeklyDietPlan, getActiveWorkspaceContainer]);
 
   const setDietDeliveryMode = useCallback((mode: ClinicalDeliveryMode) => {
     setDietDeliveryModeState(mode);
@@ -2056,6 +2278,11 @@ function createTypedPlanningContextFallback(
 
   const regenerateDay = useCallback((dayNumber: number, preserveLocks: boolean = true): WeeklyDietPlan | null => {
     if (!weeklyDietPlan || !patient?.id) return null;
+    const guard = assertAutomaticGenerationAllowed(dietAuthoringMode);
+    if (!guard.allowed) {
+      setWorkspaceActionError(guard.reason || 'Day auto-regeneration is disabled in Manual Assisted mode.');
+      return null;
+    }
     const effectiveP3Context: P3NutritionPlanningContext = p2AnalysisResult?.p3PlanningContext
       ? { ...p2AnalysisResult.p3PlanningContext, r5NutritionConstraints: r5NutritionContract }
       : createTypedPlanningContextFallback(patient, currentVisit?.visit_id || currentVisit?.id, r5NutritionContract);
@@ -2068,13 +2295,60 @@ function createTypedPlanningContextFallback(
       effectiveP3Context,
       preserveLocks
     );
-    setWeeklyDietPlan(updated);
-    if (dayNumber === 1 && updated.days && updated.days[0]) {
-      setDietChart(updated.days[0].meals);
+    const scopedUpdated: WeeklyDietPlan = {
+      ...updated,
+      authoring_mode: dietAuthoringMode,
+      delivery_mode: dietDeliveryMode
+    };
+    if (!persistWeeklyPlan(scopedUpdated)) {
+      return null;
     }
-    persistWeeklyPlan(updated);
-    return updated;
-  }, [weeklyDietPlan, patient, p2AnalysisResult?.p3PlanningContext, trafficLight, allFoods, persistWeeklyPlan]);
+    setWeeklyDietPlan(scopedUpdated);
+    if (dayNumber === 1 && scopedUpdated.days && scopedUpdated.days[0]) {
+      setDietChart(scopedUpdated.days[0].meals);
+    }
+    return scopedUpdated;
+  }, [weeklyDietPlan, patient, dietAuthoringMode, dietDeliveryMode, currentVisit, r5NutritionContract, p2AnalysisResult?.p3PlanningContext, trafficLight, allFoods, persistWeeklyPlan]);
+
+  const confirmResetActiveWorkspace = useCallback((): WeeklyDietPlan | null => {
+    if (!patient?.id) return null;
+    if (dietAuthoringMode === 'manual_assisted') {
+      return createManualWeeklyPlan();
+    }
+    return generateWeeklyPlan(true);
+  }, [patient?.id, dietAuthoringMode, createManualWeeklyPlan, generateWeeklyPlan]);
+
+  const recoverPreviousActiveWorkspaceRevision = useCallback((): WeeklyDietPlan | null => {
+    if (!patient?.id) return null;
+    const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
+    const res = recoverPreviousWorkspaceRevision(container, dietAuthoringMode, safeStorage);
+    if (!res.success || !res.record) {
+      setWorkspaceActionError(res.error || 'No previous revision available to recover.');
+      return null;
+    }
+    visitWorkspaceRef.current = res.container;
+    setVisitPrescriptionWorkspace(res.container);
+    setWeeklyDietPlan(res.record.plan);
+    if (res.record.plan.days?.[0]?.meals) setDietChart(res.record.plan.days[0].meals);
+    setWorkspaceActionError(null);
+    return res.record.plan;
+  }, [patient?.id, patient?.current_visit_id, currentVisit, dietAuthoringMode, getActiveWorkspaceContainer]);
+
+  const selectPrescriptionWorkspaceForReport = useCallback((mode: ClinicalAuthoringMode): boolean => {
+    if (!patient?.id) return false;
+    const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
+    const res = selectPrescriptionWorkspace(container, mode, safeStorage);
+    if (!res.success) {
+      setWorkspaceActionError(res.error || 'Failed to select prescription workspace.');
+      return false;
+    }
+    visitWorkspaceRef.current = res.container;
+    setVisitPrescriptionWorkspace(res.container);
+    setWorkspaceActionError(null);
+    return true;
+  }, [patient?.id, patient?.current_visit_id, currentVisit, getActiveWorkspaceContainer]);
 
   const updateDayMealItemRawGrams = useCallback((dayNumber: number, mealId: string, itemId: string, rawGrams: number) => {
     const validation = validatePortionInput(rawGrams);
@@ -2802,9 +3076,10 @@ function createTypedPlanningContextFallback(
       return false;
     }
 
-    // Step C — Persist-First Sequence
+    // Step C — Persist-First Sequence (E09 scoped workspace persistence)
     const targetVisitId = weeklyDietPlan.visit_id || activeVisitId;
-    const planKey = `shuddho_weekly_plan_${weeklyDietPlan.patient_id}_${targetVisitId}`;
+    const activeMode = (weeklyDietPlan.authoring_mode || dietAuthoringMode || 'automatic') as ClinicalAuthoringMode;
+    const container = getActiveWorkspaceContainer(weeklyDietPlan.patient_id, targetVisitId, weeklyDietPlan);
     const previousPlanVersion = weeklyDietPlan.version;
     const nextApprovedVersion = weeklyDietPlan.status === 'approved' ? weeklyDietPlan.version : weeklyDietPlan.version + 1;
     const r7ForApproval = evaluateR7LaboratoryIntelligence({
@@ -2846,19 +3121,19 @@ function createTypedPlanningContextFallback(
       foodPool: allFoods,
     });
 
-    // 1. Save to primary weekly plan storage
-    const saveSucceeded = safeStorage.setItem(planKey, approvedPlan);
-    if (!saveSucceeded) {
-      const err = 'Storage failure: Failed to write approved weekly plan to local persistence.';
-      console.error(`[Weekly Diet Plan Approval Persistence Error] ${err}`);
-      setWeeklyPlanApprovalError(err);
-      return false;
-    }
-
-    // 2. Read-back verification
-    const readBack = safeStorage.getItem<WeeklyDietPlan>(planKey);
-    if (!readBack || readBack.plan_id !== approvedPlan.plan_id || readBack.version !== approvedPlan.version || !readBack.is_approved) {
-      const err = 'Persistence verification failed: Stored plan read-back did not match approved plan.';
+    // 1 & 2. Durable workspace persistence + read-back verification
+    const wsSave = saveWorkspaceRecordDurably(
+      container,
+      activeMode,
+      approvedPlan,
+      {
+        selectForPrescription: true,
+        isDirty: false
+      },
+      safeStorage
+    );
+    if (!wsSave.success || !wsSave.record) {
+      const err = wsSave.error || 'Storage failure: Failed to persist approved prescription workspace.';
       console.error(`[Weekly Diet Plan Approval Persistence Error] ${err}`);
       setWeeklyPlanApprovalError(err);
       return false;
@@ -2869,8 +3144,8 @@ function createTypedPlanningContextFallback(
       const histSaved = safeStorage.setItem(RECIPE_HISTORY_STORAGE_KEY, reconciledRecipes.updatedRecords);
       const histReadBack = histSaved ? safeStorage.getItem<R9PatientRecipeRecord[]>(RECIPE_HISTORY_STORAGE_KEY) : null;
       if (!histSaved || !Array.isArray(histReadBack) || histReadBack.length !== reconciledRecipes.updatedRecords.length) {
-        const rbOk = safeStorage.setItem(planKey, weeklyDietPlan);
-        if (!rbOk) {
+        const rbRes = saveWorkspaceRecordDurably(wsSave.container, activeMode, weeklyDietPlan, {}, safeStorage);
+        if (!rbRes.success) {
           safeStorage.setItem(getRecipeRecoveryFlagKey(patient.id, targetVisitId), {
             recovery_required: true,
             reason: 'Failed to persist reconciled recipe history and failed to roll back approved plan.',
@@ -2885,6 +3160,9 @@ function createTypedPlanningContextFallback(
       }
       setAllRecipeHistory(reconciledRecipes.updatedRecords);
     }
+
+    visitWorkspaceRef.current = wsSave.container;
+    setVisitPrescriptionWorkspace(wsSave.container);
 
     // 3. Update saved_patients record in storage
     const currentSaved = safeStorage.getItem<PatientRecord[]>('shuddho_saved_patients') || savedPatients;
@@ -2940,12 +3218,22 @@ function createTypedPlanningContextFallback(
   }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult, allFoods, foodMap, savedPatients, currentClinician, trafficLight, r5NutritionContract, allRecipeHistory, flexibleRxMap, recipeRecoveryRequired]);
 
   // -------------------------------------------------------------------
-  // R4 Protocol Studio Orchestration & Lifecycle
+  // R4 Protocol Studio Orchestration & Non-Destructive Section Workspaces (E09)
   // -------------------------------------------------------------------
 
   const generateR4Draft = useCallback(async (): Promise<R4ProtocolStudioData> => {
+    const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
     const draft = generateAutomaticProtocolDraft(patient, currentClinician || undefined);
     setR4Protocol(draft);
+    const ws = loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, draft, safeStorage);
+    // Persist each automatic section into section workspaces without erasing manual/hybrid backups
+    let updatedWs = ws;
+    for (const sec of ['lifestyle', 'exercise', 'sleep', 'hydration', 'supplements', 'stress_management', 'chrononutrition'] as ProtocolSectionId[]) {
+      updatedWs.active_modes[sec] = 'automatic';
+      updatedWs = saveSectionWorkspaceEntry(updatedWs, sec, 'automatic', extractSectionData(draft, sec), 'saved_draft', safeStorage).container;
+    }
+    r4SectionWorkspacesRef.current = updatedWs;
+    setR4SectionWorkspaces(updatedWs);
     setIsR4ProtocolDirty(true);
     try {
       await getPracticeRepository().saveLifestylePlan(draft);
@@ -2954,14 +3242,64 @@ function createTypedPlanningContextFallback(
       console.warn('Failed to auto-save R4 draft:', e);
     }
     return draft;
-  }, [patient, currentClinician]);
+  }, [patient, currentVisit, currentClinician]);
 
   const createManualR4Protocol = useCallback(async (): Promise<R4ProtocolStudioData> => {
+    const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    // Non-destructively archive existing automatic protocol sections BEFORE switching all sections to blank manual
+    if (r4Protocol) {
+      let ws = r4SectionWorkspacesRef.current || loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, r4Protocol, safeStorage);
+      for (const sec of ['lifestyle', 'exercise', 'sleep', 'hydration', 'supplements', 'stress_management', 'chrononutrition'] as ProtocolSectionId[]) {
+        const mode = ws.active_modes[sec] || 'automatic';
+        ws = saveSectionWorkspaceEntry(ws, sec, mode, extractSectionData(r4Protocol, sec), r4Protocol.is_approved ? 'approved' : 'saved_draft', safeStorage).container;
+      }
+      r4SectionWorkspacesRef.current = ws;
+    }
     const template = createManualProtocolTemplate(patient, currentClinician || undefined);
+    let nextWs = r4SectionWorkspacesRef.current || loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, template, safeStorage);
+    for (const sec of ['lifestyle', 'exercise', 'sleep', 'hydration', 'supplements', 'stress_management', 'chrononutrition'] as ProtocolSectionId[]) {
+      nextWs.active_modes[sec] = 'manual_assisted';
+      nextWs = saveSectionWorkspaceEntry(nextWs, sec, 'manual_assisted', extractSectionData(template, sec), 'saved_draft', safeStorage).container;
+    }
+    r4SectionWorkspacesRef.current = nextWs;
+    setR4SectionWorkspaces(nextWs);
     setR4Protocol(template);
     setIsR4ProtocolDirty(true);
+    try {
+      await getPracticeRepository().saveLifestylePlan(template);
+    } catch {}
     return template;
-  }, [patient, currentClinician]);
+  }, [patient, currentVisit, currentClinician, r4Protocol]);
+
+  const switchR4SectionAuthoringMode = useCallback((
+    sectionId: ProtocolSectionId,
+    targetMode: ClinicalAuthoringMode,
+    initializeBlankIfMissing: boolean = false
+  ): boolean => {
+    if (!r4Protocol || !patient?.id) return false;
+    const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    const ws = r4SectionWorkspacesRef.current || loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, r4Protocol, safeStorage);
+    const res = switchProtocolSectionAuthoringMode(
+      ws,
+      r4Protocol,
+      sectionId,
+      targetMode,
+      { initializeBlankIfMissing },
+      safeStorage
+    );
+    if (!res.success) return false;
+    r4SectionWorkspacesRef.current = res.container;
+    setR4SectionWorkspaces(res.container);
+    const safeUpdated = recalculateProtocolSafety(res.updatedProtocol, patient);
+    setR4Protocol(safeUpdated);
+    setIsR4ProtocolDirty(true);
+    getPracticeRepository().saveLifestylePlan(safeUpdated).catch(() => {});
+    return true;
+  }, [r4Protocol, patient, currentVisit]);
+
+  const initBlankManualR4Section = useCallback((sectionId: ProtocolSectionId) => {
+    switchR4SectionAuthoringMode(sectionId, 'manual_assisted', true);
+  }, [switchR4SectionAuthoringMode]);
 
   const markR4ReviewedNotIndicated = useCallback(async (sections?: string[]): Promise<R4ProtocolStudioData | null> => {
     if (!r4Protocol) return null;
@@ -2999,8 +3337,18 @@ function createTypedPlanningContextFallback(
     }
     const safeDraft = recalculateProtocolSafety(draft, patient);
     setR4Protocol(safeDraft);
+    const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    if (patient?.id) {
+      let ws = r4SectionWorkspacesRef.current || loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, safeDraft, safeStorage);
+      for (const sec of ['lifestyle', 'exercise', 'sleep', 'hydration', 'supplements', 'stress_management', 'chrononutrition'] as ProtocolSectionId[]) {
+        const mode = safeDraft.section_authoring_modes?.[sec] || ws.active_modes[sec] || 'automatic';
+        ws = saveSectionWorkspaceEntry(ws, sec, mode, extractSectionData(safeDraft, sec), 'saved_draft', safeStorage).container;
+      }
+      r4SectionWorkspacesRef.current = ws;
+      setR4SectionWorkspaces(ws);
+    }
     setIsR4ProtocolDirty(true);
-  }, [r4Protocol, patient]);
+  }, [r4Protocol, patient, currentVisit]);
 
   const saveR4Protocol = useCallback(async (): Promise<R4ProtocolStudioData | null> => {
     if (!r4Protocol) return null;
@@ -3180,28 +3528,32 @@ function createTypedPlanningContextFallback(
     }
   }, [patient, currentVisit, r5Pathways, r5Medications, r4Protocol, updateR4Protocol]);
 
-  // Rehydrate or lazily initialize R4 protocol on patient/visit changes
+  // Rehydrate or lazily initialize R4 protocol & independent per-section workspaces on patient/visit changes
   useEffect(() => {
     let isCancelled = false;
+    const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
     async function loadProtocol() {
       try {
         const repo = getPracticeRepository();
         const existing = await repo.getLifestylePlan(patient.id, patient.current_visit_id);
         if (!isCancelled) {
-          if (existing) {
-            setR4Protocol(existing);
-            setIsR4ProtocolDirty(false);
-          } else {
-            const autoDraft = generateAutomaticProtocolDraft(patient, currentClinician || undefined);
-            setR4Protocol(autoDraft);
-            setIsR4ProtocolDirty(false);
-            repo.saveLifestylePlan(autoDraft).catch(() => {});
+          const proto = existing || generateAutomaticProtocolDraft(patient, currentClinician || undefined);
+          setR4Protocol(proto);
+          const ws = loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, proto, safeStorage);
+          r4SectionWorkspacesRef.current = ws;
+          setR4SectionWorkspaces(ws);
+          setIsR4ProtocolDirty(false);
+          if (!existing) {
+            repo.saveLifestylePlan(proto).catch(() => {});
           }
         }
       } catch (err) {
         if (!isCancelled) {
           const autoDraft = generateAutomaticProtocolDraft(patient, currentClinician || undefined);
           setR4Protocol(autoDraft);
+          const ws = loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, autoDraft, safeStorage);
+          r4SectionWorkspacesRef.current = ws;
+          setR4SectionWorkspaces(ws);
           setIsR4ProtocolDirty(false);
         }
       }
@@ -3777,6 +4129,7 @@ function createTypedPlanningContextFallback(
 
     // Commit React state ONLY after two-phase atomic storage persistence succeeds cleanly
     if (applyRes.updatedPlan) {
+      persistWeeklyPlan(applyRes.updatedPlan);
       setWeeklyDietPlan(applyRes.updatedPlan);
       const d = applyRes.updatedPlan.days.find(x => x.day_number === options.dayNumber) || applyRes.updatedPlan.days[0];
       if (d) setDietChart(d.meals);
@@ -4174,18 +4527,37 @@ function createTypedPlanningContextFallback(
       setP2AnalysisResult(runP2Analysis(migrated.patient));
     }
 
-    // Rehydrate Step 05 Weekly Diet Plan for newly loaded patient and visit
-    const planKey = `shuddho_weekly_plan_${migrated.patient.id}_${targetVisitId || 'default_visit'}`;
-    let loadedPlan: WeeklyDietPlan | null = null;
+    // Rehydrate Step 05 Independent Prescription Workspaces (E09)
     try {
-      loadedPlan = safeStorage.getItem<WeeklyDietPlan>(planKey) || migrated.weekly_diet_plan || null;
+      const wsContainer = loadOrMigrateVisitWorkspace(
+        migrated.patient.id,
+        targetVisitId || 'default_visit',
+        migrated.weekly_diet_plan || null,
+        safeStorage
+      );
+      visitWorkspaceRef.current = wsContainer;
+      setVisitPrescriptionWorkspace(wsContainer);
+      setDietAuthoringModeState(wsContainer.active_authoring_mode);
+      const activeRec = wsContainer.workspaces[wsContainer.active_authoring_mode];
+      const loadedPlan = activeRec?.plan || null;
+      setWeeklyDietPlan(loadedPlan);
+      if (activeRec?.delivery_mode) {
+        setDietDeliveryModeState(activeRec.delivery_mode as ClinicalDeliveryMode);
+      }
+      setActiveDayNumber(1);
+      if (loadedPlan && loadedPlan.days && loadedPlan.days[0]) {
+        setDietChart(loadedPlan.days[0].meals);
+      } else {
+        setDietChart(migrated.current_diet_chart || []);
+      }
+      setPendingWorkspaceInitMode(
+        !activeRec && (wsContainer.active_authoring_mode === 'manual_assisted' || wsContainer.active_authoring_mode === 'hybrid')
+          ? wsContainer.active_authoring_mode
+          : null
+      );
     } catch {
-      loadedPlan = migrated.weekly_diet_plan || null;
-    }
-    setWeeklyDietPlan(loadedPlan);
-    setActiveDayNumber(1);
-    if (loadedPlan && loadedPlan.days && loadedPlan.days[0]) {
-      setDietChart(loadedPlan.days[0].meals);
+      setWeeklyDietPlan(migrated.weekly_diet_plan || null);
+      setActiveDayNumber(1);
     }
 
     // Rehydrate R5 Pathways and Medications from loaded patient record (zero leakage)
@@ -4416,7 +4788,12 @@ function createTypedPlanningContextFallback(
     setCurrentVisit(tx.newVisit);
     setPatient(tx.committedRecord.patient);
     setR4Protocol(null);
-    setWeeklyDietPlan(null);
+    const freshVisitId = tx.newVisit.visit_id || tx.newVisit.id || 'default_visit';
+    const freshWs = loadOrMigrateVisitWorkspace(tx.committedRecord.patient.id, freshVisitId, null, safeStorage);
+    visitWorkspaceRef.current = freshWs;
+    setVisitPrescriptionWorkspace(freshWs);
+    setDietAuthoringModeState(freshWs.active_authoring_mode);
+    setWeeklyDietPlan(freshWs.workspaces[freshWs.active_authoring_mode]?.plan || null);
     setActiveDayNumber(1);
     setSavedPatients(tx.committedPatientsList);
     setSelectedReportVisitId(tx.newVisit.visit_id || tx.newVisit.id || null);
@@ -4472,9 +4849,36 @@ function createTypedPlanningContextFallback(
     const match = clinicalVisits.find(v => v.visit_id === visitId || v.id === visitId);
     if (!match) return;
 
-    setCurrentVisit(match);
+    // Persist outgoing visit's active prescription workspace before switching visits (E09-10)
     const targetVisitId = match.visit_id || match.id || null;
+    if (weeklyDietPlan && weeklyDietPlan.patient_id === patient.id && targetVisitId && weeklyDietPlan.visit_id !== targetVisitId) {
+      persistWeeklyPlan(weeklyDietPlan);
+    }
+
+    setCurrentVisit(match);
     setSelectedReportVisitId(targetVisitId);
+
+    // Rehydrate target visit's independent prescription workspaces cleanly
+    if (patient.id && targetVisitId) {
+      const ws = loadOrMigrateVisitWorkspace(patient.id, targetVisitId, null, safeStorage);
+      visitWorkspaceRef.current = ws;
+      setVisitPrescriptionWorkspace(ws);
+      setDietAuthoringModeState(ws.active_authoring_mode);
+      const targetRec = ws.workspaces[ws.active_authoring_mode];
+      setWeeklyDietPlan(targetRec?.plan || null);
+      if (targetRec?.delivery_mode) {
+        setDietDeliveryModeState(targetRec.delivery_mode as ClinicalDeliveryMode);
+      }
+      if (targetRec?.plan?.days?.[0]?.meals) {
+        setDietChart(targetRec.plan.days[0].meals);
+      }
+      setPendingWorkspaceInitMode(
+        !targetRec && (ws.active_authoring_mode === 'manual_assisted' || ws.active_authoring_mode === 'hybrid')
+          ? ws.active_authoring_mode
+          : null
+      );
+    }
+
     const isCurrentActiveVisit = Boolean(
       (patient.current_visit_id && (targetVisitId === patient.current_visit_id)) ||
       (!patient.current_visit_id && match === clinicalVisits[0])
@@ -4503,7 +4907,7 @@ function createTypedPlanningContextFallback(
         setPreviewP2AnalysisResult(null);
       }
     }
-  }, [clinicalVisits, patient]);
+  }, [clinicalVisits, patient, weeklyDietPlan, persistWeeklyPlan]);
 
   const completeCurrentVisit = useCallback((summary?: string) => {
     if (!currentVisit) return;
@@ -5435,6 +5839,19 @@ function createTypedPlanningContextFallback(
     safeStorage.setItem('shuddho_saved_patients', updatedList);
     safeStorage.setItem('shuddho_active_patient_id', seed.id);
     safeStorage.setItem(`shuddho_weekly_plan_${seed.id}_${followUpVisitId}`, demoWeeklyPlan);
+    const demoWs = loadOrMigrateVisitWorkspace(seed.id, followUpVisitId, demoWeeklyPlan, safeStorage);
+    const demoSave = saveWorkspaceRecordDurably(
+      demoWs,
+      'automatic',
+      demoWeeklyPlan,
+      { selectForPrescription: true },
+      safeStorage
+    );
+    visitWorkspaceRef.current = demoSave.container;
+    setVisitPrescriptionWorkspace(demoSave.container);
+    setDietAuthoringModeState('automatic');
+    setDietDeliveryModeState((demoWeeklyPlan.delivery_mode || 'structured') as ClinicalDeliveryMode);
+    setPendingWorkspaceInitMode(null);
 
     const autoProtocol = generateAutomaticProtocolDraft(seedPatient);
     const demoR4Protocol: R4ProtocolStudioData = {
@@ -5452,6 +5869,9 @@ function createTypedPlanningContextFallback(
     // Persist demo R4 protocol under visit key BEFORE setPatient so loadProtocol useEffect does not overwrite it
     safeStorage.setItem(`shuddho_lifestyle_plan_${seed.id}_${followUpVisitId}`, demoR4Protocol);
     safeStorage.setItem(`shuddho_lifestyle_plan_${seed.id}`, demoR4Protocol);
+    const demoR4Ws = loadOrInitializeProtocolSectionWorkspaces(seed.id, followUpVisitId, demoR4Protocol, safeStorage);
+    r4SectionWorkspacesRef.current = demoR4Ws;
+    setR4SectionWorkspaces(demoR4Ws);
 
     setPatient(seedPatient);
     setVisits(demoVisits);
@@ -5473,6 +5893,18 @@ function createTypedPlanningContextFallback(
     setPreviewP2AnalysisResult(null);
   }, [allFoods, allMedicines]);
 
+  const selectedClinicalWeeklyPlan = useMemo<WeeklyDietPlan | null>(() => {
+    const selectedRec = getSelectedClinicalWorkspaceRecord(visitPrescriptionWorkspace);
+    if (selectedRec?.plan) return selectedRec.plan;
+    return weeklyDietPlan;
+  }, [visitPrescriptionWorkspace, weeklyDietPlan]);
+
+  const workspaceStatusBadges = useMemo(() => {
+    return getAllWorkspaceStatusBadges(visitPrescriptionWorkspace, {
+      [dietAuthoringMode]: isDietPlanDirty
+    });
+  }, [visitPrescriptionWorkspace, dietAuthoringMode, isDietPlanDirty]);
+
   const workflowOrchestrator = useMemo<ClinicalWorkflowOrchestratorState>(() => {
     return evaluateClinicalWorkflowOrchestrator({
       patient,
@@ -5483,7 +5915,7 @@ function createTypedPlanningContextFallback(
       r5NutritionContract,
       p2AnalysisResult,
       clinicalSafetyEvaluation,
-      weeklyDietPlan,
+      weeklyDietPlan: selectedClinicalWeeklyPlan,
       activeFlexibleRx,
       isDietPlanDirty,
       r4Protocol,
@@ -5503,7 +5935,7 @@ function createTypedPlanningContextFallback(
     r5NutritionContract,
     p2AnalysisResult,
     clinicalSafetyEvaluation,
-    weeklyDietPlan,
+    selectedClinicalWeeklyPlan,
     activeFlexibleRx,
     isDietPlanDirty,
     r4Protocol,
@@ -5601,11 +6033,21 @@ function createTypedPlanningContextFallback(
         approveP2Analysis,
         invalidateP2Approval,
         weeklyDietPlan,
+        visitPrescriptionWorkspace,
+        workspaceStatusBadges,
+        selectedClinicalWeeklyPlan,
+        pendingWorkspaceInitMode,
+        workspaceActionError,
+        clearWorkspaceActionError,
         dietAuthoringMode,
         setDietAuthoringMode,
         dietDeliveryMode,
         setDietDeliveryMode,
         createManualWeeklyPlan,
+        initializeHybridWorkspace,
+        confirmResetActiveWorkspace,
+        recoverPreviousActiveWorkspaceRevision,
+        selectPrescriptionWorkspaceForReport,
         activeDayNumber,
         setActiveDayNumber,
         generateWeeklyPlan,
@@ -5671,6 +6113,9 @@ function createTypedPlanningContextFallback(
         stagedSubmissionsCount,
         refreshStagedSubmissionsCount,
         r4Protocol,
+        r4SectionWorkspaces,
+        switchR4SectionAuthoringMode,
+        initBlankManualR4Section,
         isR4ProtocolDirty,
         generateR4Draft,
         createManualR4Protocol,

@@ -70,13 +70,22 @@ export const DietChartTab: React.FC = () => {
     approveCurrentIntervention,
     lockState,
     toggleItemLock,
-    // Step 05: 7-Day Planning capabilities
+    // Step 05: 7-Day Planning & E09 Independent Workspaces
     weeklyDietPlan,
+    visitPrescriptionWorkspace,
+    workspaceStatusBadges,
+    pendingWorkspaceInitMode,
+    workspaceActionError,
+    clearWorkspaceActionError,
     dietAuthoringMode,
     setDietAuthoringMode,
     dietDeliveryMode,
     setDietDeliveryMode,
     createManualWeeklyPlan,
+    initializeHybridWorkspace,
+    confirmResetActiveWorkspace,
+    recoverPreviousActiveWorkspaceRevision,
+    selectPrescriptionWorkspaceForReport,
     activeDayNumber,
     setActiveDayNumber,
     generateWeeklyPlan,
@@ -113,6 +122,7 @@ export const DietChartTab: React.FC = () => {
   const [clinicianIdInput, setClinicianIdInput] = useState<string>('DR_NUTRITION_01');
   const [clinicianNotesInput, setClinicianNotesInput] = useState<string>('');
   const [approvalFeedback, setApprovalFeedback] = useState<string | null>(null);
+  const [pendingConfirmResetAction, setPendingConfirmResetAction] = useState<'blank_manual' | 'regenerate_auto' | null>(null);
 
   // R8 Smart Substitution Modal state
   const [r8SwapTarget, setR8SwapTarget] = useState<{
@@ -167,12 +177,17 @@ export const DietChartTab: React.FC = () => {
     );
   }, [r8SwapTarget, r8SwapMode, patient, currentVisit, activeDayPlan, activeDayNumber, trafficLight, r5NutritionContract, allFoods]);
 
-  // Auto-generate weekly plan only when not in Manual Assisted blank authoring mode
+  // Auto-generate weekly plan ONLY when Automatic authoring mode is active and has not been created yet
   useEffect(() => {
-    if (!weeklyDietPlan && patient?.id && dietAuthoringMode !== 'manual_assisted') {
+    if (
+      !weeklyDietPlan &&
+      patient?.id &&
+      dietAuthoringMode === 'automatic' &&
+      !visitPrescriptionWorkspace?.workspaces?.automatic
+    ) {
       generateWeeklyPlan();
     }
-  }, [weeklyDietPlan, patient?.id, dietAuthoringMode, generateWeeklyPlan]);
+  }, [weeklyDietPlan, patient?.id, dietAuthoringMode, visitPrescriptionWorkspace, generateWeeklyPlan]);
 
   // Keep copySourceDay in sync with activeDayNumber
   useEffect(() => {
@@ -537,9 +552,18 @@ export const DietChartTab: React.FC = () => {
             <button
               type="button"
               data-testid="btn-regenerate-day"
+              disabled={dietAuthoringMode === 'manual_assisted' || !weeklyDietPlan}
               onClick={() => regenerateDay(activeDayNumber, true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold border bg-secondary/60 hover:bg-secondary text-foreground transition flex items-center gap-1.5 shadow-sm"
-              title="Regenerate this specific day while keeping locked items and other days intact"
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 shadow-sm ${
+                dietAuthoringMode === 'manual_assisted' || !weeklyDietPlan
+                  ? 'bg-muted text-muted-foreground cursor-not-allowed opacity-60'
+                  : 'bg-secondary/60 hover:bg-secondary text-foreground'
+              }`}
+              title={
+                dietAuthoringMode === 'manual_assisted'
+                  ? 'Automatic day regeneration is disabled in Manual Assisted mode to protect clinician entries'
+                  : 'Regenerate this specific day while keeping locked items and other days intact'
+              }
             >
               <RotateCcw className="h-3.5 w-3.5 text-primary" />
               <span>{bn ? `চলতি দিন (${activeDayNumber}) পুনঃগণনা` : `Regenerate Day ${activeDayNumber}`}</span>
@@ -548,13 +572,39 @@ export const DietChartTab: React.FC = () => {
             <button
               type="button"
               data-testid="btn-regenerate-weekly-plan"
-              onClick={() => generateWeeklyPlan(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:opacity-90 transition flex items-center gap-1.5 shadow-sm"
-              title="Recompute all 7 days with fresh deterministic rotation"
+              disabled={dietAuthoringMode === 'manual_assisted'}
+              onClick={() => {
+                if (weeklyDietPlan && (weeklyDietPlan.days?.some(d => d.meals.some(m => m.items.length > 0)) || weeklyDietPlan.is_approved)) {
+                  setPendingConfirmResetAction('regenerate_auto');
+                } else {
+                  generateWeeklyPlan(true);
+                }
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-sm ${
+                dietAuthoringMode === 'manual_assisted'
+                  ? 'bg-muted text-muted-foreground cursor-not-allowed opacity-60 border'
+                  : 'bg-primary text-primary-foreground hover:opacity-90'
+              }`}
+              title={
+                dietAuthoringMode === 'manual_assisted'
+                  ? 'Automatic 7-day generation is disabled inside Manual Assisted mode'
+                  : 'Recompute all 7 days inside this active workspace only'
+              }
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>{bn ? '৭ দিনের সম্পূর্ণ প্ল্যান তৈরি' : 'Regenerate 7-Day Plan'}</span>
             </button>
+
+            {visitPrescriptionWorkspace?.workspaces?.[dietAuthoringMode]?.previous_revision && (
+              <button
+                type="button"
+                data-testid="btn-recover-workspace-revision"
+                onClick={() => recoverPreviousActiveWorkspaceRevision()}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition"
+              >
+                {bn ? 'পূর্ববর্তী সংস্করণ পুনরুদ্ধার' : 'Recover Previous Revision'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -689,74 +739,261 @@ export const DietChartTab: React.FC = () => {
 
         return (
           <div className="space-y-3">
-            {/* Independent Authoring Mode × Delivery Mode Bar */}
-            <div data-testid="diet-authoring-delivery-bar" className="bg-card border border-border rounded-2xl p-4 shadow-subtle flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
-                  {bn ? 'লেখার ধরন (Authoring):' : 'Authoring Mode:'}
-                </span>
-                {([
-                  { id: 'automatic', en: 'Automatic', bn: 'স্বয়ংক্রিয়' },
-                  { id: 'manual_assisted', en: 'Manual Assisted', bn: 'ম্যানুয়াল অ্যাসিস্টেড' },
-                  { id: 'hybrid', en: 'Hybrid', bn: 'হাইব্রিড' }
-                ] as Array<{ id: ClinicalAuthoringMode; en: string; bn: string }>).map(m => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    data-testid={`btn-authoring-mode-${m.id}`}
-                    onClick={() => {
-                      if (m.id === 'manual_assisted') {
-                        createManualWeeklyPlan();
-                      } else {
-                        setDietAuthoringMode(m.id);
-                      }
-                    }}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                      dietAuthoringMode === m.id
-                        ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                        : 'bg-secondary/60 text-muted-foreground hover:text-foreground border-border'
-                    }`}
-                  >
-                    {bn ? m.bn : m.en}
-                  </button>
-                ))}
-                {(dietAuthoringMode === 'manual_assisted' || dietAuthoringMode === 'hybrid') && (
-                  <button
-                    type="button"
-                    data-testid="btn-start-blank-manual-plan"
-                    onClick={() => createManualWeeklyPlan()}
-                    className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border border-border bg-background hover:bg-secondary text-foreground"
-                  >
-                    {bn ? 'খালি ম্যানুয়াল শিট শুরু' : 'Reset to Blank Sheet'}
-                  </button>
-                )}
+            {/* Independent Authoring Mode × Delivery Mode Bar (E09 Non-Destructive Workspaces) */}
+            <div data-testid="diet-authoring-delivery-bar" className="bg-card border border-border rounded-2xl p-4 shadow-subtle space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
+                    {bn ? 'লেখার ধরন (Authoring):' : 'Authoring Mode:'}
+                  </span>
+                  {([
+                    { id: 'automatic', en: 'Automatic', bn: 'স্বয়ংক্রিয়' },
+                    { id: 'manual_assisted', en: 'Manual Assisted', bn: 'ম্যানুয়াল অ্যাসিস্টেড' },
+                    { id: 'hybrid', en: 'Hybrid', bn: 'হাইব্রিড' }
+                  ] as Array<{ id: ClinicalAuthoringMode; en: string; bn: string }>).map(m => {
+                    const badge = workspaceStatusBadges[m.id];
+                    const badgeTone =
+                      badge.status === 'approved'
+                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                        : badge.status === 'persistence_error'
+                        ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                        : badge.status === 'stale_review_required' || badge.status === 'unsaved_changes'
+                        ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                        : badge.status === 'saved_draft'
+                        ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                        : 'bg-muted text-muted-foreground';
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        data-testid={`btn-authoring-mode-${m.id}`}
+                        onClick={() => setDietAuthoringMode(m.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 ${
+                          dietAuthoringMode === m.id
+                            ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                            : 'bg-secondary/60 text-muted-foreground hover:text-foreground border-border'
+                        }`}
+                      >
+                        <span>{bn ? m.bn : m.en}</span>
+                        <span
+                          data-testid={`workspace-badge-${m.id}`}
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                            dietAuthoringMode === m.id ? 'bg-background/20 text-primary-foreground' : badgeTone
+                          }`}
+                        >
+                          {bn ? badge.label_bn : badge.label_en}
+                        </span>
+                        {badge.is_selected_for_clinical_rx && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase">
+                            {bn ? 'নির্বাচিত' : 'Selected'}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  {(dietAuthoringMode === 'manual_assisted' || dietAuthoringMode === 'hybrid') && weeklyDietPlan && (
+                    <button
+                      type="button"
+                      data-testid="btn-start-blank-manual-plan"
+                      onClick={() => setPendingConfirmResetAction('blank_manual')}
+                      className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border border-border bg-background hover:bg-secondary text-foreground"
+                    >
+                      {bn ? 'খালি শিট রিসেট' : 'Reset to Blank Sheet'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
+                    {bn ? 'প্রদান ধরন (Delivery):' : 'Delivery Mode:'}
+                  </span>
+                  {([
+                    { id: 'structured', en: 'Structured', bn: 'নির্দিষ্ট চার্ট' },
+                    { id: 'flexible', en: 'Flexible', bn: 'ফ্লেক্সিবল' },
+                    { id: 'hybrid', en: 'Hybrid', bn: 'হাইব্রিড' }
+                  ] as Array<{ id: ClinicalDeliveryMode; en: string; bn: string }>).map(d => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      data-testid={`btn-delivery-mode-${d.id}`}
+                      onClick={() => setDietDeliveryMode(d.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                        dietDeliveryMode === d.id
+                          ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                          : 'bg-secondary/60 text-muted-foreground hover:text-foreground border-border'
+                      }`}
+                    >
+                      {bn ? d.bn : d.en}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
-                  {bn ? 'প্রদান ধরন (Delivery):' : 'Delivery Mode:'}
+              {/* Compact Governance & Save State Row */}
+              {(() => {
+                const activeBadge = workspaceStatusBadges[dietAuthoringMode];
+                const savedRec = visitPrescriptionWorkspace?.workspaces?.[dietAuthoringMode];
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60 text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-foreground">
+                        {bn ? 'বর্তমান সম্পাদনা:' : 'Editing:'} {dietAuthoringMode.replace('_', ' ')}
+                      </span>
+                      {savedRec?.last_saved_at && (
+                        <span>
+                          • {bn ? 'সর্বশেষ সংরক্ষণ:' : 'Last saved:'}{' '}
+                          <span className="font-mono">{new Date(savedRec.last_saved_at).toLocaleTimeString()}</span>
+                        </span>
+                      )}
+                      {activeBadge.is_selected_for_clinical_rx && (
+                        <span className="px-2 py-0.5 rounded bg-blue-500/15 text-blue-700 dark:text-blue-300 font-bold">
+                          {bn ? 'চূড়ান্ত প্রেসক্রিপশনের জন্য নির্বাচিত' : 'Selected for Clinical Prescription'}
+                        </span>
+                      )}
+                      {activeBadge.is_approved_for_report && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
+                          {bn ? 'রিপোর্টে অন্তর্ভুক্তির জন্য অনুমোদিত' : 'Approved for Report Inclusion'}
+                        </span>
+                      )}
+                    </div>
+                    {savedRec && !activeBadge.is_selected_for_clinical_rx && (
+                      <button
+                        type="button"
+                        data-testid="btn-select-workspace-for-report"
+                        onClick={() => selectPrescriptionWorkspaceForReport(dietAuthoringMode)}
+                        className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-primary/10 text-foreground border border-border text-[11px] font-semibold"
+                      >
+                        {bn ? 'এটিকে মূল প্রেসক্রিপশন হিসেবে নির্বাচন করুন' : 'Select This Workspace for Clinical Prescription'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {workspaceActionError && (
+              <div data-testid="workspace-action-error-banner" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+                <span><strong>{bn ? 'সতর্কতা:' : 'Workspace Notice:'}</strong> {workspaceActionError}</span>
+                <button type="button" onClick={clearWorkspaceActionError} className="underline font-semibold">
+                  {bn ? 'বন্ধ করুন' : 'Dismiss'}
+                </button>
+              </div>
+            )}
+
+            {pendingConfirmResetAction && (
+              <div data-testid="workspace-confirm-reset-banner" className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">
+                  {pendingConfirmResetAction === 'blank_manual'
+                    ? (bn
+                      ? 'বর্তমান ম্যানুয়াল ওয়ার্কস্পেস খালি করে নতুন শিট শুরু করবেন? অন্যান্য মোড (Automatic/Hybrid) অক্ষত থাকবে এবং পূর্ববর্তী সংস্করণ পুনরুদ্ধারযোগ্য থাকবে।'
+                      : 'Reset ONLY the active workspace to a blank sheet? Automatic and Hybrid workspaces remain intact, and the prior revision is archived for recovery.')
+                    : (bn
+                      ? 'বর্তমান ওয়ার্কস্পেসের ৭-দিনের প্ল্যানটি পুনঃগণনা করবেন? অন্যান্য ওয়ার্কস্পেস অপরিবর্তিত থাকবে।'
+                      : 'Regenerate the active workspace 7-day plan? Other authoring workspaces remain untouched, and the prior revision is archived for recovery.')}
                 </span>
-                {([
-                  { id: 'structured', en: 'Structured', bn: 'নির্দিষ্ট চার্ট' },
-                  { id: 'flexible', en: 'Flexible', bn: 'ফ্লেক্সিবল' },
-                  { id: 'hybrid', en: 'Hybrid', bn: 'হাইব্রিড' }
-                ] as Array<{ id: ClinicalDeliveryMode; en: string; bn: string }>).map(d => (
+                <div className="flex items-center gap-2">
                   <button
-                    key={d.id}
                     type="button"
-                    data-testid={`btn-delivery-mode-${d.id}`}
-                    onClick={() => setDietDeliveryMode(d.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                      dietDeliveryMode === d.id
-                        ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
-                        : 'bg-secondary/60 text-muted-foreground hover:text-foreground border-border'
+                    data-testid="btn-confirm-workspace-reset"
+                    onClick={() => {
+                      if (pendingConfirmResetAction === 'blank_manual') {
+                        createManualWeeklyPlan();
+                      } else {
+                        confirmResetActiveWorkspace();
+                      }
+                      setPendingConfirmResetAction(null);
+                    }}
+                    className="px-3 py-1 rounded-lg bg-amber-600 text-white font-bold"
+                  >
+                    {bn ? 'নিশ্চিত করুন' : 'Confirm'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-cancel-workspace-reset"
+                    onClick={() => setPendingConfirmResetAction(null)}
+                    className="px-3 py-1 rounded-lg border border-border bg-background text-foreground font-semibold"
+                  >
+                    {bn ? 'বাতিল' : 'Cancel'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Non-destructive Initializer when Manual Assisted has never been created yet */}
+            {dietAuthoringMode === 'manual_assisted' && (!weeklyDietPlan || pendingWorkspaceInitMode === 'manual_assisted') && (
+              <div data-testid="manual-workspace-init-card" className="p-5 rounded-2xl border border-primary/30 bg-primary/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs space-y-1">
+                  <div className="font-bold text-foreground">
+                    {bn ? 'ম্যানুয়াল অ্যাসিস্টেড ওয়ার্কস্পেস প্রস্তুত করুন' : 'Initialize Manual Assisted Workspace'}
+                  </div>
+                  <p className="text-muted-foreground">
+                    {bn
+                      ? 'এখানে খালি ৭-দিনের চার্ট তৈরি করলে আপনার স্বয়ংক্রিয় বা হাইব্রিড চার্ট মুছে যাবে না।'
+                      : 'Creates a blank 7-day clinician-built sheet independently without altering your Automatic or Hybrid workspaces.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="btn-init-manual-workspace"
+                  onClick={() => createManualWeeklyPlan()}
+                  className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold shrink-0"
+                >
+                  {bn ? 'খালি ম্যানুয়াল ওয়ার্কস্পেস তৈরি করুন' : 'Initialize Blank Manual Workspace'}
+                </button>
+              </div>
+            )}
+
+            {/* Explicit Hybrid Workspace Initialization Options (E09 Section 6) */}
+            {dietAuthoringMode === 'hybrid' && (!weeklyDietPlan || pendingWorkspaceInitMode === 'hybrid') && (
+              <div data-testid="hybrid-workspace-init-card" className="p-5 rounded-2xl border border-primary/30 bg-card space-y-3 shadow-subtle">
+                <div className="text-xs space-y-1">
+                  <div className="font-bold text-foreground">
+                    {bn ? 'হাইব্রিড ওয়ার্কস্পেস শুরু করুন (স্বতন্ত্র কপি)' : 'Initialize Independent Hybrid Workspace'}
+                  </div>
+                  <p className="text-muted-foreground">
+                    {bn
+                      ? 'উৎস নির্বাচন করুন — মূল প্রেসক্রিপশন অপরিবর্তিত থাকবে এবং অনুমোদন কপি হবে না।'
+                      : 'Choose how to initialize Hybrid editing. Source workspaces remain isolated and untouched; Hybrid begins as a new Draft.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    data-testid="btn-hybrid-init-copy-auto"
+                    disabled={!visitPrescriptionWorkspace?.workspaces?.automatic}
+                    onClick={() => initializeHybridWorkspace('copy_automatic')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                      visitPrescriptionWorkspace?.workspaces?.automatic
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-muted text-muted-foreground cursor-not-allowed opacity-60'
                     }`}
                   >
-                    {bn ? d.bn : d.en}
+                    {bn ? 'স্বয়ংক্রিয় চার্ট কপি করুন' : 'Copy Existing Automatic Prescription'}
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    data-testid="btn-hybrid-init-copy-manual"
+                    disabled={!visitPrescriptionWorkspace?.workspaces?.manual_assisted}
+                    onClick={() => initializeHybridWorkspace('copy_manual')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                      visitPrescriptionWorkspace?.workspaces?.manual_assisted
+                        ? 'bg-secondary text-foreground border-border hover:bg-muted'
+                        : 'bg-muted text-muted-foreground cursor-not-allowed opacity-60'
+                    }`}
+                  >
+                    {bn ? 'ম্যানুয়াল চার্ট কপি করুন' : 'Copy Existing Manual Prescription'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-hybrid-init-new-draft"
+                    onClick={() => initializeHybridWorkspace('generate_new_draft')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-border bg-background hover:bg-secondary text-foreground"
+                  >
+                    {bn ? 'নতুন স্বয়ংক্রিয় খসড়া দিয়ে শুরু' : 'Generate Fresh Automatic Draft for Hybrid'}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Real-Time Clinical Safety & Nutrient Adequacy Feedback Strip (W15) */}
             <div data-testid="live-diet-feedback-strip" className={`rounded-2xl p-3.5 border text-xs flex flex-col gap-2 ${

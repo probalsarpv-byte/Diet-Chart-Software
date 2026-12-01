@@ -400,6 +400,7 @@ export interface R4ProtocolStudioData {
   approval_authority?: 'AUTHORITATIVE_CLOUD' | 'LOCAL_SIMULATION_NON_AUTHORITATIVE';
   mode: 'automatic_generated' | 'manual_created' | 'hybrid_edited';
   authoring_mode?: 'automatic' | 'manual_assisted' | 'hybrid';
+  section_authoring_modes?: Partial<Record<ProtocolSectionId, 'automatic' | 'manual_assisted' | 'hybrid'>>;
   reviewed_not_indicated?: boolean;
   reviewed_not_indicated_sections?: string[];
   reviewed_by?: string;
@@ -409,8 +410,43 @@ export interface R4ProtocolStudioData {
   sleep: SleepCircadianProtocol;
   hydration: HydrationProtocol;
   supplements: SupplementProtocolItem[];
+  stress_management?: {
+    recommendations: LifestyleRecommendation[];
+    notes?: string;
+  };
   chronotherapy_timeline: ChronotherapyTimelineItem[];
   safety_evaluation: R4SafetyEvaluation;
   created_at: string;
+  updated_at: string;
+}
+
+export type ProtocolSectionId =
+  | 'exercise'
+  | 'supplements'
+  | 'hydration'
+  | 'sleep'
+  | 'lifestyle'
+  | 'stress_management'
+  | 'chrononutrition';
+
+export interface R4SectionWorkspaceEntry<T = any> {
+  section_id: ProtocolSectionId;
+  authoring_mode: 'automatic' | 'manual_assisted' | 'hybrid';
+  data: T;
+  status: 'not_created' | 'saved_draft' | 'approved' | 'stale_review_required';
+  reviewed_not_indicated?: boolean;
+  updated_at: string;
+}
+
+export interface R4SectionWorkspaceContainer {
+  patient_id: string;
+  visit_id: string;
+  active_modes: Record<ProtocolSectionId, 'automatic' | 'manual_assisted' | 'hybrid'>;
+  sections: Partial<Record<ProtocolSectionId, {
+    automatic?: R4SectionWorkspaceEntry;
+    manual_assisted?: R4SectionWorkspaceEntry;
+    hybrid?: R4SectionWorkspaceEntry;
+  }>>;
+  schema_version: number;
   updated_at: string;
 }
