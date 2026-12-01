@@ -213,7 +213,7 @@ async function runR7BrowserE2E() {
     console.log('--- E2 & H2: Actual Multi-Product Overlapping Nutrient Exposure Blocks Safety Sign-Off ---');
     await page.locator('[data-testid="nav-tab-protocol_studio"]').first().click();
     await page.waitForTimeout(500);
-    await page.locator('button:has-text("Supplements"), button:has-text("সাপ্লিমেন্ট")').first().click();
+    await page.locator('[data-testid="protocol-studio-root"] button:has-text("Supplements"), [data-testid="protocol-studio-root"] button:has-text("সাপ্লিমেন্ট")').first().click();
     await page.waitForTimeout(350);
 
     // Product 1 (Multi-ingredient): Magnesium + Zinc Complex (250 mg Mg + 15 mg Zn)
@@ -271,7 +271,7 @@ async function runR7BrowserE2E() {
     assert(await approveLockBtn.isDisabled(), 'H2: Safety Review gate disables formal protocol approval while combined UL HARD_STOP is active');
 
     console.log('--- E3: Remove Overlapping Second Product -> Approve Safe Supplement -> R6 Inclusion + Draft Exclusion ---');
-    await page.locator('button:has-text("Supplements"), button:has-text("সাপ্লিমেন্ট")').first().click();
+    await page.locator('[data-testid="protocol-studio-root"] button:has-text("Supplements"), [data-testid="protocol-studio-root"] button:has-text("সাপ্লিমেন্ট")').first().click();
     await page.waitForTimeout(350);
 
     // Delete BOTH temporary H2 products or delete Magnesium Glycinate Night + Magnesium + Zinc Complex, then test Vit D3
@@ -487,7 +487,7 @@ async function runR7BrowserE2E() {
 
     await page.locator('[data-testid="nav-tab-protocol_studio"]').first().click();
     await page.waitForTimeout(450);
-    await page.locator('button:has-text("Supplements"), button:has-text("সাপ্লিমেন্ট")').first().click();
+    await page.locator('[data-testid="protocol-studio-root"] button:has-text("Supplements"), [data-testid="protocol-studio-root"] button:has-text("সাপ্লিমেন্ট")').first().click();
     await page.waitForTimeout(350);
     assert(!(await page.innerText('body')).includes('Vitamin D3 Clinical Formula'), 'E6 Visit Isolation: Prior visit R4 supplement does not leak to new visit');
 
@@ -510,7 +510,7 @@ async function runR7BrowserE2E() {
 
     await page.locator('[data-testid="nav-tab-protocol_studio"]').first().click();
     await page.waitForTimeout(400);
-    await page.locator('button:has-text("Supplements"), button:has-text("সাপ্লিমেন্ট")').first().click();
+    await page.locator('[data-testid="protocol-studio-root"] button:has-text("Supplements"), [data-testid="protocol-studio-root"] button:has-text("সাপ্লিমেন্ট")').first().click();
     await page.waitForTimeout(300);
     assert(!(await page.innerText('body')).includes('Vitamin D3 Clinical Formula'), 'E6 Patient Isolation: Patient A R4 supplement never leaks to Patient B');
 

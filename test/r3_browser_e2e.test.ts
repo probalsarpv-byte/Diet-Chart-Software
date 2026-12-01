@@ -136,11 +136,12 @@ async function runBrowserE2E() {
     }, testInvitation);
 
     await page.goto(`${BASE_URL}intake/?token=${testToken}`, { waitUntil: 'networkidle' });
+    await page.locator('input[placeholder="e.g. 68.5"]').waitFor({ state: 'visible', timeout: 8000 });
 
     // Verify form rendered
     const formHeading = await page.textContent('body');
     assert(
-      formHeading?.includes('Step 1') || formHeading?.includes('ধাপ ১'),
+      formHeading?.includes('Step 1') || formHeading?.includes('ধাপ 1') || formHeading?.includes('ধাপ ১'),
       '2. Intake form successfully loaded and shows Step 1'
     );
 

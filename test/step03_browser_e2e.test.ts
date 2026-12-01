@@ -158,7 +158,7 @@ async function runStep03BrowserE2E() {
     // -------------------------------------------------------------------
     console.log('\n--- Scenario 3: Demonstration Case Loading & Dynamic KPI Calculation ---');
     // Return to Dashboard tab
-    const dashboardNavBtn = page.locator('button:has-text("১. ড্যাশবোর্ড"), button:has-text("1. Dashboard")');
+    const dashboardNavBtn = page.locator('[data-testid="nav-tab-dashboard"], button:has-text("১. ড্যাশবোর্ড"), button:has-text("1. Dashboard")').first();
     await dashboardNavBtn.click();
     await page.waitForTimeout(400);
 
@@ -180,7 +180,7 @@ async function runStep03BrowserE2E() {
     // -------------------------------------------------------------------
     console.log('\n--- Scenario 4: Follow-Up Appointment Scheduling & Rescheduling ---');
     // Switch to Follow-Up Tab (Tab 6)
-    const followUpTabBtn = page.locator('button:has-text("৬. ফলো-আপ"), button:has-text("6. Follow-Up")');
+    const followUpTabBtn = page.locator('[data-testid="nav-tab-followup"], button:has-text("৬. ফলো-আপ"), button:has-text("6. Follow-Up")').first();
     await followUpTabBtn.click();
     await page.waitForTimeout(500);
 
@@ -315,7 +315,7 @@ async function runStep03BrowserE2E() {
     assert((await reloadedPatientName.count()) > 0, 'Active patient successfully restored after page reload');
 
     // Return to Dashboard and verify KPIs
-    const returnDashboardBtn = page.locator('button:has-text("১. ড্যাশবোর্ড"), button:has-text("1. Dashboard")');
+    const returnDashboardBtn = page.locator('[data-testid="nav-tab-dashboard"], button:has-text("১. ড্যাশবোর্ড"), button:has-text("1. Dashboard")').first();
     await returnDashboardBtn.click();
     await page.waitForTimeout(400);
 
@@ -339,7 +339,7 @@ async function runStep03BrowserE2E() {
     await page.waitForTimeout(600);
 
     // 2. Schedule follow-up appointment for Patient B
-    const followUpTabBtn2 = page.locator('button:has-text("৬. ফলো-আপ"), button:has-text("6. Follow-Up")');
+    const followUpTabBtn2 = page.locator('[data-testid="nav-tab-followup"], button:has-text("৬. ফলো-আপ"), button:has-text("6. Follow-Up")').first();
     await followUpTabBtn2.click();
     await page.waitForTimeout(500);
 
@@ -353,7 +353,7 @@ async function runStep03BrowserE2E() {
     await page.waitForTimeout(500);
 
     // 3. Switch active patient back to Patient A (Mrs. Nasreen Akhter)
-    const dashNav = page.locator('button:has-text("১. ড্যাশবোর্ড"), button:has-text("1. Dashboard")');
+    const dashNav = page.locator('[data-testid="nav-tab-dashboard"], button:has-text("১. ড্যাশবোর্ড"), button:has-text("1. Dashboard")').first();
     await dashNav.click();
     await page.waitForTimeout(400);
 

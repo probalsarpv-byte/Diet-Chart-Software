@@ -106,25 +106,22 @@ async function runR6BrowserE2E() {
     await page.waitForTimeout(600);
 
     const loadDemoBtn = page.locator('button:has-text("ডেমো কেস লোড করুন"), button:has-text("Load Demo Case"), button:has-text("Load Demo Patient")').first();
-    if (await loadDemoBtn.count() > 0) {
-      await loadDemoBtn.click();
-      await page.waitForTimeout(800);
-    }
+    await loadDemoBtn.waitFor({ state: 'visible', timeout: 10000 });
+    await loadDemoBtn.click();
+    await page.waitForTimeout(800);
     assert(page.url().includes('Diet-Chart-Software'), 'Successfully navigated to Shuddho application');
 
-    // Switch to Tab 7: Reports Hub
-    const reportTabBtn = page.locator('button:has-text("৭. "), button:has-text("7. ")').first();
-    if (await reportTabBtn.count() > 0) {
-      await reportTabBtn.click();
-      await page.waitForTimeout(800);
-    }
+    // Switch to Reports Hub
+    const reportTabBtn = page.locator('[data-testid="nav-tab-report"]').first();
+    await reportTabBtn.waitFor({ state: 'visible', timeout: 10000 });
+    await reportTabBtn.click();
+    await page.waitForTimeout(800);
 
     console.log('--- 2. Switch to Patient Diet Prescription Mode (U21) ---');
     const btnPatientMode = page.locator('[data-testid="btn-mode-patient"]');
-    if (await btnPatientMode.count() > 0) {
-      await btnPatientMode.click();
-      await page.waitForTimeout(800);
-    }
+    await btnPatientMode.waitFor({ state: 'visible', timeout: 10000 });
+    await btnPatientMode.click();
+    await page.waitForTimeout(800);
 
     const patientView = page.locator('[data-testid="patient-projection-view"]');
     assert((await patientView.count()) > 0, 'Patient Diet Report View (U21) mounted successfully');

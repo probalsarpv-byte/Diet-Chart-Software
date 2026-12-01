@@ -122,7 +122,7 @@ async function runR1PrintExportAcceptance() {
     assert((await patientBadge.count()) > 0, 'Initial Setup: Demo patient Mrs. Nasreen Akhter loaded');
 
     // Switch to Tab 7: Reports Hub
-    const reportTabBtn = page.locator('button:has-text("৭. "), button:has-text("7. ")').first();
+    const reportTabBtn = page.locator('[data-testid="nav-tab-report"]').first();
     await reportTabBtn.click();
     await page.waitForTimeout(600);
 
@@ -239,7 +239,7 @@ async function runR1PrintExportAcceptance() {
     assert(isPrintDisabled, 'Scenario R: Patient print button is strictly disabled/locked in draft state');
 
     // Now switch to Tab 5 (Diet Planning), approve the plan, and return to verify release
-    const dietPlanTabBtn = page.locator('button:has-text("৫. "), button:has-text("5. ")').first();
+    const dietPlanTabBtn = page.locator('[data-testid="nav-tab-diet"]').first();
     await dietPlanTabBtn.click();
     await page.waitForTimeout(600);
 

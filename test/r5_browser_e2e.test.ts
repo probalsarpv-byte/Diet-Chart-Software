@@ -113,7 +113,7 @@ async function runBrowserE2E() {
     // TEST 1: Step 1 Single Clinical Pathway Editor
     // ============================================================================
     console.log('\n--- TEST 1: Step 1 Single Clinical Pathway Editor ---');
-    const assessmentNav = page.locator('button:has-text("3. Assessment"), button:has-text("৩. ১৪-ডোমেন অ্যাসেসমেন্ট")').first();
+    const assessmentNav = page.locator('[data-testid="nav-tab-assessment"], button:has-text("3. Assessment"), button:has-text("৩. ১৪-ডোমেন অ্যাসেসমেন্ট")').first();
     await assessmentNav.waitFor({ state: 'visible', timeout: 8000 });
     await assessmentNav.click();
     await page.waitForTimeout(500);
@@ -177,7 +177,7 @@ async function runBrowserE2E() {
     await page.waitForTimeout(600);
 
     // Return to Step 1
-    const assessmentNavAfterReload = page.locator('button:has-text("3. Assessment"), button:has-text("৩. ১৪-ডোমেন অ্যাসেসমেন্ট")').first();
+    const assessmentNavAfterReload = page.locator('[data-testid="nav-tab-assessment"], button:has-text("3. Assessment"), button:has-text("৩. ১৪-ডোমেন অ্যাসেসমেন্ট")').first();
     await assessmentNavAfterReload.click();
     await page.waitForTimeout(400);
 
@@ -376,7 +376,7 @@ async function runBrowserE2E() {
     // TEST 13: R5 Systems Dashboard Authoritative Data Reading
     // ============================================================================
     console.log('\n--- TEST 13: R5 Systems Dashboard Authoritative Data Reading ---');
-    const systemsNav = page.locator('button:has-text("9. Systems Intelligence"), button:has-text("৯. সিস্টেমস ইন্টেলিজেন্স")').first();
+    const systemsNav = page.locator('[data-testid="nav-tab-systems_intelligence"], button:has-text("9. Systems Intelligence"), button:has-text("৯. সিস্টেমস ইন্টেলিজেন্স")').first();
     await systemsNav.click();
     await page.waitForTimeout(500);
 
@@ -420,7 +420,7 @@ async function runBrowserE2E() {
     await syncButton.click();
     await page.waitForTimeout(500);
 
-    const protocolNav = page.locator('button:has-text("8. Protocol Studio"), button:has-text("৮. প্রোটোকল স্টুডিও")').first();
+    const protocolNav = page.locator('[data-testid="nav-tab-protocol_studio"], button:has-text("8. Protocol Studio"), button:has-text("৮. প্রোটোকল স্টুডিও")').first();
     await protocolNav.click();
     await page.waitForTimeout(500);
 
@@ -438,7 +438,7 @@ async function runBrowserE2E() {
     await step4NavCheck.click();
     await page.waitForTimeout(300);
 
-    const domainButtons = page.locator('div.overflow-x-auto button');
+    const domainButtons = page.locator('[data-testid^="domain-nav-pill-"]');
     const domainCount = await domainButtons.count();
     assert(domainCount === 14, `Exactly 14 functional assessment domains exist (count: ${domainCount}, zero duplicated domains)`);
 

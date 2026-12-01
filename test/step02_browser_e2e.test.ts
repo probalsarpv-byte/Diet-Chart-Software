@@ -105,7 +105,7 @@ async function runStep02BrowserE2E() {
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
 
     // Open Patients tab (Tab 2)
-    const patientsTabBtn = page.locator('button:has-text("২. রোগী রেজিস্ট্রি"), button:has-text("2. Patients")');
+    const patientsTabBtn = page.locator('[data-testid="nav-tab-patients"], button:has-text("২. রোগী রেজিস্ট্রি"), button:has-text("2. Patients")').first();
     await patientsTabBtn.click();
     await page.waitForTimeout(300);
 
@@ -191,11 +191,20 @@ async function runStep02BrowserE2E() {
     await allergyBtn.click();
     assert(true, 'Explicit Allergy Reconciliation confirmed: No allergies reported');
 
-    // Medication Reconciliation: Verified no meds
+    // Medication Reconciliation: Navigate via Domain 13 authoritative button & verify no meds
+    const toDomain13Btn = page.locator('[data-testid="nav-to-domain13-btn"]');
+    await toDomain13Btn.waitFor({ state: 'visible', timeout: 5000 });
+    await toDomain13Btn.click();
+    await page.waitForTimeout(300);
+
     const noMedsCheckbox = page.locator('[data-testid="med-verified-no-meds"]');
     await noMedsCheckbox.waitFor({ state: 'visible', timeout: 5000 });
     await noMedsCheckbox.check();
     assert(true, 'Medication Reconciliation confirmed: No active prescription medications');
+
+    // Return to Step 3 for mandatory safety screening
+    await step3Nav.click({ timeout: 5000 });
+    await page.waitForTimeout(300);
 
     // Mandatory Clinical Safety screening: Insulin No, Sulfonylurea No, Dysphagia No, Fluid Restriction No
     const insulinNo = page.locator('[data-testid="safety-insulin-no"]');
@@ -231,14 +240,14 @@ async function runStep02BrowserE2E() {
     await step8Nav.click({ timeout: 5000 });
     await page.waitForTimeout(400);
 
-    // Target the authoritative testId for HbA1c tested status
-    const hba1cTested = page.locator('[data-testid="lab-status-hba1c-previously_tested"]');
-    await hba1cTested.waitFor({ state: 'visible', timeout: 5000 });
-    await hba1cTested.click();
+    // Target the authoritative R7 row for HbA1c tested status and numeric input
+    const hba1cRow = page.locator('[data-testid="r7-lab-row-hba1c"], [data-testid="r7-lab-row-a1c"]').first();
+    await hba1cRow.waitFor({ state: 'visible', timeout: 5000 });
+    const hba1cAvailability = hba1cRow.locator('select[aria-label="Result availability"]');
+    await hba1cAvailability.selectOption('previously_tested');
     await page.waitForTimeout(200);
 
-    // Target the authoritative testId for HbA1c numeric input
-    const hba1cInput = page.locator('[data-testid="lab-input-hba1c"]');
+    const hba1cInput = hba1cRow.locator('input[type="number"]').first();
     await hba1cInput.waitFor({ state: 'visible', timeout: 5000 });
     await hba1cInput.fill('7.3');
     await page.waitForTimeout(500); // Allow debounced auto-save to write state to safeStorage
@@ -337,7 +346,7 @@ async function runStep02BrowserE2E() {
     await step8NavAfterReload.click({ timeout: 5000 });
     await page.waitForTimeout(400);
 
-    const rehydratedInput = page.locator('[data-testid="lab-input-hba1c"]');
+    const rehydratedInput = page.locator('[data-testid="r7-lab-row-hba1c"], [data-testid="r7-lab-row-a1c"]').first().locator('input[type="number"]').first();
     await rehydratedInput.waitFor({ state: 'visible', timeout: 5000 });
     const rehydratedValue = await rehydratedInput.inputValue();
     assert(rehydratedValue === '7.3', 'Persisted assessment data rehydrated: HbA1c remains 7.3% after browser reload');

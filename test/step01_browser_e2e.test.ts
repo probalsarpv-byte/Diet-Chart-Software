@@ -108,17 +108,17 @@ async function runBrowserE2E() {
     console.log(`\n--- SCENARIO A: Two Patients Registration, Measurements & Isolation ---`);
 
     const navigateToIntake = async () => {
-      const advancedToolsBtn = page.locator('[data-testid="nav-tools-menu"], button:has-text("Advanced Tools"), button:has-text("অতিরিক্ত টুলস")').first();
+      const advancedToolsBtn = page.locator('[data-testid="nav-tools-menu"]');
       await advancedToolsBtn.click();
       await page.waitForTimeout(200);
-      const intakeBtn = page.locator('[data-testid="nav-subtab-intake"], button:has-text("Clinical Overview"), button:has-text("Intake & Labs"), button:has-text("ইনটেক ও ল্যাব ডাটা")').first();
+      const intakeBtn = page.locator('[data-testid="nav-subtab-intake"]');
       await intakeBtn.click();
       await page.waitForTimeout(300);
     };
 
     const enterAnthropometricsInAssessment = async (height: string, weight: string, waist: string) => {
       // Navigate to Assessment tab
-      const assessmentTabBtn = page.locator('button:has-text("অ্যাসেসমেন্ট"), button:has-text("Assessment")').first();
+      const assessmentTabBtn = page.locator('[data-testid="nav-tab-assessment"]');
       await assessmentTabBtn.click();
       await page.waitForTimeout(300);
 
@@ -148,7 +148,7 @@ async function runBrowserE2E() {
     };
 
     // 1. Navigate to Patients tab via UI
-    const patientsTabButton = page.locator('button:has-text("Patients"), button:has-text("রোগী রেজিস্ট্রি")').first();
+    const patientsTabButton = page.locator('[data-testid="nav-tab-patients"]');
     await patientsTabButton.click();
     await page.waitForTimeout(300);
 
@@ -226,7 +226,7 @@ async function runBrowserE2E() {
     console.log(`\n--- SCENARIO B: Follow-Up Measurements & Snapshot via UI Modal ---`);
 
     // Navigate to Follow-Up tab
-    const followUpTabButton = page.locator('button:has-text("Follow-Up"), button:has-text("ফলো-আপ")').first();
+    const followUpTabButton = page.locator('[data-testid="nav-tab-followup"]');
     await followUpTabButton.click();
     await page.waitForTimeout(400);
 

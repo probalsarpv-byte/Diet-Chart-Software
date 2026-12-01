@@ -111,7 +111,7 @@ async function runStep05BrowserE2E() {
     assert((await activePatientBadge.count()) > 0, 'Scenario 1: Mrs. Nasreen Akhter demo case loaded successfully');
 
     // Switch to Tab 5: 7-Day Diet Planner
-    const dietTabBtn = page.locator('button:has-text("৫. "), button:has-text("5. ")').first();
+    const dietTabBtn = page.locator('[data-testid="nav-tab-diet"]').first();
     assert((await dietTabBtn.count()) > 0, 'Scenario 1: Tab 5 (Diet Planning) button exists in navigation');
     await dietTabBtn.click();
     await page.waitForTimeout(600);
@@ -254,9 +254,15 @@ async function runStep05BrowserE2E() {
     await page.waitForTimeout(300);
 
     // Approve P2 Assessment in Tab 7 View 2 as clinical governance prerequisite
-    const reportTabForP2 = page.locator('button:has-text("৭. "), button:has-text("7. ")').first();
+    const reportTabForP2 = page.locator('[data-testid="nav-tab-report"]').first();
     await reportTabForP2.click();
     await page.waitForTimeout(500);
+
+    const clinicianModeBtn = page.locator('[data-testid="btn-mode-clinician"]').first();
+    if ((await clinicianModeBtn.count()) > 0) {
+      await clinicianModeBtn.click();
+      await page.waitForTimeout(300);
+    }
 
     const p2ReportBtn = page.locator('button:has-text("২. প্রাক-হস্তক্ষেপ পূর্ণাঙ্গ স্বাস্থ্য প্রতিবেদন"), button:has-text("2. Pre-Intervention Health Report")');
     await p2ReportBtn.click();
@@ -273,7 +279,7 @@ async function runStep05BrowserE2E() {
     await page.waitForTimeout(800);
 
     // Return to Tab 5 (Diet Planning) and approve weekly plan now that P2 is approved
-    const dietTabReturn = page.locator('button:has-text("৫. "), button:has-text("5. ")').first();
+    const dietTabReturn = page.locator('[data-testid="nav-tab-diet"]').first();
     await dietTabReturn.click();
     await page.waitForTimeout(600);
 
@@ -318,7 +324,7 @@ async function runStep05BrowserE2E() {
     // Scenario 7: Reports Hub Integration — 7-Day Weekly Diet Prescription (View 4)
     // -------------------------------------------------------------------
     console.log('\n--- Scenario 7: Reports Hub Integration (View 4) ---');
-    const reportTabBtn = page.locator('button:has-text("৭. "), button:has-text("7. ")').first();
+    const reportTabBtn = page.locator('[data-testid="nav-tab-report"]').first();
     await reportTabBtn.click();
     await page.waitForTimeout(600);
 

@@ -119,7 +119,7 @@ console.log('================================================================\n'
     assert(pageTitle.includes('SHUDDHO') || pageTitle.length > 0, `Page loaded successfully: "${pageTitle}"`);
 
     // Look for Protocol Studio in sidebar navigation
-    const studioNavItem = page.locator('button:has-text("Protocol Studio"), button:has-text("প্রোটোকল স্টুডিও"), button:has-text("লাইফস্টাইল ও সাপ্লিমেন্ট")').first();
+    const studioNavItem = page.locator('[data-testid="nav-tab-protocol_studio"], button:has-text("Protocol Studio"), button:has-text("প্রোটোকল স্টুডিও"), button:has-text("লাইফস্টাইল ও সাপ্লিমেন্ট")').first();
     const studioNavExists = await studioNavItem.isVisible({ timeout: 5000 }).catch(() => false);
     assert(studioNavExists, 'Protocol Studio navigation button is visible in Sidebar');
 
@@ -132,15 +132,16 @@ console.log('================================================================\n'
     const headerVisible = await studioHeader.isVisible({ timeout: 5000 }).catch(() => false);
     assert(headerVisible, 'PHASE R4: PROTOCOL STUDIO badge is visible');
 
-    // Verify subtab navigation pills
-    const overviewTab = page.locator('button:has-text("Overview"), button:has-text("ওভারভিউ")').first();
-    const lifestyleTab = page.locator('button:has-text("Lifestyle"), button:has-text("লাইফস্টাইল")').first();
-    const exerciseTab = page.locator('button:has-text("Exercise"), button:has-text("শরীরচর্চা")').first();
-    const sleepTab = page.locator('button:has-text("Sleep & Rhythm"), button:has-text("ঘুম ও ছন্দ")').first();
-    const hydrationTab = page.locator('button:has-text("Hydration"), button:has-text("হাইড্রেশন")').first();
-    const suppTab = page.locator('button:has-text("Supplements"), button:has-text("সাপ্লিমেন্ট")').first();
-    const timelineTab = page.locator('button:has-text("24h Timeline"), button:has-text("২৪ঘণ্টা টাইমলাইন")').first();
-    const safetyTab = page.locator('button:has-text("Safety & Sign-Off"), button:has-text("সেফটি ও সাইন-অফ")').first();
+    // Verify subtab navigation pills inside Protocol Studio (not sidebar nav)
+    const protocolRoot = page.locator('[data-testid="protocol-studio-root"]');
+    const overviewTab = protocolRoot.locator('button:has-text("Overview"), button:has-text("ওভারভিউ")').first();
+    const lifestyleTab = protocolRoot.locator('button:has-text("Lifestyle"), button:has-text("লাইফস্টাইল")').first();
+    const exerciseTab = protocolRoot.locator('button:has-text("Exercise"), button:has-text("শরীরচর্চা")').first();
+    const sleepTab = protocolRoot.locator('button:has-text("Sleep & Rhythm"), button:has-text("ঘুম ও ছন্দ")').first();
+    const hydrationTab = protocolRoot.locator('button:has-text("Hydration"), button:has-text("হাইড্রেশন")').first();
+    const suppTab = protocolRoot.locator('button:has-text("Supplements"), button:has-text("সাপ্লিমেন্ট")').first();
+    const timelineTab = protocolRoot.locator('button:has-text("24h Timeline"), button:has-text("২৪ঘণ্টা টাইমলাইন")').first();
+    const safetyTab = protocolRoot.locator('button:has-text("Safety & Sign-Off"), button:has-text("সেফটি ও সাইন-অফ")').first();
 
     assert(await overviewTab.isVisible(), 'Overview subtab is visible');
     assert(await lifestyleTab.isVisible(), 'Lifestyle subtab is visible');

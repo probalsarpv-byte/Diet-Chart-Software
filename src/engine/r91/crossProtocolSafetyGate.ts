@@ -108,11 +108,16 @@ export function evaluateCrossProtocolSafetyGate(options: {
     }
   }
 
-  // Check active Supplements + Levothyroxine 4h mineral separation (Calcium/Iron/Magnesium)
+  // Check ONLY clinician-approved or current baseline supplements (never unapproved draft_candidate suggestions!)
   const allSupplements: SupplementProtocolItem[] = [
     ...(r4Protocol?.supplements || []),
     ...standaloneSupplements
-  ].filter(s => s.approval_status !== 'rejected' && s.approval_status !== 'discontinued');
+  ].filter(
+    s =>
+      (s.approval_status === 'clinician_approved' || s.is_current_baseline_intake === true) &&
+      s.approval_status !== 'rejected' &&
+      s.approval_status !== 'discontinued'
+  );
 
   if (hasLevothyroxine) {
     const levoRec = activeRecords.find(r => (r.generic_name || '').toLowerCase().includes('levothyroxine'));

@@ -193,7 +193,11 @@ export function buildChronotherapyTimeline(
       medName = med.medication_name || med.name || med.generic_name || 'Prescription Medication';
       medDose = med.dose || med.dosage || '';
       medFreq = med.frequency || 'as prescribed';
-      rawTime = med.timing || med.administration_time || '';
+      rawTime =
+        (Array.isArray(med.administration_times) && med.administration_times.length > 0 && med.administration_times[0]) ||
+        (typeof med.timing === 'string' && med.timing.includes(':') ? med.timing : '') ||
+        med.administration_time ||
+        '';
     }
 
     const hasKnownTiming = Boolean(rawTime && rawTime.includes(':'));
