@@ -1734,6 +1734,13 @@ export function approveWeeklyDietPlan(
   if (plan.overall_safety_status === 'HARD_STOP') {
     throw new Error('Approval blocked: Weekly plan contains unresolved clinical hard stops.');
   }
+  if (
+    plan.target_completeness_status === 'incomplete_requires_reconciliation' ||
+    !plan.target_macros?.calories ||
+    plan.target_macros.calories <= 0
+  ) {
+    throw new Error('Approval blocked: Authoritative nutritional targets are incomplete and require clinician reconciliation.');
+  }
   const timestamp = new Date().toISOString();
 
   const updatedDays = (plan.days || []).map(day => {

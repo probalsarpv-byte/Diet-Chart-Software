@@ -181,18 +181,23 @@ export function getProtocolCandidateSuggestions(patient: PatientProfile): {
   exercise: ExerciseProtocol['items'];
   hydration: HydrationProtocol['hydration_events'];
   supplements: SupplementProtocolItem[];
+  sleep: ReturnType<typeof generateSleepCircadianProtocol>;
+  stress_management: LifestyleProtocol['recommendations'];
 } {
+  const allLifestyle = generateLifestyleRecommendations(patient).recommendations;
   return {
-    lifestyle: generateLifestyleRecommendations(patient).recommendations,
+    lifestyle: allLifestyle,
     exercise: generateExerciseProtocol(patient).items,
     hydration: generateHydrationProtocol(patient).hydration_events,
-    supplements: generateCandidateSupplements(patient)
+    supplements: generateCandidateSupplements(patient),
+    sleep: generateSleepCircadianProtocol(patient),
+    stress_management: allLifestyle.filter(r => r.category === 'stress_management' || r.category === 'work_rest')
   };
 }
 
 /**
- * Marks an optional Protocol Studio workflow as reviewed & not clinically indicated
- * rather than leaving it perpetually incomplete or pushing unnecessary supplements.
+ * Marks an optional Protocol Studio section or module as reviewed & not clinically indicated
+ * without silently erasing active interventions in other indicated sections (E04 Section 27).
  */
 export function markProtocolReviewedNotIndicated(
   protocol: R4ProtocolStudioData,
@@ -200,10 +205,14 @@ export function markProtocolReviewedNotIndicated(
   sections: string[] = ['supplements', 'exercise', 'lifestyle']
 ): R4ProtocolStudioData {
   const now = new Date().toISOString();
+  const existingSections = Array.isArray(protocol.reviewed_not_indicated_sections)
+    ? protocol.reviewed_not_indicated_sections
+    : [];
+  const mergedSections = Array.from(new Set([...existingSections, ...sections]));
   return {
     ...protocol,
     reviewed_not_indicated: true,
-    reviewed_not_indicated_sections: sections,
+    reviewed_not_indicated_sections: mergedSections,
     reviewed_by: clinicianName || 'Clinician Review',
     reviewed_at: now,
     updated_at: now

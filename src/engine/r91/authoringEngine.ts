@@ -31,16 +31,39 @@ import { evaluateR4ProtocolSafety } from '../r4SafetyEngine';
 export type ClinicalAuthoringMode = 'automatic' | 'manual_assisted' | 'hybrid';
 export type ClinicalDeliveryMode = 'structured' | 'flexible' | 'hybrid';
 
+export type TargetProvenance =
+  | 'clinician_approved'
+  | 'prescriber_documented'
+  | 'evidence_based_estimate'
+  | 'unconfirmed_candidate'
+  | 'missing_required_info';
+
+export interface AuthoritativeTargetResolution {
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  completeness_status: 'complete' | 'incomplete_requires_reconciliation';
+  provenance: TargetProvenance;
+  missing_fields: string[];
+}
+
 export interface DietCandidateSuggestion {
   meal_slot: 'breakfast' | 'lunch' | 'evening_snack' | 'dinner';
   food_id: string;
   name_en: string;
   name_bn: string;
   suggested_raw_grams: number;
+  portion_provenance: 'reference_exchange_portion' | 'individualized_prescribed_portion';
+  eligibility_status: 'safe_green' | 'caution_yellow';
   traffic_status: 'GREEN' | 'YELLOW';
+  restrictions_en: string[];
+  uncertainty_note_en?: string;
   kcal_est: number;
   protein_est_g: number;
   carbs_est_g: number;
+  fat_est_g: number;
+  fiber_est_g: number;
   rationale_en: string;
   rationale_bn: string;
 }
@@ -52,19 +75,21 @@ export interface RealTimeDietFeedback {
   yellow_food_cautions_en: string[];
   nutrient_cap_alerts_en: string[];
   medication_timing_alerts_en: string[];
+  missing_target_alerts_en: string[];
+  target_completeness_status: 'complete' | 'incomplete_requires_reconciliation';
   macro_adequacy: {
     calories: number;
     target_calories: number;
-    calorie_pct: number;
+    calorie_pct: number | null;
     protein_g: number;
     target_protein_g: number;
-    protein_pct: number;
+    protein_pct: number | null;
     carbs_g: number;
     target_carbs_g: number;
-    carbs_pct: number;
+    carbs_pct: number | null;
     fat_g: number;
     target_fat_g: number;
-    fat_pct: number;
+    fat_pct: number | null;
   };
   is_empty_draft: boolean;
 }
@@ -79,19 +104,82 @@ export interface RealTimeProtocolFeedback {
 }
 
 /**
- * Creates a genuinely EMPTY 7-day Manual Assisted weekly diet skeleton with zero prefilled foods.
+ * Resolves authoritative daily nutrition targets WITHOUT fabricating 1800 kcal / 75g / 200g / 60g fallbacks.
+ * Missing or zero targets leave completeness_status = 'incomplete_requires_reconciliation'.
+ */
+export function resolveAuthoritativeNutritionTargets(
+  patient: PatientProfile,
+  p3Context?: P3NutritionPlanningContext | null,
+  r5Contract?: R5NutritionAdjustmentContract | null
+): AuthoritativeTargetResolution {
+  const missing: string[] = [];
+
+  const rawCal = p3Context?.energyTargetCalories && p3Context.energyTargetCalories > 0
+    ? p3Context.energyTargetCalories
+    : patient.calculated?.target_calories && patient.calculated.target_calories > 0
+    ? patient.calculated.target_calories
+    : 0;
+  if (rawCal <= 0) missing.push('calories');
+
+  const rawProt = p3Context?.proteinTargetGrams && p3Context.proteinTargetGrams > 0
+    ? p3Context.proteinTargetGrams
+    : patient.calculated?.target_protein_g && patient.calculated.target_protein_g > 0
+    ? patient.calculated.target_protein_g
+    : 0;
+  if (rawProt <= 0) missing.push('protein_g');
+
+  const contractChoMax = r5Contract?.nutrient_constraints?.carbohydrate_g_max;
+  const rawCarbs = contractChoMax && contractChoMax > 0
+    ? contractChoMax
+    : patient.calculated?.target_carbs_g && patient.calculated.target_carbs_g > 0
+    ? patient.calculated.target_carbs_g
+    : 0;
+  if (rawCarbs <= 0) missing.push('carbs_g');
+
+  const rawFat = patient.calculated?.target_fat_g && patient.calculated.target_fat_g > 0
+    ? patient.calculated.target_fat_g
+    : 0;
+  if (rawFat <= 0) missing.push('fat_g');
+
+  const provenance: TargetProvenance =
+    missing.length > 0
+      ? 'missing_required_info'
+      : p3Context?.clinicalAssessmentApproved
+      ? 'clinician_approved'
+      : contractChoMax && contractChoMax > 0
+      ? 'prescriber_documented'
+      : patient.calculated?.is_estimated
+      ? 'evidence_based_estimate'
+      : 'unconfirmed_candidate';
+
+  return {
+    calories: rawCal > 0 ? Math.round(rawCal) : 0,
+    protein_g: rawProt > 0 ? Math.round(rawProt * 10) / 10 : 0,
+    carbs_g: rawCarbs > 0 ? Math.round(rawCarbs * 10) / 10 : 0,
+    fat_g: rawFat > 0 ? Math.round(rawFat * 10) / 10 : 0,
+    completeness_status: missing.length === 0 ? 'complete' : 'incomplete_requires_reconciliation',
+    provenance,
+    missing_fields: missing
+  };
+}
+
+/**
+ * Creates a genuinely EMPTY 7-day Manual Assisted weekly diet skeleton with zero prefilled foods
+ * and zero fabricated nutritional targets (E03).
  */
 export function createEmptyManualWeeklyPlan(
   patient: PatientProfile,
   p3Context?: P3NutritionPlanningContext | null,
-  deliveryMode: ClinicalDeliveryMode = 'structured'
+  deliveryMode: ClinicalDeliveryMode = 'structured',
+  r5Contract?: R5NutritionAdjustmentContract | null
 ): WeeklyDietPlan {
   const visitId = patient.current_visit_id || `vis_${patient.id}_manual`;
+  const resolved = resolveAuthoritativeNutritionTargets(patient, p3Context, r5Contract);
   const targetMacros = {
-    calories: Math.round(p3Context?.energyTargetCalories ?? patient.calculated.target_calories ?? 1800),
-    protein_g: Math.round((p3Context?.proteinTargetGrams ?? patient.calculated.target_protein_g ?? 75) * 10) / 10,
-    carbs_g: Math.round((patient.calculated.target_carbs_g ?? 200) * 10) / 10,
-    fat_g: Math.round((patient.calculated.target_fat_g ?? 60) * 10) / 10
+    calories: resolved.calories,
+    protein_g: resolved.protein_g,
+    carbs_g: resolved.carbs_g,
+    fat_g: resolved.fat_g
   };
   const now = new Date().toISOString();
 
@@ -209,6 +297,9 @@ export function createEmptyManualWeeklyPlan(
     authoring_mode: 'manual_assisted',
     delivery_mode: deliveryMode,
     target_macros: targetMacros,
+    target_completeness_status: resolved.completeness_status,
+    target_provenance: resolved.provenance,
+    missing_target_fields: resolved.missing_fields.length > 0 ? resolved.missing_fields : undefined,
     days,
     overall_safety_status: 'CLINICAL_REVIEW_REQUIRED',
     unresolved_hard_stops: [],
@@ -218,7 +309,9 @@ export function createEmptyManualWeeklyPlan(
       confirmedAllergies: patient.confirmed_allergies || [],
       feedingRoute: patient.feeding_status?.route || 'oral_standard',
       prescriptions: {},
-      targetsDerivedFrom: 'Manual Assisted Plan'
+      targetsDerivedFrom: resolved.completeness_status === 'complete'
+        ? `Manual Assisted (${resolved.provenance})`
+        : 'Manual Assisted (Incomplete Target Context — Clinician Reconciliation Required)'
     }
   };
 }
@@ -251,17 +344,30 @@ export function generateDietCandidateSuggestions(
           keywords.some(k => `${f.name_en} ${f.name_bn}`.toLowerCase().includes(k.toLowerCase()))
       ) || safePool.find(f => f.category === category);
     if (!match) return null;
+    const isGreen = greenIds.has(match.id);
+    const yellowEntry = !isGreen ? trafficLight.yellow.find(y => y.id === match.id) : undefined;
     const mult = grams / 100;
+    const missingMicros: string[] = [];
+    if (match.per_100g.potassium_mg == null) missingMicros.push('potassium');
+    if (match.per_100g.phosphorus_mg == null) missingMicros.push('phosphorus');
     return {
       meal_slot: slot,
       food_id: match.id,
       name_en: match.name_en,
       name_bn: match.name_bn,
       suggested_raw_grams: grams,
-      traffic_status: greenIds.has(match.id) ? 'GREEN' : 'YELLOW',
+      portion_provenance: 'reference_exchange_portion',
+      eligibility_status: isGreen ? 'safe_green' : 'caution_yellow',
+      traffic_status: isGreen ? 'GREEN' : 'YELLOW',
+      restrictions_en: yellowEntry?.reasons?.map(r => r.note_en).filter(Boolean) || [],
+      uncertainty_note_en: missingMicros.length > 0
+        ? `Reference exchange portion (${grams}g); composition missing ${missingMicros.join(', ')} — verify individualized portion.`
+        : `Standard reference exchange (${grams}g); adjust to individualized patient targets before approval.`,
       kcal_est: Math.round((match.per_100g.kcal ?? 0) * mult),
       protein_est_g: Math.round((match.per_100g.protein_g ?? 0) * mult * 10) / 10,
       carbs_est_g: Math.round((match.per_100g.carbs_g ?? 0) * mult * 10) / 10,
+      fat_est_g: Math.round((match.per_100g.fat_g ?? 0) * mult * 10) / 10,
+      fiber_est_g: Math.round((match.per_100g.fiber_g ?? 0) * mult * 10) / 10,
       rationale_en: rationaleEn,
       rationale_bn: rationaleBn
     };
@@ -399,10 +505,24 @@ export function evaluateRealTimeDietFeedback(
   const carb = dayPlan?.summary?.carbs_g || 0;
   const fat = dayPlan?.summary?.fat_g || 0;
 
-  const calPct = targetMacros.calories > 0 ? Math.round((cals / targetMacros.calories) * 100) : 0;
-  const protPct = targetMacros.protein_g > 0 ? Math.round((prot / targetMacros.protein_g) * 100) : 0;
-  const carbPct = targetMacros.carbs_g > 0 ? Math.round((carb / targetMacros.carbs_g) * 100) : 0;
-  const fatPct = targetMacros.fat_g > 0 ? Math.round((fat / targetMacros.fat_g) * 100) : 0;
+  const missingTargetAlerts: string[] = [];
+  if (!targetMacros.calories || targetMacros.calories <= 0) {
+    missingTargetAlerts.push('Daily calorie target missing — complete anthropometrics/clinical reconciliation before approval.');
+  }
+  if (!targetMacros.protein_g || targetMacros.protein_g <= 0) {
+    missingTargetAlerts.push('Daily protein target missing — complete clinical reconciliation before approval.');
+  }
+  if (!targetMacros.carbs_g || targetMacros.carbs_g <= 0) {
+    missingTargetAlerts.push('Daily carbohydrate target missing — complete clinical reconciliation before approval.');
+  }
+  if (!targetMacros.fat_g || targetMacros.fat_g <= 0) {
+    missingTargetAlerts.push('Daily fat target missing — complete clinical reconciliation before approval.');
+  }
+
+  const calPct = targetMacros.calories > 0 ? Math.round((cals / targetMacros.calories) * 100) : null;
+  const protPct = targetMacros.protein_g > 0 ? Math.round((prot / targetMacros.protein_g) * 100) : null;
+  const carbPct = targetMacros.carbs_g > 0 ? Math.round((carb / targetMacros.carbs_g) * 100) : null;
+  const fatPct = targetMacros.fat_g > 0 ? Math.round((fat / targetMacros.fat_g) * 100) : null;
 
   const hasHardStop =
     allergenAlerts.length > 0 ||
@@ -410,8 +530,8 @@ export function evaluateRealTimeDietFeedback(
     r8Check.hard_limit_violations_en.length > 0;
   const hasReview =
     items.length === 0 ||
-    calPct < 75 ||
-    calPct > 125 ||
+    missingTargetAlerts.length > 0 ||
+    (calPct !== null && (calPct < 75 || calPct > 125)) ||
     yellowAlerts.length > 0 ||
     medTimingAlerts.length > 0;
 
@@ -422,6 +542,8 @@ export function evaluateRealTimeDietFeedback(
     yellow_food_cautions_en: yellowAlerts,
     nutrient_cap_alerts_en: [...r8Check.hard_limit_violations_en, ...r8Check.indeterminate_reasons_en],
     medication_timing_alerts_en: medTimingAlerts,
+    missing_target_alerts_en: missingTargetAlerts,
+    target_completeness_status: missingTargetAlerts.length === 0 ? 'complete' : 'incomplete_requires_reconciliation',
     macro_adequacy: {
       calories: cals,
       target_calories: targetMacros.calories,

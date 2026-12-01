@@ -301,36 +301,89 @@ export function evaluateClinicalWorkflowOrchestrator(
     blocking_reasons_bn: s4BlockBn
   };
 
-  // Stage 5: Fasting, Meal Structure & 7-Day / Flexible Nutrition Prescription
+  // Stage 5: Fasting, Meal Structure & 7-Day / Flexible Nutrition Prescription (E04 Strict Delivery-Mode Governance)
   const s5MissingEn: string[] = [];
   const s5MissingBn: string[] = [];
   const s5BlockEn: string[] = [];
   const s5BlockBn: string[] = [];
-  const hasWeeklyPlan = Boolean(weeklyDietPlan && weeklyDietPlan.days?.length > 0);
-  const hasFlexiblePlan = Boolean(activeFlexibleRx);
-  const dietApproved =
-    (weeklyDietPlan?.status === 'approved' && weeklyDietPlan?.is_approved && !isDietPlanDirty) ||
-    Boolean(activeFlexibleRx?.is_approved);
+  const effectiveDeliveryMode: 'structured' | 'flexible' | 'hybrid' =
+    (activeR9Config?.prescription_mode || weeklyDietPlan?.delivery_mode || 'structured') as 'structured' | 'flexible' | 'hybrid';
 
-  if (!hasWeeklyPlan && !hasFlexiblePlan) {
-    s5MissingEn.push('Generate or author a 7-Day Diet Plan or Flexible Nutrition Prescription');
-    s5MissingBn.push('৭-দিনের ডায়েট প্ল্যান বা ফ্লেক্সিবল প্রেসক্রিপশন তৈরি করুন');
-  } else if (isDietPlanDirty) {
-    s5MissingEn.push('Upstream clinical profile changed — refresh/re-review Diet Plan');
-    s5MissingBn.push('তথ্য পরিবর্তিত হওয়ায় ডায়েট প্ল্যান পুনঃনিরীক্ষণ প্রয়োজন');
-  } else if (!dietApproved) {
-    s5MissingEn.push('Clinician approval required for Nutrition Prescription');
-    s5MissingBn.push('পুষ্টি পরিকল্পনায় চিকিৎসকের অনুমোদন প্রয়োজন');
+  const hasWeeklyPlan = Boolean(weeklyDietPlan && weeklyDietPlan.days?.length > 0 && weeklyDietPlan.patient_id === patient.id);
+  const hasFlexiblePlan = Boolean(
+    activeFlexibleRx &&
+      activeFlexibleRx.patient_id === patient.id &&
+      (!activeFlexibleRx.visit_id || activeFlexibleRx.visit_id === visitId)
+  );
+
+  const isStructuredApproved = Boolean(
+    weeklyDietPlan &&
+      weeklyDietPlan.patient_id === patient.id &&
+      weeklyDietPlan.status === 'approved' &&
+      weeklyDietPlan.is_approved &&
+      !weeklyDietPlan.invalidated_at &&
+      weeklyDietPlan.target_completeness_status !== 'incomplete_requires_reconciliation' &&
+      !isDietPlanDirty
+  );
+  const isFlexibleApproved = Boolean(
+    hasFlexiblePlan &&
+      activeFlexibleRx?.is_approved &&
+      activeFlexibleRx.status === 'approved' &&
+      !activeFlexibleRx.invalidation_reason
+  );
+
+  const dietApproved =
+    effectiveDeliveryMode === 'structured'
+      ? isStructuredApproved
+      : effectiveDeliveryMode === 'flexible'
+      ? isFlexibleApproved
+      : Boolean(isStructuredApproved && isFlexibleApproved);
+
+  if (effectiveDeliveryMode === 'structured') {
+    if (!hasWeeklyPlan) {
+      s5MissingEn.push('Generate or author a 7-Day Diet Plan for Structured delivery');
+      s5MissingBn.push('নির্দিষ্ট চার্টের জন্য ৭-দিনের ডায়েট প্ল্যান তৈরি করুন');
+    } else if (isDietPlanDirty) {
+      s5MissingEn.push('Upstream clinical profile changed — refresh/re-review Diet Plan');
+      s5MissingBn.push('তথ্য পরিবর্তিত হওয়ায় ডায়েট প্ল্যান পুনঃনিরীক্ষণ প্রয়োজন');
+    } else if (!isStructuredApproved) {
+      s5MissingEn.push('Clinician approval required for Structured Nutrition Prescription');
+      s5MissingBn.push('পুষ্টি পরিকল্পনায় চিকিৎসকের অনুমোদন প্রয়োজন');
+    }
+  } else if (effectiveDeliveryMode === 'flexible') {
+    if (!hasFlexiblePlan) {
+      s5MissingEn.push('Draft a standalone Flexible Food Selection Prescription (no 7-day fixed menu required)');
+      s5MissingBn.push('স্বতন্ত্র ফ্লেক্সিবল খাদ্য নির্বাচন প্রেসক্রিপশন প্রস্তুত করুন');
+    } else if (activeFlexibleRx?.invalidation_reason) {
+      s5MissingEn.push(`Flexible Prescription invalidated (${activeFlexibleRx.invalidation_reason}) — clinician re-approval required`);
+      s5MissingBn.push('ফ্লেক্সিবল প্রেসক্রিপশন পুনঃনিরীক্ষণ ও অনুমোদন আবশ্যক');
+    } else if (!isFlexibleApproved) {
+      s5MissingEn.push('Clinician sign-off required for Flexible Nutrition Prescription');
+      s5MissingBn.push('ফ্লেক্সিবল প্রেসক্রিপশনে চিকিৎসকের অনুমোদন প্রয়োজন');
+    }
+  } else {
+    if (!hasWeeklyPlan || !hasFlexiblePlan) {
+      s5MissingEn.push('Hybrid delivery requires BOTH a 7-Day Diet Plan AND a Flexible Food Selection Prescription');
+      s5MissingBn.push('হাইব্রিড প্রদানের জন্য ৭-দিনের ডায়েট প্ল্যান এবং ফ্লেক্সিবল প্রেসক্রিপশন উভয়ই আবশ্যক');
+    } else if (isDietPlanDirty || !isStructuredApproved || !isFlexibleApproved) {
+      s5MissingEn.push('Hybrid delivery requires current clinician approval on BOTH Structured Diet Plan and Flexible Prescription');
+      s5MissingBn.push('হাইব্রিড প্রদানের জন্য ডায়েট প্ল্যান এবং ফ্লেক্সিবল উভয়ের অনুমোদন প্রয়োজন');
+    }
   }
-  if (weeklyDietPlan?.overall_safety_status === 'HARD_STOP') {
+
+  if (weeklyDietPlan?.overall_safety_status === 'HARD_STOP' && effectiveDeliveryMode !== 'flexible') {
     s5BlockEn.push(...(weeklyDietPlan.unresolved_hard_stops || ['Diet safety hard stop active']));
     s5BlockBn.push('ডায়েট প্ল্যানে নিরাপত্তা হার্ড স্টপ সক্রিয়');
+  }
+  if (weeklyDietPlan?.target_completeness_status === 'incomplete_requires_reconciliation' && effectiveDeliveryMode !== 'flexible') {
+    s5MissingEn.push('Nutritional targets incomplete — complete anthropometrics/targets before approving plan');
+    s5MissingBn.push('পুষ্টি লক্ষ্যমাত্রা অসম্পূর্ণ — অনুমোদনের আগে সমন্বয় আবশ্যক');
   }
 
   let s5Status: WorkflowStageStatus = 'not_started';
   if (s5BlockEn.length > 0) s5Status = 'blocked';
   else if (dietApproved) s5Status = 'approved';
-  else if (isDietPlanDirty) s5Status = 'needs_review';
+  else if (isDietPlanDirty || Boolean(activeFlexibleRx?.invalidation_reason)) s5Status = 'needs_review';
   else if (hasWeeklyPlan || hasFlexiblePlan) s5Status = 'in_progress';
 
   const stage5: ConsultationStageState = {
@@ -352,13 +405,21 @@ export function evaluateClinicalWorkflowOrchestrator(
   const s6BlockEn: string[] = [];
   const s6BlockBn: string[] = [];
   const r4Status = r4Protocol?.status;
-  const r4ReviewedNotIndicated = Boolean((r4Protocol as any)?.reviewed_not_indicated);
+  const r4ReviewedSections = new Set(r4Protocol?.reviewed_not_indicated_sections || []);
+  const hasUnreviewedIndicatedEx = Boolean(r4Protocol?.exercise?.items?.length && !r4ReviewedSections.has('exercise'));
+  const hasUnreviewedIndicatedSupp = Boolean(
+    r4Protocol?.supplements?.some(s => s.approval_status === 'clinician_approved' || s.approval_status === 'draft_candidate') &&
+      !r4ReviewedSections.has('supplements')
+  );
+  const r4ReviewedNotIndicatedComplete = Boolean(
+    (r4Protocol as any)?.reviewed_not_indicated && !hasUnreviewedIndicatedEx && !hasUnreviewedIndicatedSupp
+  );
   let s6Status: WorkflowStageStatus = 'not_started';
   if (r4Protocol?.safety_evaluation?.overall_status === 'HARD_STOP') {
     s6Status = 'blocked';
     s6BlockEn.push('Safety conflict in Lifestyle/Supplement Protocol Studio');
     s6BlockBn.push('প্রোটোকল স্টুডিওতে নিরাপত্তা সংঘাত বিদ্যমান');
-  } else if ((r4Status === 'active' && !isR4ProtocolDirty && staleR4Notifications.length === 0) || r4ReviewedNotIndicated) {
+  } else if ((r4Status === 'active' && !isR4ProtocolDirty && staleR4Notifications.length === 0) || r4ReviewedNotIndicatedComplete) {
     s6Status = 'approved';
   } else if (isR4ProtocolDirty || staleR4Notifications.length > 0) {
     s6Status = 'needs_review';
@@ -366,8 +427,13 @@ export function evaluateClinicalWorkflowOrchestrator(
     s6MissingBn.push('প্রোটোকল পুনঃনিরীক্ষণ প্রয়োজন');
   } else if (r4Protocol) {
     s6Status = 'in_progress';
-    s6MissingEn.push('Approve Lifestyle, Exercise & Supplement Protocol (or mark Reviewed — Not Indicated)');
-    s6MissingBn.push('প্রোটোকল অনুমোদন করুন অথবা পর্যালোচনা সম্পন্ন চিহ্নিত করুন');
+    if ((r4Protocol as any)?.reviewed_not_indicated && (hasUnreviewedIndicatedEx || hasUnreviewedIndicatedSupp)) {
+      s6MissingEn.push('Some indicated Exercise/Supplement sections remain outside Reviewed — Not Indicated');
+      s6MissingBn.push('সক্রিয় এক্সারসাইজ/সাপ্লিমেন্ট সেকশনগুলোর অনুমোদন এখনো বাকি আছে');
+    } else {
+      s6MissingEn.push('Approve Lifestyle, Exercise & Supplement Protocol (or mark Reviewed — Not Indicated)');
+      s6MissingBn.push('প্রোটোকল অনুমোদন করুন অথবা পর্যালোচনা সম্পন্ন চিহ্নিত করুন');
+    }
   } else {
     s6MissingEn.push('Generate, author, or mark Protocol Studio as Reviewed — Not Indicated');
     s6MissingBn.push('জীবনধারা ও সাপ্লিমেন্ট প্রোটোকল পর্যালোচনা করুন');
@@ -384,7 +450,7 @@ export function evaluateClinicalWorkflowOrchestrator(
     missing_inputs_bn: s6MissingBn,
     blocking_reasons_en: s6BlockEn,
     blocking_reasons_bn: s6BlockBn,
-    optional_or_not_indicated: r4ReviewedNotIndicated
+    optional_or_not_indicated: r4ReviewedNotIndicatedComplete
   };
 
   // Stage 7: Affordability, Family Kitchen & Recipes (Optional / Reviewed)
