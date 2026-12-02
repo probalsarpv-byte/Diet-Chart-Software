@@ -12,7 +12,7 @@
     "mapped_count": 0,
     "rejected_count": 1,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-30T23:03:48.669Z"
+    "last_attempt_at": "2026-12-02T07:28:58.367Z"
   },
   {
     "source_id": "DAM_DIVISION_REPORT",
@@ -27,7 +27,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-30T23:03:48.669Z"
+    "last_attempt_at": "2026-12-02T07:28:58.367Z"
   },
   {
     "source_id": "TCB_DAILY",
@@ -42,7 +42,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-30T23:03:48.669Z"
+    "last_attempt_at": "2026-12-02T07:28:58.367Z"
   },
   {
     "source_id": "TCB_30DAY",
@@ -57,7 +57,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-30T23:03:48.669Z"
+    "last_attempt_at": "2026-12-02T07:28:58.367Z"
   },
   {
     "source_id": "BAZARDOR_AGGREGATOR",
@@ -72,9 +72,9 @@
     "mapped_count": 28,
     "rejected_count": 0,
     "unresolved_count": 10,
-    "last_attempt_at": "2026-11-30T23:03:48.669Z",
-    "last_successful_sync_at": "2026-11-30T23:03:48.669Z",
-    "latest_observation_date": "2026-11-30"
+    "last_attempt_at": "2026-12-02T07:28:58.367Z",
+    "last_successful_sync_at": "2026-12-02T07:28:58.367Z",
+    "latest_observation_date": "2026-12-02"
   },
   {
     "source_id": "AGORA_ONLINE",
@@ -89,7 +89,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 80,
-    "last_attempt_at": "2026-11-30T23:03:48.669Z"
+    "last_attempt_at": "2026-12-02T07:28:58.367Z"
   },
   {
     "source_id": "SHWAPNO_ONLINE",
@@ -104,7 +104,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-30T23:03:48.669Z"
+    "last_attempt_at": "2026-12-02T07:28:58.367Z"
   },
   {
     "source_id": "DAAM_KEMON_AGGREGATOR",
@@ -119,6 +119,6 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-11-30T23:03:48.669Z"
+    "last_attempt_at": "2026-12-02T07:28:58.367Z"
   }
 ]
