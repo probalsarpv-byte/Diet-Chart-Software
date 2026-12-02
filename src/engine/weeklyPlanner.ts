@@ -2100,7 +2100,13 @@ export function evaluateWeeklyPlanClinicalSafety(
     }
 
     // Checkpoint G4 & H4: Shared R8 quantitative daily constraint check across ordinary foods AND recipes
-    const effectiveR5Contract = r5NutritionContract || p3Context?.r5NutritionConstraints;
+    const effectiveR5Contract =
+      r5NutritionContract ||
+      p3Context?.r5NutritionConstraints ||
+      buildR5NutritionAdjustmentContract({
+        patient: mergedPatient,
+        r5Medications: resolveUnifiedPatientMedications(mergedPatient).active_records
+      });
     const dailyResolvableItems = (day.meals || []).flatMap(m =>
       (m.items || []).map(it => ({
         item_id: it.id,
@@ -2132,11 +2138,109 @@ export function evaluateWeeklyPlanClinicalSafety(
       }
     }
 
-    // R9.1 W26-W29: Insulin / Hypoglycemic Secretagogue Carbohydrate Consistency & Timing Buffer Check
+    // E01: Per-event Insulin Administration Timing & Meal-Specific CHO Range Verification
+    const mealsByType = new Map<string, DietChartMeal>();
+    for (const m of day.meals || []) {
+      mealsByType.set(m.meal_type, m);
+    }
+
+    const adminEvents = effectiveR5Contract?.insulin_regimen?.administration_events || [];
+    for (const ev of adminEvents) {
+      if (ev.insulin_class === 'basal') continue;
+
+      if (ev.is_timing_unknown || !ev.scheduled_time || ev.scheduled_time === 'UNKNOWN' || ev.meal_slot_hint === 'unknown') {
+        dayNotes.push(
+          `Day ${day.day_number}: Insulin administration event "${ev.product_name}" (${ev.dose_units ? ev.dose_units + 'U' : 'dose unspecified'}) has unknown timing or meal slot — confirm injection-to-meal synchronization.`
+        );
+        continue;
+      }
+
+      const targetSlotName =
+        ev.meal_slot_hint === 'bedtime' && ev.insulin_class === 'premixed'
+          ? 'dinner'
+          : ev.meal_slot_hint;
+      const targetMeal = mealsByType.get(targetSlotName);
+
+      if (!targetMeal) {
+        const msg = `Day ${day.day_number} HARD STOP: "${ev.product_name}" (${ev.scheduled_time}) requires a coordinated ${targetSlotName} meal, which is missing from the plan.`;
+        dayNotes.push(msg);
+        if (!unresolvedHardStops.includes(msg)) {
+          unresolvedHardStops.push(msg);
+        }
+        continue;
+      }
+
+      if ((targetMeal.meal_carbs_g || 0) < 15) {
+        const msg = `Day ${day.day_number} HARD STOP: ${targetSlotName} provides only ${targetMeal.meal_carbs_g || 0}g CHO (<15g minimum) under active "${ev.product_name}" prandial/premix/NPH insulin coverage.`;
+        dayNotes.push(msg);
+        if (!unresolvedHardStops.includes(msg)) {
+          unresolvedHardStops.push(msg);
+        }
+      }
+
+      // Check timing window alignment between injection time and meal scheduled_time
+      const injTime = parseTimeString(ev.scheduled_time);
+      const mealTime = parseTimeString(targetMeal.scheduled_time || targetMeal.target_time || '');
+      if (injTime && mealTime) {
+        const diffMin = mealTime.totalMinutes - injTime.totalMinutes;
+        const maxGap = ev.insulin_class === 'bolus_rapid' || ev.insulin_class === 'pump_rapid'
+          ? 45
+          : ev.insulin_class === 'premixed' || ev.insulin_class === 'bolus_regular'
+          ? 60
+          : 360; // NPH/intermediate covers broader daytime window
+        if (diffMin < -15 || diffMin > maxGap) {
+          const msg = `Day ${day.day_number} HARD STOP: Unsafe meal timing gap (${diffMin} min) between "${ev.product_name}" at ${ev.scheduled_time} and ${targetSlotName} at ${targetMeal.scheduled_time || targetMeal.target_time}.`;
+          dayNotes.push(msg);
+          if (!unresolvedHardStops.includes(msg)) {
+            unresolvedHardStops.push(msg);
+          }
+        }
+      }
+    }
+
+    // Check meal-specific authoritative CHO ranges (clinician_approved / prescriber_documented)
+    const mealCarbSpecs = effectiveR5Contract?.meal_carbohydrate_targets;
+    if (mealCarbSpecs) {
+      const slotKeys: Array<'breakfast' | 'lunch' | 'evening_snack' | 'dinner'> = [
+        'breakfast',
+        'lunch',
+        'evening_snack',
+        'dinner'
+      ];
+      for (const sk of slotKeys) {
+        const spec = mealCarbSpecs[sk];
+        if (!spec || (spec.provenance !== 'clinician_approved' && spec.provenance !== 'prescriber_documented')) {
+          continue;
+        }
+        const meal = mealsByType.get(sk);
+        if (spec.required_meal_occasion && !meal) {
+          const msg = `Day ${day.day_number} HARD STOP: Required ${sk} meal is missing despite prescriber/clinician meal carbohydrate specification.`;
+          dayNotes.push(msg);
+          if (!unresolvedHardStops.includes(msg)) {
+            unresolvedHardStops.push(msg);
+          }
+          continue;
+        }
+        if (meal) {
+          const minC = meal.target_carbs_min_g ?? spec.min_carbs_g;
+          const maxC = meal.target_carbs_max_g ?? spec.max_carbs_g;
+          const actualC = meal.meal_carbs_g || 0;
+          if ((minC !== undefined && actualC < minC - 3) || (maxC !== undefined && actualC > maxC + 3)) {
+            const msg = `Day ${day.day_number} HARD STOP: ${sk} CHO (${actualC}g) violates ${spec.provenance} range [${minC}g–${maxC}g].`;
+            dayNotes.push(msg);
+            if (!unresolvedHardStops.includes(msg)) {
+              unresolvedHardStops.push(msg);
+            }
+          }
+        }
+      }
+    }
+
+    // R9.1 W26-W29: Insulin / Hypoglycemic Secretagogue Carbohydrate Consistency Check (when no specific insulin event already caught it)
     if (effectiveR5Contract?.nutrient_constraints?.carbohydrate_consistency_required || effectiveR5Contract?.insulin_regimen?.active) {
-      const breakfastSlot = (day.meals || []).find(m => m.meal_type === 'breakfast');
-      const lunchSlot = (day.meals || []).find(m => m.meal_type === 'lunch');
-      const dinnerSlot = (day.meals || []).find(m => m.meal_type === 'dinner');
+      const breakfastSlot = mealsByType.get('breakfast');
+      const lunchSlot = mealsByType.get('lunch');
+      const dinnerSlot = mealsByType.get('dinner');
       if (!breakfastSlot && (effectiveR5Contract.insulin_regimen?.fasting_contraindicated || effectiveR5Contract.diabetes_medications_risk?.prolonged_fasting_contraindicated)) {
         const msg = `Day ${day.day_number}: Breakfast omitted despite active insulin/secretagogue therapy requiring consistent carbohydrate coverage.`;
         dayNotes.push(msg);
@@ -2144,9 +2248,13 @@ export function evaluateWeeklyPlanClinicalSafety(
           unresolvedHardStops.push(msg);
         }
       } else if ((breakfastSlot && (breakfastSlot.meal_carbs_g || 0) < 10) || (lunchSlot && (lunchSlot.meal_carbs_g || 0) < 10) || (dinnerSlot && (dinnerSlot.meal_carbs_g || 0) < 10)) {
-        dayNotes.push(
-          `Day ${day.day_number}: Main meal has very low carbohydrate content (<10g) while on hypoglycemic/insulin therapy; verify prandial dose & carb match.`
-        );
+        const msg = `Day ${day.day_number}: Main meal has very low carbohydrate content (<10g) while on hypoglycemic/insulin therapy; verify prandial dose & carb match.`;
+        dayNotes.push(msg);
+        if (effectiveR5Contract.insulin_regimen?.requires_prandial_carb_consistency || effectiveR5Contract.diabetes_medications_risk?.sulfonylurea_or_glinide_present) {
+          if (!unresolvedHardStops.includes(msg)) {
+            unresolvedHardStops.push(msg);
+          }
+        }
       }
     }
 
