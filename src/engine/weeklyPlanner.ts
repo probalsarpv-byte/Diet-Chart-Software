@@ -153,7 +153,12 @@ function computeDynamicFastingSlotTimes(eatingWindowStart: string, eatingWindowE
 }
 import { aggregateMealItemsNutrients } from './r8/foodFoundation';
 import { evaluateDailyPlanConstraints } from './r8/substitutionEngine';
-import { R5NutritionAdjustmentContract } from '../types/r5Systems';
+import {
+  InsulinAdministrationEvent,
+  MealCarbohydrateTargetSpec,
+  R5NutritionAdjustmentContract
+} from '../types/r5Systems';
+import { buildR5NutritionAdjustmentContract } from './r5NutritionContract';
 import { resolveUnifiedPatientMedications } from './canonicalMedicationReconciliation';
 import { analyzeCombinedDiabetesMedications, analyzeInsulinRegimen } from './r5InsulinEngine';
 import foodsData from '../data/foods.json';
@@ -515,8 +520,45 @@ export function evaluateNutritionalAdequacy(
   };
 }
 
+function synchronizeSlotTimeWithInsulin(
+  slot: 'breakfast' | 'lunch' | 'evening_snack' | 'dinner',
+  defaultTime: string,
+  adminEvents: InsulinAdministrationEvent[]
+): { scheduledTime: string; coordinatedEventIds: string[] } {
+  const matched = adminEvents.filter(ev => {
+    if (ev.is_timing_unknown || !ev.scheduled_time || ev.scheduled_time === 'UNKNOWN') return false;
+    if (ev.insulin_class === 'basal' || ev.insulin_class === 'unknown') return false;
+    if (ev.meal_slot_hint === slot) return true;
+    if (slot === 'dinner' && ev.meal_slot_hint === 'bedtime' && ev.insulin_class === 'premixed') return true;
+    return false;
+  });
+
+  if (matched.length === 0) {
+    return { scheduledTime: defaultTime, coordinatedEventIds: [] };
+  }
+
+  const primary = matched[0];
+  const parsed = parseTimeString(primary.scheduled_time);
+  if (!parsed) {
+    return { scheduledTime: defaultTime, coordinatedEventIds: matched.map(e => e.event_id) };
+  }
+
+  const offsetMin =
+    primary.insulin_class === 'bolus_rapid' || primary.insulin_class === 'pump_rapid'
+      ? 10
+      : primary.insulin_class === 'premixed'
+      ? 20
+      : 30; // bolus_regular / nph
+
+  return {
+    scheduledTime: formatMinutesAs12h(parsed.totalMinutes + offsetMin),
+    coordinatedEventIds: matched.map(e => e.event_id)
+  };
+}
+
 /**
- * Generates meals for one day adhering strictly to deterministic clinical rotation templates and locks.
+ * Generates meals for one day adhering strictly to deterministic clinical rotation templates,
+ * reconciled medication/insulin constraints, authoritative meal CHO targets, and locks.
  */
 export function generateMealsForDay(
   dayNumber: number, // 1 to 7
@@ -526,7 +568,8 @@ export function generateMealsForDay(
   targetMacros: { calories: number; protein_g: number; carbs_g: number; fat_g: number },
   existingDayMeals?: DietChartMeal[],
   lockedMeals?: Record<string, boolean>,
-  lockedItems?: Record<string, boolean>
+  lockedItems?: Record<string, boolean>,
+  p3Context?: P3NutritionPlanningContext | null
 ): DietChartMeal[] {
   const templateIndex = (dayNumber - 1) % DAY_ROTATION_TEMPLATES.length;
   const tmpl = DAY_ROTATION_TEMPLATES[templateIndex];
@@ -545,12 +588,18 @@ export function generateMealsForDay(
   const isFastingContraindicated = !fastingCheck.eligibility.is_eligible_for_fasting || 
     fastingCheck.safetyResults.some(r => r.decision === 'HARD_STOP');
 
-  // 1b. Reconciled medication & insulin/secretagogue coordination (R9.1 W26-W29)
+  // 1b. Reconciled medication & insulin/secretagogue coordination (E01)
   const unifiedMeds = resolveUnifiedPatientMedications(patient);
+  const effectiveR5Contract =
+    p3Context?.r5NutritionConstraints ||
+    buildR5NutritionAdjustmentContract({ patient, r5Medications: unifiedMeds.active_records });
   const insulinCtx = analyzeInsulinRegimen(unifiedMeds.active_records);
   const diabetesMedRisk = analyzeCombinedDiabetesMedications(unifiedMeds.active_records);
+  const adminEvents = insulinCtx.regimen_context.administration_events || [];
+  const mealCarbContract = effectiveR5Contract.meal_carbohydrate_targets;
   const requiresConsistentMeals =
     insulinCtx.has_insulin || diabetesMedRisk.meal_carbohydrate_consistency_required;
+  const snackIndicatedByMeds = Boolean(mealCarbContract?.evening_snack?.clinically_indicated_snack);
 
   // 2. Determine Meal Structure
   let structure: '3_meals' | '3_meals_1_snack' | '5_meals_traditional' | 'intermittent_fasting_16_8' = '3_meals_1_snack';
@@ -563,11 +612,11 @@ export function generateMealsForDay(
       if (isExplicitFastingPrescribed && !isFastingContraindicated && !requiresConsistentMeals) {
         structure = 'intermittent_fasting_16_8';
       } else {
-        structure = (pref === '3_meals' && !requiresConsistentMeals) ? '3_meals' : '3_meals_1_snack';
+        structure = (pref === '3_meals' && !snackIndicatedByMeds) ? '3_meals' : '3_meals_1_snack';
       }
     } else if (hasMorning) {
       structure = '5_meals_traditional';
-    } else if (hasSnack) {
+    } else if (hasSnack || snackIndicatedByMeds) {
       structure = '3_meals_1_snack';
     } else {
       structure = '3_meals';
@@ -575,14 +624,12 @@ export function generateMealsForDay(
   } else {
     if (isExplicitFastingPrescribed) {
       if (isFastingContraindicated || requiresConsistentMeals) {
-        structure = '3_meals_1_snack'; // Override to safe regular schedule
+        structure = snackIndicatedByMeds ? '3_meals_1_snack' : pref === '3_meals' ? '3_meals' : '3_meals_1_snack';
       } else {
         structure = 'intermittent_fasting_16_8';
       }
     } else if (pref === '3_meals') {
-      structure = requiresConsistentMeals && insulinCtx.regimen_context.is_fixed_meal_dosing
-        ? '3_meals_1_snack'
-        : '3_meals';
+      structure = snackIndicatedByMeds ? '3_meals_1_snack' : '3_meals';
     } else if (pref === '3_meals_1_snack') {
       structure = '3_meals_1_snack';
     } else if (patient.dietary_preferences?.include_morning_protocol === true) {
@@ -594,7 +641,7 @@ export function generateMealsForDay(
     }
   }
 
-  // 3. Structure-aware macro allocations (sum of remaining meals = 100% of targetMacros)
+  // 3. Authoritative Meal-Specific Carbohydrate & Macro Allocation (replaces fixed shares whenever contract defines meal targets!)
   const { protein_g: targetProtein, carbs_g: targetCarbs, fat_g: targetFat } = targetMacros;
   let breakfastShare = { protein: 0.25, carbs: 0.25, fat: 0.20 };
   let lunchShare = { protein: 0.40, carbs: 0.45, fat: 0.45 };
@@ -623,9 +670,32 @@ export function generateMealsForDay(
     dinnerShare = { protein: 0.25, carbs: 0.20, fat: 0.25 };
   }
 
-  const breakfastCarbG = Math.max(20, Math.round(targetCarbs * breakfastShare.carbs));
-  const lunchCarbG = Math.max(30, Math.round(targetCarbs * lunchShare.carbs));
-  const dinnerCarbG = Math.max(20, Math.round(targetCarbs * dinnerShare.carbs));
+  const resolveSlotCarbSpec = (slot: 'breakfast' | 'lunch' | 'evening_snack' | 'dinner', fallbackShare: number): MealCarbohydrateTargetSpec => {
+    const cSpec = mealCarbContract?.[slot];
+    if (cSpec && typeof cSpec.target_carbs_g === 'number') {
+      return cSpec;
+    }
+    const estG = fallbackShare > 0 ? Math.max(slot === 'evening_snack' ? 10 : 20, Math.round(targetCarbs * fallbackShare)) : 0;
+    return {
+      meal_slot: slot,
+      target_carbs_g: estG,
+      min_carbs_g: estG > 0 ? Math.max(0, estG - 12) : 0,
+      max_carbs_g: estG > 0 ? estG + 12 : 10,
+      required_meal_occasion: fallbackShare > 0,
+      provenance: 'evidence_based_estimate',
+      rationale_en: `Evidence-based planning share (${Math.round(fallbackShare * 100)}%)`
+    };
+  };
+
+  const bfSpec = resolveSlotCarbSpec('breakfast', breakfastShare.carbs);
+  const lunchSpec = resolveSlotCarbSpec('lunch', lunchShare.carbs);
+  const snackSpec = resolveSlotCarbSpec('evening_snack', snackShare.carbs);
+  const dinnerSpec = resolveSlotCarbSpec('dinner', dinnerShare.carbs);
+
+  const breakfastCarbG = bfSpec.target_carbs_g ?? 0;
+  const lunchCarbG = lunchSpec.target_carbs_g ?? 0;
+  const snackCarbG = snackSpec.target_carbs_g ?? 0;
+  const dinnerCarbG = dinnerSpec.target_carbs_g ?? 0;
 
   const existingMealMap = new Map<string, DietChartMeal>();
   if (existingDayMeals) {
@@ -634,19 +704,36 @@ export function generateMealsForDay(
     }
   }
 
-  // Helper to re-use or generate a meal slot
+  // Helper to re-use or generate a meal slot with coordinated medication metadata
   function buildSlot(
     mealType: 'morning_protocol' | 'breakfast' | 'lunch' | 'evening_snack' | 'dinner',
     titleBn: string,
     titleEn: string,
-    targetTime: string,
-    generateFreshItems: () => { items: DietChartMealItem[]; errors: MealSlotConstraintError[] }
+    defaultTargetTime: string,
+    generateFreshItems: () => { items: DietChartMealItem[]; errors: MealSlotConstraintError[] },
+    carbSpec?: MealCarbohydrateTargetSpec
   ): DietChartMeal {
+    const syncInfo =
+      mealType === 'morning_protocol'
+        ? { scheduledTime: defaultTargetTime, coordinatedEventIds: [] as string[] }
+        : synchronizeSlotTimeWithInsulin(mealType, defaultTargetTime, adminEvents);
+    const effectiveTime = syncInfo.scheduledTime;
+    const coordinatedIds = Array.from(
+      new Set([...(carbSpec?.linked_administration_event_ids || []), ...syncInfo.coordinatedEventIds])
+    );
+
     const existing = existingMealMap.get(mealType);
 
-    // If whole meal is locked, preserve it entirely
+    // If whole meal is locked, preserve it entirely (with target metadata attached)
     if (existing && lockedMeals && lockedMeals[existing.id]) {
-      return existing;
+      return {
+        ...existing,
+        target_carbs_g: carbSpec?.target_carbs_g,
+        target_carbs_min_g: carbSpec?.min_carbs_g,
+        target_carbs_max_g: carbSpec?.max_carbs_g,
+        target_provenance: carbSpec?.provenance,
+        coordinated_medication_events: coordinatedIds.length > 0 ? coordinatedIds : undefined
+      };
     }
 
     // If some items in the meal are locked, preserve locked items and regenerate the rest
@@ -654,7 +741,6 @@ export function generateMealsForDay(
       const lockedExistingItems = existing.items.filter(i => lockedItems[i.id]);
       if (lockedExistingItems.length > 0) {
         const fresh = generateFreshItems();
-        // Keep locked items, filter out duplicates by category/food
         const lockedFoodIds = new Set(lockedExistingItems.map(i => i.food_id));
         const combinedItems = [
           ...lockedExistingItems,
@@ -666,10 +752,15 @@ export function generateMealsForDay(
           meal_type: mealType,
           title_bn: titleBn,
           title_en: titleEn,
-          target_time: targetTime,
-          scheduled_time: targetTime,
+          target_time: effectiveTime,
+          scheduled_time: effectiveTime,
           items: combinedItems,
-          ...scored
+          ...scored,
+          target_carbs_g: carbSpec?.target_carbs_g,
+          target_carbs_min_g: carbSpec?.min_carbs_g,
+          target_carbs_max_g: carbSpec?.max_carbs_g,
+          target_provenance: carbSpec?.provenance,
+          coordinated_medication_events: coordinatedIds.length > 0 ? coordinatedIds : undefined
         };
       }
     }
@@ -681,12 +772,39 @@ export function generateMealsForDay(
       meal_type: mealType,
       title_bn: titleBn,
       title_en: titleEn,
-      target_time: targetTime,
-      scheduled_time: targetTime,
+      target_time: effectiveTime,
+      scheduled_time: effectiveTime,
       items: fresh.items,
-      ...scored
+      ...scored,
+      target_carbs_g: carbSpec?.target_carbs_g,
+      target_carbs_min_g: carbSpec?.min_carbs_g,
+      target_carbs_max_g: carbSpec?.max_carbs_g,
+      target_provenance: carbSpec?.provenance,
+      coordinated_medication_events: coordinatedIds.length > 0 ? coordinatedIds : undefined
     };
   }
+
+  // Helper: subtract all non-grain canonical carbs (veg, protein, legumes, dairy, oil) before sizing grain to match targetMealCarbG!
+  const addScaledGrainAnchor = (
+    items: DietChartMealItem[],
+    grainFood: FoodItem,
+    trafficStatus: 'GREEN' | 'YELLOW',
+    targetMealCarbG: number,
+    minGrainG: number,
+    maxGrainG: number
+  ) => {
+    const nonGrainCarbG = items.reduce((s, it) => s + (it.carbs_g || 0), 0);
+    const remainingForGrain = Math.max(0, targetMealCarbG - nonGrainCarbG);
+    const grainCarbRatio = (grainFood.per_100g.carbs_g ?? 0) / 100;
+    if (remainingForGrain < 3 && targetMealCarbG < 12) {
+      return;
+    }
+    const rawGrain = grainCarbRatio > 0.05
+      ? Math.round(remainingForGrain / grainCarbRatio)
+      : minGrainG;
+    const boundedGrain = Math.max(minGrainG, Math.min(maxGrainG, rawGrain));
+    items.push(createPlanMealItem(grainFood, boundedGrain, allFoods, greenIds, redIds, yellowIds, trafficStatus));
+  };
 
   // 1. Morning Protocol
   const morningMeal = buildSlot(
@@ -740,21 +858,7 @@ export function generateMealsForDay(
         errors.push(proteinCand.error);
       }
 
-      // Grain
-      const grainCand = selectSafeMealCandidate(
-        'Breakfast Grain',
-        'grain',
-        tmpl.breakfastGrain,
-        allFoods, greenFoods, yellowFoods, redFoods, patient
-      );
-      if (grainCand.food) {
-        const rutiRawG = Math.round((breakfastCarbG / Math.max(0.60, (grainCand.food.per_100g.carbs_g ?? 0) / 100)));
-        items.push(createPlanMealItem(grainCand.food, Math.max(35, Math.min(100, rutiRawG)), allFoods, greenIds, redIds, yellowIds, grainCand.trafficStatus || 'GREEN'));
-      } else if (grainCand.error) {
-        errors.push(grainCand.error);
-      }
-
-      // Vegetable
+      // Vegetable (scale down slightly on tight clinician low-CHO targets so grain anchor can fit accurately)
       const vegCand = selectSafeMealCandidate(
         'Breakfast Vegetable',
         'vegetable',
@@ -762,7 +866,8 @@ export function generateMealsForDay(
         allFoods, greenFoods, yellowFoods, redFoods, patient
       );
       if (vegCand.food) {
-        items.push(createPlanMealItem(vegCand.food, 120, allFoods, greenIds, redIds, yellowIds, vegCand.trafficStatus || 'GREEN'));
+        const vegGrams = breakfastCarbG < 35 ? 80 : 120;
+        items.push(createPlanMealItem(vegCand.food, vegGrams, allFoods, greenIds, redIds, yellowIds, vegCand.trafficStatus || 'GREEN'));
       } else if (vegCand.error) {
         errors.push(vegCand.error);
       }
@@ -792,8 +897,29 @@ export function generateMealsForDay(
         }
       }
 
+      // Grain (scaled dynamically against remaining carb budget for breakfastCarbG)
+      const grainCand = selectSafeMealCandidate(
+        'Breakfast Grain',
+        'grain',
+        tmpl.breakfastGrain,
+        allFoods, greenFoods, yellowFoods, redFoods, patient
+      );
+      if (grainCand.food) {
+        addScaledGrainAnchor(
+          items,
+          grainCand.food,
+          grainCand.trafficStatus || 'GREEN',
+          breakfastCarbG,
+          15,
+          220
+        );
+      } else if (grainCand.error) {
+        errors.push(grainCand.error);
+      }
+
       return { items, errors };
-    }
+    },
+    bfSpec
   );
 
   // 3. Lunch (Main Feast / Window Opening Meal when fasting)

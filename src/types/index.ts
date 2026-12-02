@@ -465,6 +465,13 @@ export interface PatientProfile {
     meal_structure?: '3_meals' | '3_meals_1_snack' | 'intermittent_fasting_16_8';
     include_morning_protocol?: boolean;
   };
+  clinician_meal_carb_targets?: Partial<Record<'breakfast' | 'lunch' | 'evening_snack' | 'dinner', {
+    target_carbs_g?: number;
+    min_carbs_g?: number;
+    max_carbs_g?: number;
+    provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate';
+    rationale_en?: string;
+  }>>;
   custom_clinical_notes?: string;
   is_diet_plan_dirty?: boolean;
   assessment_last_updated_at?: string;
@@ -635,6 +642,11 @@ export interface DietChartMeal {
   incompatible_warnings: IncompatiblePairWarning[];
   slot_errors?: MealSlotConstraintError[];
   is_locked?: boolean;
+  target_carbs_g?: number;
+  target_carbs_min_g?: number;
+  target_carbs_max_g?: number;
+  target_provenance?: string;
+  coordinated_medication_events?: string[];
 }
 
 // ─── 7-Day Personalized Weekly Nutrition Planning System ───────────

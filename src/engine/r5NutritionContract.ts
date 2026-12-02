@@ -1,6 +1,10 @@
 import { ClinicalVisit, PatientProfile } from '../types';
 import { StructuredLabEntry } from '../types/assessment';
-import { R5MedicationRecord, R5NutritionAdjustmentContract } from '../types/r5Systems';
+import {
+  MealCarbohydrateTargetSpec,
+  R5MedicationRecord,
+  R5NutritionAdjustmentContract
+} from '../types/r5Systems';
 import { R7NormalizedLabObservation } from '../types/r7Laboratory';
 import { evaluateR7LaboratoryIntelligence } from './r7/biomarkerIntelligence';
 import { isEligibleCanonicalScalarObservation } from './r7/labFoundation';
@@ -450,6 +454,113 @@ export function buildR5NutritionAdjustmentContract(options: {
 
   const insulin = analyzeInsulinRegimen(effectiveMeds);
   const diabetesRisk = analyzeCombinedDiabetesMedications(effectiveMeds);
+
+  // Build authoritative meal-specific carbohydrate & timing contract from ALL insulin events + clinician targets (E01)
+  const mealCarbTargets: R5NutritionAdjustmentContract['meal_carbohydrate_targets'] = {};
+  const clinicianMealTargets = patient.clinician_meal_carb_targets;
+  const adminEvents = insulin.regimen_context.administration_events || [];
+  const dailyChoBase = patient.calculated?.target_carbs_g && patient.calculated.target_carbs_g > 0
+    ? patient.calculated.target_carbs_g
+    : undefined;
+  const glucoseMonitoringReqs: string[] = [];
+  const hypoPrecautions: string[] = [];
+  const prescriberConstraints: string[] = [];
+  let mealTargetReconRequired = false;
+
+  if (insulin.has_insulin) {
+    if (insulin.regimen_context.has_unknown_formulation || insulin.regimen_context.has_unknown_timing) {
+      mealTargetReconRequired = true;
+      prescriberConstraints.push('Insulin formulation or administration timing is incomplete; reconcile dose timing and meal CHO targets before approval.');
+    }
+    if (!clinicianMealTargets && insulin.regimen_context.is_flexible_meal_dosing && !insulin.regimen_context.prescriber_icr_g_per_unit) {
+      mealTargetReconRequired = true;
+      prescriberConstraints.push('Flexible bolus/pump insulin active without prescriber ICR or meal CHO range; verify prescriber dosing parameters.');
+    }
+    glucoseMonitoringReqs.push('Document fasting, pre-meal, and bedtime capillary glucose/CGM targets per prescriber protocol.');
+    hypoPrecautions.push(...(insulin.regimen_context.hypo_rescue_instructions_en ? [insulin.regimen_context.hypo_rescue_instructions_en] : []));
+  }
+  if (diabetesRisk.active_classes.includes('sulfonylurea') || diabetesRisk.active_classes.includes('meglitinide')) {
+    hypoPrecautions.push('Sulfonylurea/Meglitinide therapy: avoid skipped carbohydrate meals and maintain 15g rescue glucose availability.');
+  }
+  if (diabetesRisk.ketoacidosis_euglycemic_risk) {
+    hypoPrecautions.push('SGLT2 inhibitor active: avoid ketogenic/prolonged fasting carbohydrate deprivation (<50g/day or >14h fast) to prevent euDKA.');
+  }
+
+  const slotList: Array<'breakfast' | 'lunch' | 'evening_snack' | 'dinner'> = ['breakfast', 'lunch', 'evening_snack', 'dinner'];
+  const defaultShareBySlot: Record<'breakfast' | 'lunch' | 'evening_snack' | 'dinner', number> = {
+    breakfast: 0.25,
+    lunch: 0.40,
+    evening_snack: 0.10,
+    dinner: 0.25
+  };
+
+  const hasAmNphOrPremixPeak = insulin.regimen_context.insulin_products.some(
+    p => (p.insulin_class === 'premixed' || p.insulin_class === 'nph') && p.administration_times.some(t => {
+      const h = parseInt((t || '').split(':')[0] || '', 10);
+      return !isNaN(h) && h >= 5 && h < 12;
+    })
+  );
+
+  for (const slot of slotList) {
+    const authTarget = clinicianMealTargets?.[slot];
+    const matchedEvents = adminEvents.filter(ev => {
+      if (ev.meal_slot_hint === slot) return true;
+      if (slot === 'dinner' && ev.meal_slot_hint === 'bedtime' && ev.insulin_class === 'premixed') return true;
+      return false;
+    });
+    const isBasalOnlyEvent = matchedEvents.length > 0 && matchedEvents.every(ev => ev.insulin_class === 'basal');
+    const hasMealtimeOrPremix = matchedEvents.some(ev => ev.insulin_class !== 'basal' && ev.insulin_class !== 'unknown');
+
+    if (authTarget && (authTarget.target_carbs_g !== undefined || authTarget.min_carbs_g !== undefined || authTarget.max_carbs_g !== undefined)) {
+      const mid =
+        authTarget.target_carbs_g ??
+        (authTarget.min_carbs_g !== undefined && authTarget.max_carbs_g !== undefined
+          ? Math.round((authTarget.min_carbs_g + authTarget.max_carbs_g) / 2)
+          : undefined);
+      mealCarbTargets[slot] = {
+        meal_slot: slot,
+        target_carbs_g: mid,
+        min_carbs_g: authTarget.min_carbs_g ?? (mid !== undefined ? Math.max(0, Math.round(mid - 10)) : undefined),
+        max_carbs_g: authTarget.max_carbs_g ?? (mid !== undefined ? Math.round(mid + 10) : undefined),
+        required_meal_occasion: slot !== 'evening_snack' || (mid !== undefined && mid > 0),
+        clinically_indicated_snack: slot === 'evening_snack' ? true : undefined,
+        timing_constraint_hhmm: matchedEvents[0]?.scheduled_time,
+        linked_administration_event_ids: matchedEvents.map(e => e.event_id),
+        provenance: authTarget.provenance || 'clinician_approved',
+        rationale_en: authTarget.rationale_en || `Clinician-authorized meal target for ${slot}.`,
+        requires_reconciliation: false
+      };
+    } else if (hasMealtimeOrPremix || (slot === 'evening_snack' && hasAmNphOrPremixPeak)) {
+      const estG = dailyChoBase ? Math.round(dailyChoBase * defaultShareBySlot[slot]) : undefined;
+      mealCarbTargets[slot] = {
+        meal_slot: slot,
+        target_carbs_g: estG,
+        min_carbs_g: estG !== undefined ? Math.max(15, estG - 10) : undefined,
+        max_carbs_g: estG !== undefined ? estG + 10 : undefined,
+        required_meal_occasion: true,
+        clinically_indicated_snack: slot === 'evening_snack' ? hasAmNphOrPremixPeak : undefined,
+        timing_constraint_hhmm: matchedEvents[0]?.scheduled_time,
+        linked_administration_event_ids: matchedEvents.map(e => e.event_id),
+        provenance: estG !== undefined ? 'evidence_based_estimate' : 'missing_required_info',
+        rationale_en:
+          slot === 'evening_snack'
+            ? 'Clinically indicated afternoon snack covering AM NPH/premixed insulin peak.'
+            : `Meal coordinated with ${matchedEvents.map(e => `${e.formulation_name} (${e.scheduled_time})`).join(', ') || 'consistent-CHO regimen'}.`,
+        requires_reconciliation: estG === undefined || matchedEvents.some(e => e.is_timing_unknown)
+      };
+    } else if (isBasalOnlyEvent && slot === 'evening_snack') {
+      // Basal insulin alone does NOT automatically require an extra snack
+      mealCarbTargets[slot] = {
+        meal_slot: slot,
+        required_meal_occasion: false,
+        clinically_indicated_snack: false,
+        linked_administration_event_ids: matchedEvents.map(e => e.event_id),
+        provenance: 'evidence_based_estimate',
+        rationale_en: 'Basal-only insulin exposure does not automatically mandate an evening snack unless clinically indicated.',
+        requires_reconciliation: false
+      };
+    }
+  }
   const fluidLimit = patient.fluid_prescription?.total_fluid_limit_ml || patient.clinical_safety?.fluid_restriction?.limit_ml;
   const phosphorusLimit = patientPrescriptions?.phosphorus?.limit_mg;
   if (phosphorusLimit) {
@@ -619,9 +730,15 @@ export function buildR5NutritionAdjustmentContract(options: {
       phosphorus_mg_max: phosphorusLimit,
       protein_g_per_kg: proteinGPerKg,
       fluid_ml_max: fluidLimit,
+      carbohydrate_g_max: dailyChoBase,
       carbohydrate_consistency_required:
         insulin.regimen_context.active || diabetesRisk.meal_carbohydrate_consistency_required
     },
+    meal_carbohydrate_targets: Object.keys(mealCarbTargets).length > 0 ? mealCarbTargets : undefined,
+    meal_target_reconciliation_required: mealTargetReconRequired || Object.values(mealCarbTargets).some(t => Boolean(t?.requires_reconciliation)),
+    glucose_monitoring_requirements_en: glucoseMonitoringReqs.length > 0 ? glucoseMonitoringReqs : undefined,
+    hypoglycemia_precautions_en: hypoPrecautions.length > 0 ? hypoPrecautions : undefined,
+    prescriber_defined_constraints_en: prescriberConstraints.length > 0 ? prescriberConstraints : undefined,
     absolute_contraindications: contraindications,
     conditional_cautions: cautions,
     meal_schedule_rules: {

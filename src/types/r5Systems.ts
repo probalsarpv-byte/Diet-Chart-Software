@@ -510,6 +510,27 @@ export interface R5ClinicalContextPayload {
 }
 
 // ── 10. Nutrition Adjustment Contract (R5 Intelligence → Diet Engine) ─
+export type MealCarbohydrateTargetProvenance =
+  | 'clinician_approved'
+  | 'prescriber_documented'
+  | 'evidence_based_estimate'
+  | 'unconfirmed_candidate'
+  | 'missing_required_info';
+
+export interface MealCarbohydrateTargetSpec {
+  meal_slot: 'breakfast' | 'lunch' | 'evening_snack' | 'dinner';
+  target_carbs_g?: number;
+  min_carbs_g?: number;
+  max_carbs_g?: number;
+  required_meal_occasion: boolean;
+  clinically_indicated_snack?: boolean;
+  timing_constraint_hhmm?: string;
+  linked_administration_event_ids?: string[];
+  provenance: MealCarbohydrateTargetProvenance;
+  rationale_en: string;
+  requires_reconciliation?: boolean;
+}
+
 export interface R5NutritionAdjustmentContract {
   patient_id: string;
   clinical_pathway_ids: string[];
@@ -519,8 +540,14 @@ export interface R5NutritionAdjustmentContract {
     phosphorus_mg_max?: number;
     protein_g_per_kg?: number;
     fluid_ml_max?: number;
+    carbohydrate_g_max?: number;
     carbohydrate_consistency_required: boolean;
   };
+  meal_carbohydrate_targets?: Partial<Record<'breakfast' | 'lunch' | 'evening_snack' | 'dinner', MealCarbohydrateTargetSpec>>;
+  meal_target_reconciliation_required?: boolean;
+  glucose_monitoring_requirements_en?: string[];
+  hypoglycemia_precautions_en?: string[];
+  prescriber_defined_constraints_en?: string[];
   acute_escalation?: {
     required: boolean;
     trigger?: string;
