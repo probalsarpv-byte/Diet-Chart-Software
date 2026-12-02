@@ -128,7 +128,7 @@ export function resolveAuthoritativeNutritionTargets(
     : 0;
   if (rawProt <= 0) missing.push('protein_g');
 
-  const contractChoMax = r5Contract?.nutrient_constraints?.carbohydrate_g_max;
+  const contractChoMax = (r5Contract?.nutrient_constraints as any)?.carbohydrate_g_max;
   const rawCarbs = contractChoMax && contractChoMax > 0
     ? contractChoMax
     : patient.calculated?.target_carbs_g && patient.calculated.target_carbs_g > 0
@@ -348,8 +348,8 @@ export function generateDietCandidateSuggestions(
     const yellowEntry = !isGreen ? trafficLight.yellow.find(y => y.id === match.id) : undefined;
     const mult = grams / 100;
     const missingMicros: string[] = [];
-    if (match.per_100g.potassium_mg == null) missingMicros.push('potassium');
-    if (match.per_100g.phosphorus_mg == null) missingMicros.push('phosphorus');
+    if (match.micronutrients?.potassium_mg == null) missingMicros.push('potassium');
+    if (match.micronutrients?.phosphorus_mg == null) missingMicros.push('phosphorus');
     return {
       meal_slot: slot,
       food_id: match.id,

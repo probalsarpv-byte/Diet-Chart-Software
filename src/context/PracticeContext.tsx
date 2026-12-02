@@ -2174,7 +2174,7 @@ function createTypedPlanningContextFallback(
       patient,
       p2AnalysisResult?.p3PlanningContext || null,
       dietDeliveryMode,
-      { preservePreviousOnReset: true },
+      { preservePreviousOnReset: true, r5Contract: r5NutritionContract },
       safeStorage
     );
     if (!res.success || !res.record) {
@@ -2192,7 +2192,7 @@ function createTypedPlanningContextFallback(
       setDietChart(res.record.plan.days[0].meals);
     }
     return res.record.plan;
-  }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult?.p3PlanningContext, dietDeliveryMode, getActiveWorkspaceContainer]);
+  }, [patient, currentVisit, weeklyDietPlan, p2AnalysisResult?.p3PlanningContext, r5NutritionContract, dietDeliveryMode, getActiveWorkspaceContainer]);
 
   const initializeHybridWorkspace = useCallback((strategy: HybridInitializationStrategy): WeeklyDietPlan | null => {
     if (!patient?.id) return null;
@@ -2267,14 +2267,34 @@ function createTypedPlanningContextFallback(
 
   const setDietDeliveryMode = useCallback((mode: ClinicalDeliveryMode) => {
     setDietDeliveryModeState(mode);
-    // W11: Delivery Mode is strictly independent of Authoring Mode! Never auto-overwrite manual plan!
+    // E04 Section 25: Single canonical delivery mode synchronized with active workspace & R9 config
     setWeeklyDietPlan(prev => {
       if (!prev) return prev;
       const updated = { ...prev, delivery_mode: mode, updated_at: new Date().toISOString() };
       persistWeeklyPlan(updated);
       return updated;
     });
-  }, [persistWeeklyPlan]);
+    const activeVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || 'default_visit';
+    const r9Key = `${patient?.id || 'default'}__${activeVisitId}`;
+    const baseConfigs = safeStorage.getItem<Record<string, R9PatientVisitConfig>>('shuddho_r9_configs') || r9ConfigsMap;
+    const existingCfg = baseConfigs[r9Key];
+    if (existingCfg && existingCfg.prescription_mode !== mode) {
+      const updatedCfg: R9PatientVisitConfig = {
+        ...existingCfg,
+        prescription_mode: mode,
+        enable_r9_intelligence: mode !== 'structured' ? true : existingCfg.enable_r9_intelligence,
+        report_sections: {
+          ...existingCfg.report_sections,
+          flexible_food_selection_guide: mode !== 'structured'
+        },
+        config_version: (existingCfg.config_version || 1) + 1,
+        updated_at: new Date().toISOString()
+      };
+      const updatedMap = { ...baseConfigs, [r9Key]: updatedCfg };
+      safeStorage.setItem('shuddho_r9_configs', updatedMap);
+      setR9ConfigsMap(updatedMap);
+    }
+  }, [persistWeeklyPlan, patient?.id, patient?.current_visit_id, currentVisit, r9ConfigsMap]);
 
   const regenerateDay = useCallback((dayNumber: number, preserveLocks: boolean = true): WeeklyDietPlan | null => {
     if (!weeklyDietPlan || !patient?.id) return null;
@@ -3822,10 +3842,17 @@ function createTypedPlanningContextFallback(
     const updatedConfigs = { ...baseConfigs, [activeR9ConfigKey]: nextConfig };
     safeStorage.setItem('shuddho_r9_configs', updatedConfigs);
     setR9ConfigsMap(updatedConfigs);
-    if (modeChanged) {
+    if (modeChanged && patch.prescription_mode) {
+      setDietDeliveryModeState(patch.prescription_mode as ClinicalDeliveryMode);
+      setWeeklyDietPlan(prev => {
+        if (!prev || prev.delivery_mode === patch.prescription_mode) return prev;
+        const synced = { ...prev, delivery_mode: patch.prescription_mode as ClinicalDeliveryMode, updated_at: new Date().toISOString() };
+        persistWeeklyPlan(synced);
+        return synced;
+      });
       invalidateFlexibleRx('Prescription mode changed; reauthorization required.');
     }
-  }, [activeR9Config, r9ConfigsMap, activeR9ConfigKey, invalidateFlexibleRx]);
+  }, [activeR9Config, r9ConfigsMap, activeR9ConfigKey, invalidateFlexibleRx, persistWeeklyPlan]);
 
   const applyR9ProposalAsDraft = useCallback((proposal: R9ProposalSubmission): R9ProposalApplyResult => {
     const activeVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';

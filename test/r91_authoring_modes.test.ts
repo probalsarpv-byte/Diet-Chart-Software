@@ -18,6 +18,8 @@ import {
   markProtocolReviewedNotIndicated
 } from '../src/engine/r4ProtocolStudioEngine';
 import { evaluateClinicalWorkflowOrchestrator } from '../src/engine/r91/workflowOrchestrator';
+import { approveWeeklyDietPlan, generateWeeklyDietPlan } from '../src/engine/weeklyPlanner';
+import { runP2Analysis } from '../src/engine/p2';
 import { resolveConflicts } from '../src/engine/conflictResolver';
 import { FoodItem, PatientProfile } from '../src/types';
 import foodsData from '../src/data/foods.json';
@@ -168,5 +170,132 @@ describe('R9.1-C — Universal Authoring Modes, Empty Manual Blank Plans & Live 
     const protoFeedback = evaluateRealTimeProtocolFeedback(protoWithExcessMg, pt);
     assert.strictEqual(protoFeedback.overall_status, 'HARD_STOP');
     assert.ok(protoFeedback.supplement_ul_alerts_en.some(a => a.includes('Magnesium')));
+  });
+
+  it('4. E03: Incomplete patient targets never fabricate 1800/75/200/60 defaults, block clinical approval, and expose candidate provenance', () => {
+    const incompletePt = makePatient({
+      weight_kg: 0,
+      height_cm: 0,
+      calculated: {
+        bmi: 0,
+        bmi_category_en: 'Unknown',
+        bmi_category_bn: 'অজানা',
+        ibw_kg: 0,
+        adjusted_bw_kg: 0,
+        whtr: 0,
+        whtr_risk_en: 'Unknown',
+        whtr_risk_bn: 'অজানা',
+        bmr: 0,
+        tdee: 0,
+        bmr_safe_calorie_floor: 0,
+        target_calories: 0,
+        target_protein_g: 0,
+        target_carbs_g: 0,
+        target_fat_g: 0,
+        protein_ratio_used: 'Unknown',
+        population_group: 'adult_standard',
+        bmr_floor_strategy: 'clamped_to_bmr',
+        is_estimated: false,
+        energy_calculation_method: 'Incomplete'
+      }
+    });
+
+    const manualIncomplete = createEmptyManualWeeklyPlan(incompletePt, null, 'structured');
+    assert.strictEqual(manualIncomplete.target_macros.calories, 0);
+    assert.notStrictEqual(manualIncomplete.target_macros.calories, 1800);
+    assert.notStrictEqual(manualIncomplete.target_macros.carbs_g, 200);
+    assert.strictEqual(manualIncomplete.target_completeness_status, 'incomplete_requires_reconciliation');
+    assert.strictEqual(manualIncomplete.target_provenance, 'missing_required_info');
+    assert.ok(manualIncomplete.missing_target_fields?.includes('calories'));
+
+    assert.throws(
+      () => approveWeeklyDietPlan(manualIncomplete, 'DR_E03_TEST'),
+      /incomplete/i,
+      'Incomplete target draft must not receive clinical approval'
+    );
+
+    const feedback = evaluateRealTimeDietFeedback(
+      manualIncomplete.days[0],
+      manualIncomplete.target_macros,
+      incompletePt,
+      allFoods,
+      resolveConflicts(allFoods, incompletePt.selected_conditions, [], incompletePt.confirmed_allergies)
+    );
+    assert.strictEqual(feedback.target_completeness_status, 'incomplete_requires_reconciliation');
+    assert.strictEqual(feedback.macro_adequacy.calorie_pct, null);
+    assert.ok(feedback.missing_target_alerts_en.length > 0);
+
+    const traffic = resolveConflicts(allFoods, [], [], []);
+    const cands = generateDietCandidateSuggestions(allFoods, traffic, 1);
+    assert.ok(cands.every(c => c.portion_provenance === 'reference_exchange_portion'));
+    assert.ok(cands.every(c => Boolean(c.uncertainty_note_en) && typeof c.fat_est_g === 'number'));
+  });
+
+  it('5. E04: Strict Delivery Mode authorization (Structured / Standalone Flexible / Dual-Required Hybrid) & section-scoped protocol candidates', () => {
+    const pt = makePatient({
+      selected_conditions: [],
+      confirmed_allergies: [],
+      allergy_reconciliation_status: 'none_confirmed',
+      medication_reconciliation_status: 'no_medications',
+      feeding_status: { route: 'oral_standard', oral_intake_permitted: true, requires_specialist_support: false }
+    });
+    const p3 = runP2Analysis(pt).p3PlanningContext;
+    const traffic = resolveConflicts(allFoods, [], [], []);
+    const approvedWeekly = approveWeeklyDietPlan(
+      generateWeeklyDietPlan(pt, allFoods, traffic, p3),
+      'DR_DELIVERY_1'
+    );
+
+    const draftFlex: any = {
+      flexible_rx_id: 'fx_1',
+      patient_id: pt.id,
+      visit_id: pt.current_visit_id || 'initial_visit',
+      status: 'draft',
+      is_approved: false
+    };
+    const approvedFlex: any = {
+      ...draftFlex,
+      status: 'approved',
+      is_approved: true
+    };
+
+    // Hybrid delivery with ONLY structured approved must NOT become Stage 5 approved!
+    const hybridIncomplete = evaluateClinicalWorkflowOrchestrator({
+      patient: pt,
+      weeklyDietPlan: approvedWeekly,
+      activeFlexibleRx: draftFlex,
+      activeR9Config: { prescription_mode: 'hybrid' } as any
+    });
+    assert.notStrictEqual(hybridIncomplete.stage_map.nutrition_prescription.status, 'approved');
+
+    // Hybrid delivery with BOTH structured + flexible approved reaches approved!
+    const hybridComplete = evaluateClinicalWorkflowOrchestrator({
+      patient: pt,
+      weeklyDietPlan: approvedWeekly,
+      activeFlexibleRx: approvedFlex,
+      activeR9Config: { prescription_mode: 'hybrid' } as any
+    });
+    assert.strictEqual(hybridComplete.stage_map.nutrition_prescription.status, 'approved');
+
+    // Standalone Flexible delivery with approved Flex Rx reaches approved WITHOUT 7-day weekly plan!
+    const standaloneFlex = evaluateClinicalWorkflowOrchestrator({
+      patient: pt,
+      weeklyDietPlan: null,
+      activeFlexibleRx: approvedFlex,
+      activeR9Config: { prescription_mode: 'flexible' } as any
+    });
+    assert.strictEqual(standaloneFlex.stage_map.nutrition_prescription.status, 'approved');
+
+    // Granular Protocol Studio: marking ONLY 'supplements' not-indicated leaves unapproved exercise incomplete
+    const suggestions = getProtocolCandidateSuggestions(pt);
+    assert.ok(suggestions.sleep && Array.isArray(suggestions.stress_management));
+    const blankProto = createManualProtocolTemplate(pt);
+    const protoWithActiveEx = {
+      ...blankProto,
+      exercise: { ...blankProto.exercise, items: [suggestions.exercise[0]] }
+    };
+    const partialNotInd = markProtocolReviewedNotIndicated(protoWithActiveEx, 'Dr. Test', ['supplements']);
+    const wfPartial = evaluateClinicalWorkflowOrchestrator({ patient: pt, r4Protocol: partialNotInd });
+    assert.notStrictEqual(wfPartial.stage_map.lifestyle_supplements.status, 'approved');
   });
 });

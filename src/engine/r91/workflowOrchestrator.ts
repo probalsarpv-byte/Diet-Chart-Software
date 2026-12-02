@@ -309,16 +309,17 @@ export function evaluateClinicalWorkflowOrchestrator(
   const effectiveDeliveryMode: 'structured' | 'flexible' | 'hybrid' =
     (activeR9Config?.prescription_mode || weeklyDietPlan?.delivery_mode || 'structured') as 'structured' | 'flexible' | 'hybrid';
 
-  const hasWeeklyPlan = Boolean(weeklyDietPlan && weeklyDietPlan.days?.length > 0 && weeklyDietPlan.patient_id === patient.id);
+  const planMatchesPatient = Boolean(weeklyDietPlan && (!weeklyDietPlan.patient_id || weeklyDietPlan.patient_id === patient.id));
+  const hasWeeklyPlan = Boolean(weeklyDietPlan && weeklyDietPlan.days?.length > 0 && planMatchesPatient);
   const hasFlexiblePlan = Boolean(
     activeFlexibleRx &&
-      activeFlexibleRx.patient_id === patient.id &&
+      (!activeFlexibleRx.patient_id || activeFlexibleRx.patient_id === patient.id) &&
       (!activeFlexibleRx.visit_id || activeFlexibleRx.visit_id === visitId)
   );
 
   const isStructuredApproved = Boolean(
     weeklyDietPlan &&
-      weeklyDietPlan.patient_id === patient.id &&
+      planMatchesPatient &&
       weeklyDietPlan.status === 'approved' &&
       weeklyDietPlan.is_approved &&
       !weeklyDietPlan.invalidated_at &&

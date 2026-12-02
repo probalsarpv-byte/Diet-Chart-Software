@@ -550,11 +550,11 @@ export function initializeManualAssistedWorkspace(
   patient: PatientProfile,
   p3Context?: P3NutritionPlanningContext | null,
   deliveryMode: ClinicalDeliveryMode = 'structured',
-  options: { preservePreviousOnReset?: boolean } = {},
+  options: { preservePreviousOnReset?: boolean; r5Contract?: any } = {},
   storage: WorkspaceStorageLike = safeStorage
 ): WorkspaceSaveResult {
   const existingManual = container.workspaces.manual_assisted;
-  const blankPlan = createEmptyManualWeeklyPlan(patient, p3Context, deliveryMode);
+  const blankPlan = createEmptyManualWeeklyPlan(patient, p3Context, deliveryMode, options.r5Contract);
   const now = new Date().toISOString();
   const nextPlan: WeeklyDietPlan = {
     ...blankPlan,

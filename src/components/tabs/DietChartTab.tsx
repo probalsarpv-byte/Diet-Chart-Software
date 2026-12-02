@@ -101,6 +101,8 @@ export const DietChartTab: React.FC = () => {
     approveWeeklyPlan,
     weeklyPlanApprovalError,
     clearWeeklyPlanApprovalError,
+    activeFlexibleRx,
+    generateFlexibleRxDraft,
     setActiveTab
   } = usePractice();
 
@@ -464,9 +466,15 @@ export const DietChartTab: React.FC = () => {
 
   const isWeeklyPlanApproved = Boolean(weeklyDietPlan && weeklyDietPlan.status === 'approved' && weeklyDietPlan.is_approved === true);
   const isRequiresReview = Boolean(weeklyDietPlan && weeklyDietPlan.status === 'requires_review');
-  const hasHardStop = weeklyDietPlan 
+  const hasIncompleteTargets = Boolean(
+    weeklyDietPlan?.target_completeness_status === 'incomplete_requires_reconciliation' ||
+      !weeklyDietPlan?.target_macros?.calories ||
+      weeklyDietPlan.target_macros.calories <= 0
+  );
+  const hasHardStop = weeklyDietPlan
     ? weeklyDietPlan.overall_safety_status === 'HARD_STOP'
     : clinicalSafetyEvaluation.overallDecision === 'HARD_STOP';
+  const isApprovalBlocked = hasHardStop || hasIncompleteTargets;
 
   return (
     <div className="space-y-6 pb-12" data-testid="diet-chart-workspace">
@@ -685,17 +693,23 @@ export const DietChartTab: React.FC = () => {
                 <button
                   type="button"
                   data-testid="btn-approve-weekly-plan"
-                  disabled={hasHardStop}
+                  disabled={isApprovalBlocked}
                   onClick={() => {
                     clearWeeklyPlanApprovalError();
                     setIsSignOffModalOpen(true);
                   }}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm ${
-                    hasHardStop
+                    isApprovalBlocked
                       ? 'bg-muted text-muted-foreground cursor-not-allowed border'
                       : 'bg-amber-600 text-white hover:bg-amber-700'
                   }`}
-                  title={hasHardStop ? 'Cannot approve: Clinical hard stops exist' : 'Re-approve modified 7-day diet prescription'}
+                  title={
+                    hasHardStop
+                      ? 'Cannot approve: Clinical hard stops exist'
+                      : hasIncompleteTargets
+                      ? 'Cannot approve: Nutrition targets incomplete — reconcile anthropometrics/targets first'
+                      : 'Re-approve modified 7-day diet prescription'
+                  }
                 >
                   <CheckSquare className="h-3.5 w-3.5" />
                   <span>{bn ? 'পুনরায় অনুমোদন করুন' : 'Re-Approve Sign-Off'}</span>
@@ -705,17 +719,23 @@ export const DietChartTab: React.FC = () => {
               <button
                 type="button"
                 data-testid="btn-approve-weekly-plan"
-                disabled={hasHardStop}
+                disabled={isApprovalBlocked}
                 onClick={() => {
                   clearWeeklyPlanApprovalError();
                   setIsSignOffModalOpen(true);
                 }}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm ${
-                  hasHardStop
+                  isApprovalBlocked
                     ? 'bg-muted text-muted-foreground cursor-not-allowed border'
                     : 'bg-emerald-600 text-white hover:bg-emerald-700'
                 }`}
-                title={hasHardStop ? 'Cannot approve: Clinical hard stops exist' : 'Sign-off and approve 7-day diet prescription'}
+                title={
+                  hasHardStop
+                    ? 'Cannot approve: Clinical hard stops exist'
+                    : hasIncompleteTargets
+                    ? 'Cannot approve: Nutrition targets incomplete — reconcile anthropometrics/targets first'
+                    : 'Sign-off and approve 7-day diet prescription'
+                }
               >
                 <CheckSquare className="h-3.5 w-3.5" />
                 <span>{bn ? 'ক্লিনিক্যাল অনুমোদন সাইন-অফ' : 'Clinician Sign-Off'}</span>
@@ -1013,28 +1033,78 @@ export const DietChartTab: React.FC = () => {
                   )}
                 </div>
                 <div className="font-mono text-[11px]">
-                  {liveFeedback.macro_adequacy.calories}/{liveFeedback.macro_adequacy.target_calories} kcal ({liveFeedback.macro_adequacy.calorie_pct}%) •{' '}
-                  P {liveFeedback.macro_adequacy.protein_g}g ({liveFeedback.macro_adequacy.protein_pct}%) •{' '}
-                  C {liveFeedback.macro_adequacy.carbs_g}g ({liveFeedback.macro_adequacy.carbs_pct}%) •{' '}
-                  F {liveFeedback.macro_adequacy.fat_g}g ({liveFeedback.macro_adequacy.fat_pct}%)
+                  {liveFeedback.macro_adequacy.target_calories > 0
+                    ? `${liveFeedback.macro_adequacy.calories}/${liveFeedback.macro_adequacy.target_calories} kcal (${liveFeedback.macro_adequacy.calorie_pct}%)`
+                    : `${liveFeedback.macro_adequacy.calories} kcal (Target Incomplete)`}{' '}
+                  • P {liveFeedback.macro_adequacy.protein_g}g{liveFeedback.macro_adequacy.protein_pct !== null ? ` (${liveFeedback.macro_adequacy.protein_pct}%)` : ''}{' '}
+                  • C {liveFeedback.macro_adequacy.carbs_g}g{liveFeedback.macro_adequacy.carbs_pct !== null ? ` (${liveFeedback.macro_adequacy.carbs_pct}%)` : ''}{' '}
+                  • F {liveFeedback.macro_adequacy.fat_g}g{liveFeedback.macro_adequacy.fat_pct !== null ? ` (${liveFeedback.macro_adequacy.fat_pct}%)` : ''}
                 </div>
               </div>
+              {liveFeedback.target_completeness_status === 'incomplete_requires_reconciliation' && (
+                <div data-testid="missing-nutrition-targets-banner" className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/30">
+                  {bn
+                    ? 'পুষ্টি লক্ষ্যমাত্রা অসম্পূর্ণ (কোনো কৃত্রিম ১৮০০ ক্যালরি ব্যবহার করা হয়নি) — অনুমোদনের আগে রোগীর ওজন/উচ্চতা বা লক্ষ্যমাত্রা সমন্বয় করুন।'
+                    : 'Missing authoritative nutritional targets (zero fabricated defaults) — complete patient anthropometrics or clinical targets before approval.'}
+                </div>
+              )}
               {(liveFeedback.allergen_alerts_en.length > 0 ||
                 liveFeedback.red_food_alerts_en.length > 0 ||
                 liveFeedback.nutrient_cap_alerts_en.length > 0 ||
-                liveFeedback.medication_timing_alerts_en.length > 0) && (
+                liveFeedback.medication_timing_alerts_en.length > 0 ||
+                liveFeedback.missing_target_alerts_en.length > 0) && (
                 <div className="text-[11px] space-y-0.5">
                   {[
                     ...liveFeedback.allergen_alerts_en,
                     ...liveFeedback.red_food_alerts_en,
                     ...liveFeedback.nutrient_cap_alerts_en,
-                    ...liveFeedback.medication_timing_alerts_en
+                    ...liveFeedback.medication_timing_alerts_en,
+                    ...liveFeedback.missing_target_alerts_en
                   ].slice(0, 4).map((msg, idx) => (
                     <div key={idx}>• {msg}</div>
                   ))}
                 </div>
               )}
             </div>
+
+            {/* Delivery Mode Flexible/Hybrid Standalone Support (E04 Section 26) */}
+            {(dietDeliveryMode === 'flexible' || dietDeliveryMode === 'hybrid') && (
+              <div data-testid="diet-delivery-flexible-card" className="bg-card border border-emerald-500/30 rounded-2xl p-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-foreground">
+                    {dietDeliveryMode === 'flexible'
+                      ? (bn ? 'স্বতন্ত্র ফ্লেক্সিবল খাদ্য প্রেসক্রিপশন সক্রিয়' : 'Standalone Flexible Food Selection Delivery Active')
+                      : (bn ? 'হাইব্রিড ডেলিভারি (নির্দিষ্ট চার্ট + ফ্লেক্সিবল নির্দেশিকা)' : 'Hybrid Delivery (Requires Structured + Flexible Approval)')}
+                  </span>
+                  <span className="ml-2 text-muted-foreground">
+                    {activeFlexibleRx?.is_approved
+                      ? (bn ? '✓ ফ্লেক্সিবল প্রেসক্রিপশন অনুমোদিত' : '✓ Flexible Prescription Approved')
+                      : activeFlexibleRx
+                      ? (bn ? '• ফ্লেক্সিবল খসড়া পর্যালোচনার অপেক্ষায়' : '• Flexible Draft awaiting clinician approval')
+                      : (bn ? '• এখনো ফ্লেক্সিবল খসড়া তৈরি হয়নি' : '• No Flexible Prescription draft initialized yet')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {!activeFlexibleRx && (
+                    <button
+                      type="button"
+                      data-testid="btn-create-standalone-flexible-rx"
+                      onClick={() => generateFlexibleRxDraft()}
+                      className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-semibold text-[11px]"
+                    >
+                      {bn ? 'ফ্লেক্সিবল প্রেসক্রিপশন খসড়া তৈরি করুন' : 'Generate Standalone Flexible Draft'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('precision_affordability')}
+                    className="px-3 py-1 rounded-lg border border-border bg-secondary text-foreground font-semibold text-[11px]"
+                  >
+                    {bn ? 'ফ্লেক্সিবল স্পেস ও অনুমোদন খুলুন →' : 'Review / Approve Flexible Rx →'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Candidate Suggestions Drawer for Manual Assisted & Hybrid */}
             {(dietAuthoringMode === 'manual_assisted' || dietAuthoringMode === 'hybrid') && currentDayPlan && (
@@ -1049,12 +1119,25 @@ export const DietChartTab: React.FC = () => {
                   {candidates.map(cand => {
                     const targetMeal = currentDayPlan.meals.find(m => m.meal_type === cand.meal_slot) || currentDayPlan.meals[0];
                     return (
-                      <div key={`${cand.meal_slot}_${cand.food_id}`} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-secondary/40 border border-border text-xs">
-                        <div className="min-w-0">
+                      <div key={`${cand.meal_slot}_${cand.food_id}`} className="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-secondary/40 border border-border text-xs">
+                        <div className="min-w-0 space-y-0.5">
                           <div className="font-semibold text-foreground truncate">{bn ? cand.name_bn : cand.name_en}</div>
                           <div className="text-[10px] text-muted-foreground">
-                            {cand.meal_slot.replace('_', ' ')} • {cand.suggested_raw_grams}g ({cand.kcal_est} kcal, P {cand.protein_est_g}g) • {cand.traffic_status}
+                            {cand.meal_slot.replace('_', ' ')} • Ref {cand.suggested_raw_grams}g ({cand.kcal_est} kcal, P {cand.protein_est_g}g, C {cand.carbs_est_g}g, F {cand.fat_est_g}g) • {cand.eligibility_status === 'safe_green' ? 'GREEN' : 'YELLOW CAUTION'}
                           </div>
+                          <div className="text-[10px] text-muted-foreground/90">
+                            {bn ? cand.rationale_bn : cand.rationale_en} • <span className="italic">{cand.portion_provenance.replace(/_/g, ' ')}</span>
+                          </div>
+                          {cand.restrictions_en.length > 0 && (
+                            <div className="text-[10px] text-amber-700 dark:text-amber-300">
+                              ⚠ {cand.restrictions_en[0]}
+                            </div>
+                          )}
+                          {cand.uncertainty_note_en && (
+                            <div className="text-[9px] text-muted-foreground/80">
+                              {cand.uncertainty_note_en}
+                            </div>
+                          )}
                         </div>
                         {targetMeal && (
                           <button
