@@ -3555,8 +3555,20 @@ function createTypedPlanningContextFallback(
     const conflicts = resolveMultimorbidityConflicts({
       pathway_ids: r5Pathways.selected_pathways,
       medications: r5Medications,
+      lab_markers: {
+        ...(patient.labs as Record<string, any> || {}),
+        reported_egfr:
+          r7LabSummary.observations.reported_egfr?.normalized_value ??
+          (patient.labs as any)?.reported_egfr ??
+          (patient.labs as any)?.egfr,
+        potassium:
+          r7LabSummary.observations.potassium?.normalized_value ??
+          (patient.labs as any)?.potassium ??
+          (patient.labs as any)?.serum_potassium
+      },
       has_fluid_restriction: Boolean(patient.fluid_prescription?.total_fluid_limit_ml || patient.clinical_safety?.fluid_restriction?.limit_ml),
-      is_on_dialysis: Boolean((patient as any).is_on_dialysis)
+      is_on_dialysis: Boolean((patient as any).is_on_dialysis),
+      condition_ids: patient.selected_conditions
     });
     const insulin = analyzeInsulinRegimen(r5Medications);
     const dni = evaluateMedicationNutritionInteractions(r5Medications, patient, { labSummary: r7LabSummary });

@@ -80,6 +80,7 @@ const CORE_COMPARISON_NUTRIENTS = [
   'protein',
   'available_carbohydrate',
   'total_fat',
+  'saturated_fat',
   'dietary_fiber',
   'potassium',
   'sodium',
@@ -87,6 +88,7 @@ const CORE_COMPARISON_NUTRIENTS = [
   'iron',
   'calcium',
   'magnesium',
+  'vitamin_k',
 ];
 
 function getPracticalPortionBounds(food: FoodItem): { minG: number; maxG: number } {
@@ -650,6 +652,28 @@ export function evaluateDailyPlanConstraints(options: {
         message_en: flag.rationale_en,
       });
     }
+  }
+
+  const hasWarfarinActive = (r5Contract.reconciled_medications?.decomposed_ingredients || []).some(t =>
+    t.toLowerCase().includes('warfarin')
+  );
+  if (hasWarfarinActive) {
+    const vitKTotal = daily_totals['vitamin_k']?.known_total ?? 0;
+    const vitKMissing = Boolean(daily_totals['vitamin_k']?.is_incomplete);
+    const vitKMsg = `Warfarin active: planned daily Vitamin K total is ${Math.round(vitKTotal)} mcg${
+      vitKMissing ? ' (some items unmeasured)' : ''
+    }. Maintain day-to-day intake consistency to protect INR.`;
+    reviewAdvisories.push(vitKMsg);
+    evaluations.push({
+      parameter: 'vitamin_k',
+      category: 'clinical_caution',
+      unit: 'mcg',
+      proposed_value: vitKTotal,
+      is_incomplete: vitKMissing,
+      missing_food_ids: daily_totals['vitamin_k']?.missing_food_ids || [],
+      status: 'compliant',
+      message_en: vitKMsg,
+    });
   }
 
   let complianceStatus: R8ConstraintComplianceStatus = 'compliant';

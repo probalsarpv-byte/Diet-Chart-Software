@@ -569,6 +569,8 @@ export function buildR5NutritionAdjustmentContract(options: {
     }
   }
   const fluidLimit = patient.fluid_prescription?.total_fluid_limit_ml || patient.clinical_safety?.fluid_restriction?.limit_ml;
+  const phosEval = classifyMarkerState(r7LabSummary.observations.phosphorus, labsAny.phosphorus ?? labsAny.serum_phosphorus);
+  const serumP = phosEval.value;
   const phosphorusLimit = patientPrescriptions?.phosphorus?.limit_mg;
   if (phosphorusLimit) {
     clinicalReviewFlags.push({
@@ -576,6 +578,34 @@ export function buildR5NutritionAdjustmentContract(options: {
       flag: 'CLINICIAN_APPROVED_TARGET',
       rationale_en: `Clinician approved phosphorus ceiling of ${phosphorusLimit} mg/day.`,
       rationale_bn: `চিকিৎসক কর্তৃক অনুমোদিত ফসফরাস সীমা ${phosphorusLimit} মিগ্রা/দিন।`,
+      evidence_status: 'CLINICIAN_VERIFIED'
+    });
+  } else if (isCKDNonDialysis && ((effectiveEgfr !== undefined && effectiveEgfr < 45) || (serumP !== undefined && serumP > 4.5))) {
+    clinicalReviewFlags.push({
+      parameter: 'phosphorus',
+      flag: 'NUTRITION_ADJUSTMENT_CANDIDATE',
+      rationale_en: `Advanced CKD or elevated serum phosphorus${serumP ? ` (${serumP} mg/dL)` : ''}: eliminate inorganic phosphate additives and evaluate candidate 800-1000 mg/day dietary phosphorus ceiling.`,
+      rationale_bn: `কিডনির কার্যকারিতা হ্রাস বা উচ্চ ফসফরাস${serumP ? ` (${serumP} mg/dL)` : ''}: প্রক্রিয়াজাত ফসফেট অ্যাডিটিভ বর্জন এবং ৮০০-১০০০ মিগ্রা/দিন ফসফরাস সীমা বিবেচনা করুন।`,
+      evidence_status: serumP !== undefined ? 'LAB_SUPPORTED' : 'CLINICAL_GUIDELINE'
+    });
+    adjustmentCandidates.push({
+      id: 'adj_phosphorus_ckd_candidate',
+      triggering_source: serumP ? `Serum Phosphorus ${serumP} mg/dL` : 'CKD Stage 3b-5 Mineral Bone Balance',
+      clinical_rationale: 'Prevent secondary hyperparathyroidism and vascular calcification',
+      relevant_functional_systems: ['renal_electrolyte', 'cardiovascular'],
+      evidence_status: serumP !== undefined ? 'LAB_SUPPORTED' : 'CLINICAL_GUIDELINE',
+      proposed_adjustment: 'Restrict inorganic phosphate additives; candidate phosphorus ceiling 800-1000 mg/day pending clinician approval',
+      clinician_review_required: true,
+      affected_diet_components: ['phosphate_additives', 'high_phosphorus_proteins']
+    });
+  }
+
+  if (fluidLimit && (confirmedConditions.includes('uric_acid_gout') || confirmedConditions.includes('nephrolithiasis_hyperoxaluria'))) {
+    clinicalReviewFlags.push({
+      parameter: 'fluid',
+      flag: 'CLINICAL_REVIEW_REQUIRED',
+      rationale_en: `Active fluid restriction (${fluidLimit} mL/day) overrides standard high-hydration Gout/Stone protocol (3.0-3.5 L/day). Strictly enforce ${fluidLimit} mL/day ceiling.`,
+      rationale_bn: `সক্রিয় তরল সীমাবদ্ধতা (${fluidLimit} মিলি/দিন) গাউট বা পাথরের সাধারণ ৩.৫ লিটার পানির নির্দেশনাকে বাতিল করে; ${fluidLimit} মিলি সীমা কঠোরভাবে মেনে চলুন।`,
       evidence_status: 'CLINICIAN_VERIFIED'
     });
   }
@@ -710,6 +740,16 @@ export function buildR5NutritionAdjustmentContract(options: {
       severity: 'high',
       description: 'Administer folic/folinic acid 24-48 hours away from weekly Methotrexate dose per prescriber protocol.',
       description_bn: 'মেথোট্রেক্সেটের ২৪-৪৮ ঘণ্টা পর ফলিক এসিড গ্রহণ করুন (মেথোট্রেক্সেটের দিনে নয়)।'
+    });
+  }
+
+  if (hasIng(['warfarin'])) {
+    clinicalReviewFlags.push({
+      parameter: 'vitamin_k',
+      flag: 'CLINICAL_REVIEW_REQUIRED',
+      rationale_en: 'Warfarin VKA anticoagulation active: maintain steady daily dietary Vitamin K (~60-120 mcg/day consistent baseline) without sudden greens surges or elimination.',
+      rationale_bn: 'ওয়ারফারিন থেরাপি চলমান: INR স্থিতিশীল রাখতে প্রতিদিন খাবারে ভিটামিন কে-এর পরিমাণ সমান রাখুন; হঠাৎ বেশি শাক বা সম্পূর্ণ বর্জন পরিহার করুন।',
+      evidence_status: 'CLINICAL_GUIDELINE'
     });
   }
 

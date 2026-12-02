@@ -141,7 +141,16 @@ export interface FoodInteraction {
   food_or_group: string;
   effect_bn: string;
   effect_en: string;
-  action: 'strictly_avoid' | 'strictly_avoid_raw' | 'strictly_avoid_timing' | 'caution_hyperkalemia' | 'monitor';
+  action:
+    | 'strictly_avoid'
+    | 'strictly_avoid_raw'
+    | 'strictly_avoid_timing'
+    | 'strictly_avoid_fasting_mismatch'
+    | 'caution_hyperkalemia'
+    | 'caution_potassium_depletion'
+    | 'maintain_vitamin_k_consistency'
+    | 'caution_bleeding'
+    | 'monitor';
 }
 
 export interface MedicineItem {
@@ -531,7 +540,25 @@ export interface DiseaseRule {
 }
 
 export interface EvaluatedReason {
-  conditionId: ClinicalConditionId | 'DNI_INTERACTION' | 'ALLERGY' | 'CLINICIAN_RULE' | 'PHASE_RULE' | 'R5_CONTRAINDICATION' | 'HYPERKALEMIA_SAFETY' | 'R5_CAUTION' | 'POTASSIUM_REVIEW' | 'URGENT_CLINICAL_ASSESSMENT_REQUIRED' | 'CLINICAL_REVIEW_REQUIRED';
+  conditionId:
+    | ClinicalConditionId
+    | 'DNI_INTERACTION'
+    | 'ALLERGY'
+    | 'CLINICIAN_RULE'
+    | 'PHASE_RULE'
+    | 'R5_CONTRAINDICATION'
+    | 'HYPERKALEMIA_SAFETY'
+    | 'R5_CAUTION'
+    | 'POTASSIUM_REVIEW'
+    | 'PHOSPHORUS_SAFETY'
+    | 'PHOSPHORUS_REVIEW'
+    | 'HIGH_SODIUM_SAFETY'
+    | 'SODIUM_REVIEW'
+    | 'CARDIOMETABOLIC_SAT_FAT'
+    | 'WARFARIN_VITAMIN_K_CONSISTENCY'
+    | 'MAOI_TYRAMINE_CRISIS'
+    | 'URGENT_CLINICAL_ASSESSMENT_REQUIRED'
+    | 'CLINICAL_REVIEW_REQUIRED';
   conditionNameBn: string;
   conditionNameEn: string;
   status: 'GREEN' | 'YELLOW' | 'RED';

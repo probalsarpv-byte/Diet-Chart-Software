@@ -26,6 +26,7 @@ export interface MultimorbidityInput {
   has_fluid_restriction?: boolean;
   is_on_dialysis?: boolean;
   ckd_stage?: number;
+  condition_ids?: string[];
 }
 
 /**
@@ -283,6 +284,86 @@ export function resolveMultimorbidityConflicts(input: MultimorbidityInput): Mult
       requires_clinician_verification: true,
       hard_safety_boundary_en: 'Avoid large intermittent boluses of Vitamin K (e.g., green juice cleanses).',
       hard_safety_boundary_bn: 'হঠাৎ করে প্রচুর শাকসবজির জুস বা ডিটক্স ড্রিংকস পান করা সম্পূর্ণ নিষেধ।'
+    });
+  }
+
+  // 6. Conflict: CKD + Type 2 Diabetes / Insulin (Carbohydrate & Electrolyte Cross-Constraint)
+  if (hasRenal && hasDiabetes) {
+    const egfr = input.lab_markers?.reported_egfr ?? input.lab_markers?.egfr;
+    const metforminActive = medGenerics.some(g => g.includes('metformin'));
+    const metforminDanger = metforminActive && typeof egfr === 'number' && egfr < 30;
+
+    conflicts.push({
+      conflict_id: 'CONFLICT_RENAL_DIABETES_MACROS',
+      parameter: 'carbohydrate_potassium_phosphorus',
+      competing_conditions: ['Chronic Kidney Disease', 'Type 2 Diabetes / Insulin Therapy'],
+      competing_recommendations: [
+        {
+          source_condition: 'Diabetes Metabolic Control',
+          nutrient_parameter: 'high_fiber_pulses_whole_grains',
+          priority_weight: 70,
+          recommendation_en: 'Prioritize lentils, whole brown grains, and high-fiber vegetables for postprandial glucose flattening',
+          recommendation_bn: 'রক্তে শর্করা নিয়ন্ত্রণে ডাল, লাল চাল ও প্রচুর আঁশযুক্ত সবজি গ্রহণ করুন'
+        },
+        {
+          source_condition: 'Renal Electrolyte & Phosphate Preservation',
+          nutrient_parameter: 'low_k_p_renal_carbs',
+          priority_weight: 90,
+          recommendation_en: 'Restrict high-potassium, high-phosphorus legumes/whole-bran grains and evaluate Metformin contraindication if eGFR < 30',
+          recommendation_bn: 'উচ্চ পটাশিয়াম ও ফসফরাসযুক্ত ডাল/ভুসি নিয়ন্ত্রণ করুন এবং eGFR < 30 হলে মেটফর্মিন ঝুঁকি যাচাই করুন'
+        }
+      ],
+      resolved_priority_recommendation_en: metforminDanger
+        ? `DIABETIC KIDNEY SAFETY ALERT (eGFR ${egfr}): Metformin carries lactic acidosis contraindication below eGFR 30 mL/min — urgent prescriber medication review required. Use low-potassium, low-phosphorus, controlled-GI carbohydrate portions (leached gourd vegetables, controlled rice/roti paired with egg-white/freshwater fish) while preserving insulin meal consistency.`
+        : 'DIABETIC RENAL PRECISION BALANCE: Combine moderate controlled carbohydrate portions (matching insulin/medication timing) with low-potassium gourd/crucifer vegetables and leached pulses; prioritize high biological value low-phosphorus proteins (egg white, freshwater white fish) over phosphate-heavy legumes.',
+      resolved_priority_recommendation_bn: metforminDanger
+        ? `ডায়াবেটিক কিডনি জরুরি সতর্কতা (eGFR ${egfr}): eGFR ৩০-এর নিচে মেটফর্মিন ল্যাকটিক অ্যাসিডোসিসের ঝুঁকি তৈরি করে; অবিলম্বে চিকিৎসকের পর্যালোচনা প্রয়োজন। ইনসুলিনের সাথে সামঞ্জস্য রেখে লো-পটাশিয়াম ও লো-ফসফরাস সুষম কার্বোহাইড্রেট এবং ডিমের সাদা অংশ/মাছ ব্যবহার করুন।`
+        : 'ডায়াবেটিক কিডনি সমন্বিত পথ্য: ইনসুলিনের সময়সূচি মেনে নিয়ন্ত্রিত পরিমাণে লো-জিআই শর্করা, কম পটাশিয়ামযুক্ত সবজি (লাউ/পটল/পেঁপে) এবং কম ফসফরাসের প্রোটিন (ডিমের সাদা অংশ, তাজা মাছ) ব্যবহার করুন।',
+      clinical_decision_rationale_en:
+        'Unmodified high-fiber whole grains and dense legumes used for diabetes often deliver excessive dietary potassium and organic phosphorus for declining nephrons, whereas aggressive carb elimination risks hypoglycemia on insulin.',
+      clinical_decision_rationale_bn:
+        'ডায়াবেটিসের জন্য প্রচলিত ডাল ও পূর্ণশস্য কিডনি রোগে অতিরিক্ত পটাশিয়াম ও ফসফরাসের বোঝা তৈরি করে; আবার হঠাৎ কার্ব কমালে ইনসুলিনে হাইপোগ্লাইসেমিয়া হয়।',
+      requires_clinician_verification: true,
+      hard_safety_boundary_en: metforminDanger
+        ? 'Metformin requires immediate prescriber discontinuation/review at eGFR < 30 mL/min.'
+        : 'Do not apply zero-carb ketogenic restriction to insulin/SGLT2i diabetic kidney patients.'
+    });
+  }
+
+  // 7. Conflict: Gout / Kidney Stones High Fluid Rule vs Cardiorenal Fluid Restriction
+  const hasGoutOrStones =
+    (input.condition_ids || []).some(c => c === 'uric_acid_gout' || c === 'nephrolithiasis_hyperoxaluria');
+  if (input.has_fluid_restriction && (hasGoutOrStones || hasRenal || hasCVD)) {
+    conflicts.push({
+      conflict_id: 'CONFLICT_FLUID_RESTRICTION_VS_URATE_FLUSH',
+      parameter: 'fluid',
+      competing_conditions: ['Cardiorenal Fluid Overload Protection', 'Hyperuricemia / Nephrolithiasis Hydration'],
+      competing_recommendations: [
+        {
+          source_condition: 'Gout / Kidney Stone Flushing',
+          nutrient_parameter: 'high_fluid_3500ml',
+          priority_weight: 50,
+          recommendation_en: 'Consume 3.0-3.5 L water daily to enhance urinary urate clearance',
+          recommendation_bn: 'ইউরিক এসিড ও পাথর বের করতে প্রতিদিন ৩-৩.৫ লিটার পানি পান করুন'
+        },
+        {
+          source_condition: 'Cardiorenal / Decompensated Fluid Limit',
+          nutrient_parameter: 'strict_fluid_cap',
+          priority_weight: 100,
+          recommendation_en: 'Enforce prescribed fluid ceiling to prevent pulmonary edema and volume overload',
+          recommendation_bn: 'ফুসফুসে পানি জমা ও ওভারলোড প্রতিরোধে নির্ধারিত তরল সীমা কঠোরভাবে মানুন'
+        }
+      ],
+      resolved_priority_recommendation_en:
+        'FLUID RESTRICTION SUPERSEDES HIGH-HYDRATION FLUSHING: Strictly adhere to prescribed total daily fluid allowance (accounting for tea, soup, dal broth, and water). Manage uric acid via strict purine/fructose avoidance rather than high fluid volume.',
+      resolved_priority_recommendation_bn:
+        'তরল সীমাবদ্ধতা অগ্রাধিকার পাবে: হৃদযন্ত্র বা কিডনির ফোলা/পানি জমার ঝুঁকিতে ৩.৫ লিটার পানি পান নিষিদ্ধ; নির্ধারিত তরল সীমার ভেতরেই থাকুন এবং পিউরিন-ফ্রুক্টোজ বর্জনের মাধ্যমে ইউরিক এসিড নিয়ন্ত্রণ করুন।',
+      clinical_decision_rationale_en:
+        'In oliguric CKD or heart failure, unmonitored 3.5 L/day fluid intake precipitates acute pulmonary edema, surpassing the chronic risk of urate crystallization.',
+      clinical_decision_rationale_bn:
+        'কিডনি বা হার্টের তরল সীমাবদ্ধতায় অতিরিক্ত পানি পান তীব্র শ্বাসকষ্ট ও পালমোনারি ইডিমা ঘটাতে পারে।',
+      requires_clinician_verification: true,
+      hard_safety_boundary_en: 'Never prescribe 3+ L hydration when an active fluid restriction ceiling exists.'
     });
   }
 

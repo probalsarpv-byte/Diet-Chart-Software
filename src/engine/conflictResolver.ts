@@ -16,6 +16,26 @@ function norm(str: string): string {
 }
 
 /**
+ * Matches an ASCII keyword at word boundaries so substrings like 'egg' do not
+ * falsely match 'eggplant', 'rice' inside 'licorice', or 'tea' inside 'steamed'.
+ * Bengali/non-ASCII phrases still match via clean substring check.
+ */
+function matchesFoodKeyword(foodText: string, rawKeyword: string): boolean {
+  const kw = norm(rawKeyword);
+  if (!kw) return false;
+  if (/[^\x00-\x7f]/.test(kw)) {
+    return foodText.includes(kw);
+  }
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(^|[^a-z0-9])${escaped}s?($|[^a-z0-9])`, 'i');
+  return pattern.test(foodText);
+}
+
+function isMicroSeasoningOrOil(food: FoodItem): boolean {
+  return food.category === 'spice_herb' || food.category === 'fat_oil' || food.id === 'f_14_0003' || food.id === 'f_14_0009';
+}
+
+/**
  * Deterministic Multi-Disease Conflict Resolver
  * Strict Hierarchy: RED > YELLOW > GREEN
  * 
@@ -87,14 +107,52 @@ export function resolveConflicts(
 
   // Clinician confirmed strict limit:
   const confirmedPotassiumLimit = r5NutritionContract?.nutrient_constraints?.potassium_mg_max;
+  const confirmedPhosphorusLimit = r5NutritionContract?.nutrient_constraints?.phosphorus_mg_max;
+  const confirmedSodiumLimit = r5NutritionContract?.nutrient_constraints?.sodium_mg_max;
   const hasStrictClinicianLimit = Boolean(confirmedPotassiumLimit && confirmedPotassiumLimit < 2000);
+  const isHypokalemic = serumK !== undefined && serumK < 3.5 && !hasStrictClinicianLimit;
+
+  const rawSerumP = patientLabs?.phosphorus ?? patientLabs?.serum_phosphorus;
+  const parsedSerumP =
+    typeof rawSerumP === 'number'
+      ? rawSerumP
+      : rawSerumP !== undefined && rawSerumP !== null && rawSerumP !== ''
+      ? parseFloat(rawSerumP)
+      : undefined;
+  const serumP =
+    parsedSerumP !== undefined && Number.isFinite(parsedSerumP) && parsedSerumP > 0
+      ? parsedSerumP
+      : undefined;
+
+  const hasCkdCondition = conditions.includes('ckd_stage_1_3b') || (egfr !== undefined && egfr < 45);
+  const isPhosphorusMonitorActive =
+    hasCkdCondition ||
+    Boolean(confirmedPhosphorusLimit && confirmedPhosphorusLimit <= 1000) ||
+    Boolean(serumP !== undefined && serumP > 4.5);
+
+  const reconciledIngs = (r5NutritionContract?.reconciled_medications?.decomposed_ingredients || []).map(norm);
+  const hasWarfarinTherapy =
+    reconciledIngs.some(g => g.includes('warfarin')) ||
+    activeMedicines.some(m => norm(m.generic_name).includes('warfarin') || m.id === 'med_warfarin');
+  const hasIrreversibleMAOI =
+    reconciledIngs.some(g => ['tranylcypromine', 'phenelzine', 'isocarboxazid', 'selegiline'].some(k => g.includes(k))) ||
+    activeMedicines.some(m => ['tranylcypromine', 'phenelzine', 'isocarboxazid', 'selegiline'].some(k => norm(m.generic_name).includes(k)));
+  const hasLithiumTherapy =
+    reconciledIngs.some(g => g.includes('lithium')) ||
+    activeMedicines.some(m => norm(m.generic_name).includes('lithium'));
+
+  const isSodiumMonitorActive =
+    !hasLithiumTherapy &&
+    (conditions.includes('hypertension_ckd') ||
+      conditions.includes('ckd_stage_1_3b') ||
+      Boolean(confirmedSodiumLimit && confirmedSodiumLimit <= 2300));
 
   // Severe emergency hyperkalemia (K >= 6.0 mEq/L) or explicit confirmed clinician restriction:
   const isSevereHyperkalemiaContraindicated = (serumK !== undefined && serumK >= 6.0) || hasStrictClinicianLimit;
 
   // Mild to moderate elevation (5.0 <= K < 6.0) or advanced CKD (eGFR < 30 with borderline/unmonitored K):
   // Triggers PORTION_REVIEW_REQUIRED / CLINICAL_REVIEW_REQUIRED (YELLOW), NOT blanket un-overridable RED!
-  const isPotassiumPortionReviewRequired = !isSevereHyperkalemiaContraindicated && (
+  const isPotassiumPortionReviewRequired = !isHypokalemic && !isSevereHyperkalemiaContraindicated && (
     (serumK !== undefined && serumK >= 5.0 && serumK < 6.0) ||
     (egfr !== undefined && egfr > 0 && egfr < 30 && (serumK === undefined || serumK >= 4.8)) ||
     (Boolean(confirmedPotassiumLimit) && (confirmedPotassiumLimit || 9999) < 2500)
@@ -125,8 +183,18 @@ export function resolveConflicts(
       }
     }
 
-    // 0b. Objective Lab-Gated Hyperkalemia Safety Boundary & Portion Review (P0-001)
-    if (food.tags.includes('high_potassium')) {
+    // 0b. Objective Lab-Gated Hyperkalemia, Phosphorus, Sodium & Lipid Quantitative Safety Checks
+    const potassiumMg = food.micronutrients?.potassium_mg;
+    const phosphorusMg = food.micronutrients?.phosphorus_mg;
+    const sodiumMg = food.micronutrients?.sodium_mg;
+    const vitaminKMcg = food.micronutrients?.vitamin_k_mcg;
+    const satFatG = food.per_100g?.saturated_fat_g;
+
+    const isHighPotassiumFood =
+      food.tags.includes('high_potassium') ||
+      (typeof potassiumMg === 'number' && potassiumMg >= 350 && !isMicroSeasoningOrOil(food));
+
+    if (isHighPotassiumFood && !isHypokalemic) {
       if (serumK !== undefined && serumK >= 6.0) {
         reasons.push({
           conditionId: 'URGENT_CLINICAL_ASSESSMENT_REQUIRED',
@@ -164,6 +232,80 @@ export function resolveConflicts(
           note_en: 'Borderline elevated serum K+ or reduced eGFR. Portion moderation and culinary leaching/boiling methods advised; requires individualized clinician portion guidance rather than blanket prohibition.'
         });
       }
+    }
+
+    if (isPhosphorusMonitorActive && typeof phosphorusMg === 'number' && !isMicroSeasoningOrOil(food)) {
+      if (food.tags.includes('inorganic_phosphate_additive')) {
+        reasons.push({
+          conditionId: 'PHOSPHORUS_SAFETY',
+          conditionNameBn: 'অজৈব ফসফেট অ্যাডিটিভ নিষিদ্ধ (কিডনি সুরক্ষা)',
+          conditionNameEn: 'Inorganic Phosphate Additive Contraindicated',
+          status: 'RED',
+          category: 'hard_contraindication',
+          provenance: 'KDIGO CKD Bone-Mineral Safety',
+          isOverridable: false,
+          note_bn: `অতিরিক্ত শোষণযোগ্য অজৈব ফসফেট (${phosphorusMg} মিগ্রা/১০০ গ্রাম); কিডনি রোগে বর্জনীয়।`,
+          note_en: `High bioavailable inorganic phosphate additive (${phosphorusMg} mg/100g); contraindicated in CKD.`
+        });
+      } else if (phosphorusMg >= 280) {
+        reasons.push({
+          conditionId: 'PHOSPHORUS_REVIEW',
+          conditionNameBn: 'উচ্চ ফসফরাস সতর্কতা (কিডনি ও হাড় সুরক্ষা)',
+          conditionNameEn: 'High Phosphorus Precaution (CKD Portion Review)',
+          status: 'YELLOW',
+          category: 'evidence_conditional',
+          provenance: 'Quantitative FCTB/USDA Phosphorus Profile (>= 280 mg/100g)',
+          isOverridable: true,
+          note_bn: `প্রতি ১০০ গ্রামে ${phosphorusMg} মিগ্রা ফসফরাস রয়েছে; কিডনি রোগ বা উচ্চ সিরাম ফসফরাসে পরিমাণ সীমিত রাখুন।`,
+          note_en: `Contains ${phosphorusMg} mg phosphorus/100g; limit serving portion in CKD or elevated serum phosphorus.`
+        });
+      }
+    }
+
+    if (isSodiumMonitorActive && typeof sodiumMg === 'number' && !food.tags.includes('high_sodium_processed')) {
+      if (sodiumMg >= 1500) {
+        reasons.push({
+          conditionId: 'HIGH_SODIUM_SAFETY',
+          conditionNameBn: 'অত্যধিক সোডিয়াম সতর্কতা',
+          conditionNameEn: 'Excessive Sodium Contraindication',
+          status: 'RED',
+          category: 'hard_contraindication',
+          provenance: 'Quantitative Sodium Ceiling (Cardiorenal)',
+          isOverridable: false,
+          note_bn: `অত্যন্ত উচ্চ সোডিয়াম (${sodiumMg} মিগ্রা/১০০ গ্রাম); উচ্চ রক্তচাপ ও কিডনি রোগে বর্জনীয়।`,
+          note_en: `Very high sodium density (${sodiumMg} mg/100g); restricted in hypertension/CKD.`
+        });
+      } else if (sodiumMg >= 400 && !isMicroSeasoningOrOil(food)) {
+        reasons.push({
+          conditionId: 'SODIUM_REVIEW',
+          conditionNameBn: 'মধ্যম-উচ্চ সোডিয়াম সতর্কতা',
+          conditionNameEn: 'Moderate-High Sodium Precaution',
+          status: 'YELLOW',
+          category: 'evidence_conditional',
+          provenance: 'Quantitative Sodium Profile (>= 400 mg/100g)',
+          isOverridable: true,
+          note_bn: `প্রতি ১০০ গ্রামে ${sodiumMg} মিগ্রা সোডিয়াম রয়েছে; পরিমিত পরিমাণে গ্রহণ করুন।`,
+          note_en: `Contains ${sodiumMg} mg sodium/100g; use measured minimal portions.`
+        });
+      }
+    }
+
+    if (
+      (conditions.includes('dyslipidemia_atherosclerosis') || conditions.includes('fatty_liver')) &&
+      typeof satFatG === 'number' &&
+      satFatG >= 20
+    ) {
+      reasons.push({
+        conditionId: 'CARDIOMETABOLIC_SAT_FAT',
+        conditionNameBn: 'উচ্চ সম্পৃক্ত চর্বি (Saturated Fat) সতর্কতা',
+        conditionNameEn: 'High Saturated Fat Moderation Advisory',
+        status: 'YELLOW',
+        category: 'evidence_conditional',
+        provenance: 'AHA Cardiometabolic Lipid Profile (>= 20g sat fat/100g)',
+        isOverridable: true,
+        note_bn: `সম্পৃক্ত চর্বির মাত্রা বেশি (${satFatG} গ্রাম/১০০ গ্রাম); অতি স্বল্প পরিমাণে সীমিত রাখুন বা সরিষা/অলিভ অয়েল বেছে নিন।`,
+        note_en: `High saturated fat (${satFatG}g/100g); cap strictly to minimal culinary portion or swap with cold-pressed mustard/olive oil.`
+      });
     }
 
     // 0c. R5 Conditional Cautions Check
@@ -234,11 +376,45 @@ export function resolveConflicts(
       });
     }
 
-    // 3. Drug-Food Interaction Check (Unified CYP3A4 & Reconciled Medication Fidelity)
-    const reconciledIngs = (r5NutritionContract?.reconciled_medications?.decomposed_ingredients || []).map(norm);
+    // 3. Drug-Food Interaction Check (Unified CYP3A4, Warfarin Vit-K, MAOI Tyramine & Reconciled Meds)
     const hasExplicitNonCypStatinOnly =
       reconciledIngs.some(g => ['rosuvastatin', 'pravastatin', 'fluvastatin', 'pitavastatin'].some(k => g.includes(k))) &&
       !reconciledIngs.some(g => ['atorvastatin', 'simvastatin', 'lovastatin'].some(k => g.includes(k)));
+
+    if (hasWarfarinTherapy && typeof vitaminKMcg === 'number' && vitaminKMcg >= 80) {
+      reasons.push({
+        conditionId: 'WARFARIN_VITAMIN_K_CONSISTENCY',
+        conditionNameBn: 'ওয়ারফারিন: দৈনিক ভিটামিন কে সমতা রক্ষা প্রয়োজন',
+        conditionNameEn: 'Warfarin: Daily Vitamin K Consistency Required',
+        status: 'YELLOW',
+        category: 'evidence_conditional',
+        provenance: 'Anticoagulant Phylloquinone Consistency Rule (Vit K >= 80 mcg/100g)',
+        isOverridable: true,
+        note_bn: `উচ্চ ভিটামিন কে যুক্ত খাবার (${vitaminKMcg} mcg/১০০ গ্রাম); শাকসবজি হঠাৎ খুব বেশি খাবেন না বা হঠাৎ একেবারে বন্ধ করবেন না — প্রতিদিন স্থির পরিমাপ বজায় রাখুন।`,
+        note_en: `High Vitamin K food (${vitaminKMcg} mcg/100g); keep daily intake strictly consistent rather than abrupt surges or total elimination to stabilize INR.`
+      });
+    }
+
+    if (
+      hasIrreversibleMAOI &&
+      (food.tags.includes('tyramine_rich') ||
+        food.tags.includes('fermented_high') ||
+        food.tags.includes('high_histamine') ||
+        matchesFoodKeyword(foodText, 'shutki') ||
+        matchesFoodKeyword(foodText, 'cheese'))
+    ) {
+      reasons.push({
+        conditionId: 'MAOI_TYRAMINE_CRISIS',
+        conditionNameBn: 'এমএওআই ওষুধ: টাইরামিন ও গাঁজানো খাবার নিষিদ্ধ',
+        conditionNameEn: 'MAOI Antidepressant: Tyramine / Fermented Food Contraindicated',
+        status: 'RED',
+        category: 'hard_contraindication',
+        provenance: 'Pharmacological Profile: Irreversible MAOI Hypertensive Crisis Prevention',
+        isOverridable: false,
+        note_bn: 'গাঁজানো, পুরোনো পনির বা শুঁটকি জাতীয় টাইরামিন সমৃদ্ধ খাবার এমএওআই ওষুধের সাথে মারাত্মক রক্তচাপ সংকট ঘটায়।',
+        note_en: 'Aged, fermented, or tyramine-rich foods risk acute malignant hypertensive crisis with irreversible MAOIs.'
+      });
+    }
 
     for (const med of activeMedicines) {
       const medGenericNorm = norm(med.generic_name);
@@ -252,7 +428,6 @@ export function resolveConflicts(
         const target = norm(inter.food_or_group);
         let matches = false;
         if (target.includes('grapefruit') && (foodText.includes('grapefruit') || foodText.includes('বাতাবি') || foodText.includes('জাম্বুরা'))) {
-          // Do not over-restrict grapefruit for non-CYP3A4 statins (e.g., Rosuvastatin / Pravastatin)
           if (med.id === 'med_statin' && (hasExplicitNonCypStatinOnly || isNonCypStatinRecord)) {
             matches = false;
           } else if (isNonCypStatinRecord) {
@@ -260,9 +435,11 @@ export function resolveConflicts(
           } else {
             matches = true;
           }
-        } else if (target.includes('alcohol') && foodText.includes('alcohol')) {
+        } else if (target.includes('alcohol') && matchesFoodKeyword(foodText, 'alcohol')) {
           matches = true;
-        } else if (target.includes('potassium') && food.tags.includes('high_potassium') && inter.action === 'caution_hyperkalemia') {
+        } else if (target.includes('potassium') && isHighPotassiumFood && inter.action === 'caution_hyperkalemia' && !isHypokalemic) {
+          matches = true;
+        } else if (inter.action === 'caution_potassium_depletion' && !hasLithiumTherapy && (food.tags.includes('high_sodium_processed') || matchesFoodKeyword(foodText, 'salt') || matchesFoodKeyword(foodText, 'licorice'))) {
           matches = true;
         } else if (target.includes('sugar') && (food.tags.includes('high_fructose') || food.glycemic_load === 'high')) {
           matches = true;
@@ -287,8 +464,18 @@ export function resolveConflicts(
 
     // 4. Clinical Condition Disease Rules Check
     for (const rule of selectedRules) {
-      const hasRedTag = food.tags.some(t => rule.redTags.includes(t));
-      const hasRedFood = rule.redFoods?.some(rf => foodText.includes(norm(rf)) || food.code === rf);
+      const effectiveRedTags = hasLithiumTherapy && rule.id === 'hypertension_ckd'
+        ? rule.redTags.filter(t => t !== 'high_sodium_processed')
+        : rule.redTags;
+      const effectiveYellowTags = isHypokalemic && (rule.id === 'hypertension_ckd' || rule.id === 'ckd_stage_1_3b')
+        ? rule.yellowTags.filter(t => t !== 'high_potassium')
+        : rule.yellowTags;
+
+      const hasRedTag = food.tags.some(t => effectiveRedTags.includes(t));
+      const hasRedFood = rule.redFoods?.some(rf => {
+        if (norm(rf) === 'soybean' && food.category === 'fat_oil') return false;
+        return matchesFoodKeyword(foodText, rf) || food.code === rf;
+      });
 
       if (hasRedTag || hasRedFood) {
         reasons.push({
@@ -299,12 +486,12 @@ export function resolveConflicts(
           category: 'hard_contraindication',
           provenance: `Evidence-based Disease Protocol: ${rule.name_en}`,
           isOverridable: false,
-          note_bn: `${rule.name_bn}: এই খাদ্যটিতে রোগের জন্য ক্ষতিকর উপাদান (${hasRedTag ? food.tags.filter(t => rule.redTags.includes(t)).join(', ') : 'নিষিদ্ধ তালিকা'}) বিদ্যমান।`,
-          note_en: `${rule.name_en}: Contraindicated due to clinical risk factors (${hasRedTag ? food.tags.filter(t => rule.redTags.includes(t)).join(', ') : 'restricted item'}).`
+          note_bn: `${rule.name_bn}: এই খাদ্যটিতে রোগের জন্য ক্ষতিকর উপাদান (${hasRedTag ? food.tags.filter(t => effectiveRedTags.includes(t)).join(', ') : 'নিষিদ্ধ তালিকা'}) বিদ্যমান।`,
+          note_en: `${rule.name_en}: Contraindicated due to clinical risk factors (${hasRedTag ? food.tags.filter(t => effectiveRedTags.includes(t)).join(', ') : 'restricted item'}).`
         });
       } else {
-        const hasYellowTag = food.tags.some(t => rule.yellowTags.includes(t));
-        const hasYellowFood = rule.yellowFoods?.some(yf => foodText.includes(norm(yf)) || food.code === yf);
+        const hasYellowTag = food.tags.some(t => effectiveYellowTags.includes(t));
+        const hasYellowFood = rule.yellowFoods?.some(yf => matchesFoodKeyword(foodText, yf) || food.code === yf);
 
         if (hasYellowTag || hasYellowFood) {
           let note_bn = `${rule.name_bn}: পরিমিত ও শর্তসাপেক্ষে গ্রহণীয়; অতিরিক্ত খেলে জটিলতা বাড়তে পারে।`;
@@ -331,7 +518,7 @@ export function resolveConflicts(
           });
         } else {
           const hasGreenTag = food.tags.some(t => rule.greenTags.includes(t));
-          const hasGreenFood = rule.greenFoods?.some(gf => foodText.includes(norm(gf)) || food.code === gf);
+          const hasGreenFood = rule.greenFoods?.some(gf => matchesFoodKeyword(foodText, gf) || food.code === gf);
 
           if (hasGreenTag || hasGreenFood) {
             reasons.push({
