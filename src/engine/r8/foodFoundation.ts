@@ -11,6 +11,16 @@ import foodsJson from '../../data/foods.json';
 import { FoodCategory, FoodItem } from '../../types';
 
 /**
+ * Returns preferred cooking oil keywords honoring functional nutrition preferences
+ * (desi_ghee -> cow ghee; default -> cold-pressed mustard/olive/soybean oil).
+ */
+export function getPreferredCookingFatKeywords(patient: { dietary_preferences?: { preferred_oil?: string } }): string[] {
+  return patient.dietary_preferences?.preferred_oil === 'desi_ghee'
+    ? ['ghee, cow', 'ghee', 'ঘি']
+    : ['mustard oil', 'mustard', 'olive', 'soybean oil', 'oil', 'তেল'];
+}
+
+/**
  * Checks whether a food belongs to a requested FoodCategory via its primary category
  * or cross-listed functional nutrition secondary_categories (e.g. Cow Ghee in both 'fat_oil' & 'dairy').
  */

@@ -11,8 +11,8 @@ import {
   TrafficLightResult
 } from '../types';
 import { evaluateFoodSubstitutions, R8_DEFAULT_MATCH_TOLERANCE_PCT } from './r8/substitutionEngine';
-import { foodBelongsToCategory } from './r8/foodFoundation';
-export { foodBelongsToCategory };
+import { foodBelongsToCategory, getPreferredCookingFatKeywords } from './r8/foodFoundation';
+export { foodBelongsToCategory, getPreferredCookingFatKeywords };
 
 export function getCookedDisplay(food: FoodItem, rawGrams: number, cookedGrams: number): { bn: string; en: string } {
   const n = (food.name_en + ' ' + food.name_bn).toLowerCase();
@@ -349,9 +349,10 @@ export function buildAutoScaledDietChart(
   const targetCarbs = patient.calculated.target_carbs_g;
   const targetFat = patient.calculated.target_fat_g;
 
-  // Carb distribution
+  // Carb distribution (25% breakfast, 40% lunch, 25% dinner, ~10% veg/seeds)
   const breakfastCarbG = Math.max(20, Math.round(targetCarbs * 0.25));
-  const lunchCarbG = Math.max(30, Math.round(targetCarbs * 0.45));
+  const lunchCarbG = Math.max(30, Math.round(targetCarbs * 0.40));
+  const dinnerCarbG = targetCarbs > 70 ? Math.max(15, Math.round(targetCarbs * 0.25)) : 0;
 
   // Helper to create meal items with exchange alternatives and traffic status
   function createMealItem(
@@ -478,22 +479,21 @@ export function buildAutoScaledDietChart(
     breakfastErrors.push(breakfastVeg.error);
   }
 
-  // Fat/Oil candidate
-  const preferredOilKw = patient.dietary_preferences?.preferred_oil === 'desi_ghee' ? ['ghee', 'ঘি'] : ['mustard', 'oil', 'তেল', 'ghee'];
+  // Fat/Oil candidate (search primary fat_oil group first; Ghee is fat_oil + secondary dairy)
+  const preferredOilKw = getPreferredCookingFatKeywords(patient);
   const breakfastFat = selectSafeMealCandidate(
     'Breakfast Healthy Fat',
-    'dairy',
+    'fat_oil',
     preferredOilKw,
     allFoods, greenFoods, yellowFoods, redFoods, patient
   );
   if (breakfastFat.food) {
     breakfastItems.push(createMealItem(breakfastFat.food, 5, breakfastFat.trafficStatus || 'GREEN'));
   } else {
-    // try fat_oil category
     const altFat = selectSafeMealCandidate(
       'Breakfast Healthy Fat',
-      'fat_oil',
-      ['mustard', 'olive', 'oil'],
+      'dairy',
+      ['ghee', 'butter', 'ঘি'],
       allFoods, greenFoods, yellowFoods, redFoods, patient
     );
     if (altFat.food) {
@@ -553,7 +553,7 @@ export function buildAutoScaledDietChart(
   const lunchOil = selectSafeMealCandidate(
     'Lunch Cooking Oil',
     'fat_oil',
-    ['mustard', 'oil', 'তেল'],
+    preferredOilKw,
     allFoods, greenFoods, yellowFoods, redFoods, patient
   );
   if (lunchOil.food) {
@@ -616,7 +616,7 @@ export function buildAutoScaledDietChart(
   const dinnerOil = selectSafeMealCandidate(
     'Dinner Cooking Fat',
     'fat_oil',
-    ['mustard', 'oil', 'তেল', 'ghee'],
+    preferredOilKw,
     allFoods, greenFoods, yellowFoods, redFoods, patient
   );
   if (dinnerOil.food) {
@@ -625,7 +625,32 @@ export function buildAutoScaledDietChart(
   } else if (dinnerOil.error) {
     dinnerErrors.push(dinnerOil.error);
   }
+
+  // Dinner Grain (balances evening carbohydrates and supports insulin/secretagogue consistency)
+  if (dinnerCarbG >= 12) {
+    const dinnerGrain = selectSafeMealCandidate(
+      'Dinner Complex Carbohydrate',
+      'grain',
+      ['flour', 'roti', 'ruti', 'atta', 'rice', 'রুটি'],
+      allFoods, greenFoods, yellowFoods, redFoods, patient
+    );
+    if (dinnerGrain.food) {
+      const nonGrainDinnerCarbG = dinnerItems.reduce((s, it) => s + (it.carbs_g || 0), 0);
+      const remDinnerCarbG = Math.max(0, dinnerCarbG - nonGrainDinnerCarbG);
+      const grainCarbPerG = (dinnerGrain.food.per_100g.carbs_g ?? 0) / 100;
+      const dinnerGrainG = grainCarbPerG > 0.05
+        ? Math.max(25, Math.min(180, Math.round(remDinnerCarbG / grainCarbPerG)))
+        : 40;
+      dinnerItems.push(createPlanOrAutoItem(dinnerGrain.food, dinnerGrainG, dinnerGrain.trafficStatus || 'GREEN'));
+    } else if (dinnerGrain.error) {
+      dinnerErrors.push(dinnerGrain.error);
+    }
+  }
   const dinnerScored = scoreMeal(dinnerItems, dinnerErrors);
+
+  function createPlanOrAutoItem(f: FoodItem, rawG: number, ts: 'GREEN' | 'YELLOW') {
+    return createMealItem(f, rawG, ts);
+  }
 
   return [
     {

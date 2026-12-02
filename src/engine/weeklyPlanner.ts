@@ -238,7 +238,7 @@ function computeDynamicFastingSlotTimes(eatingWindowStart: string, eatingWindowE
     lastMealTime: formatMinutesAs12h(pStart.totalMinutes + lastOffset)
   };
 }
-import { aggregateMealItemsNutrients } from './r8/foodFoundation';
+import { aggregateMealItemsNutrients, getPreferredCookingFatKeywords } from './r8/foodFoundation';
 import { evaluateDailyPlanConstraints } from './r8/substitutionEngine';
 import {
   InsulinAdministrationEvent,
@@ -775,15 +775,19 @@ export function generateMealsForDay(
   const resolveSlotCarbSpec = (slot: 'breakfast' | 'lunch' | 'evening_snack' | 'dinner', fallbackShare: number): MealCarbohydrateTargetSpec => {
     const cSpec = mealCarbContract?.[slot];
     if (cSpec && typeof cSpec.target_carbs_g === 'number') {
+      if (slot === 'evening_snack' && cSpec.clinically_indicated_snack && cSpec.provenance !== 'clinician_approved' && cSpec.target_carbs_g < 15) {
+        return { ...cSpec, target_carbs_g: 15, min_carbs_g: Math.max(15, cSpec.min_carbs_g ?? 15) };
+      }
       return cSpec;
     }
-    const estG = fallbackShare > 0 ? Math.max(slot === 'evening_snack' ? 10 : 20, Math.round(targetCarbs * fallbackShare)) : 0;
+    const minFallback = slot === 'evening_snack' ? (cSpec?.clinically_indicated_snack ? 15 : 10) : 20;
+    const estG = fallbackShare > 0 ? Math.max(minFallback, Math.round(targetCarbs * fallbackShare)) : (cSpec?.clinically_indicated_snack ? 15 : 0);
     return {
       meal_slot: slot,
       target_carbs_g: estG,
       min_carbs_g: estG > 0 ? Math.max(0, estG - 12) : 0,
       max_carbs_g: estG > 0 ? estG + 12 : 10,
-      required_meal_occasion: fallbackShare > 0,
+      required_meal_occasion: fallbackShare > 0 || Boolean(cSpec?.clinically_indicated_snack),
       provenance: 'evidence_based_estimate',
       rationale_en: `Evidence-based planning share (${Math.round(fallbackShare * 100)}%)`
     };
@@ -976,10 +980,7 @@ export function generateMealsForDay(
       }
 
       // Healthy Cooking Fat / Ghee (prefers fat_oil group; Cow Ghee carries fat_oil primary + dairy secondary)
-      const preferredOilKw =
-        patient.dietary_preferences?.preferred_oil === 'desi_ghee'
-          ? ['ghee, cow', 'ghee', 'ঘি']
-          : ['mustard oil', 'mustard', 'olive', 'soybean oil', 'oil', 'তেল'];
+      const preferredOilKw = getPreferredCookingFatKeywords(patient);
       const fatCand = selectSafeMealCandidate(
         'Breakfast Healthy Fat',
         'fat_oil',
@@ -1079,7 +1080,7 @@ export function generateMealsForDay(
       const oilCand = selectSafeMealCandidate(
         'Lunch Cooking Oil',
         'fat_oil',
-        ['mustard', 'oil', 'তেল'],
+        getPreferredCookingFatKeywords(patient),
         allFoods, greenFoods, yellowFoods, redFoods, patient
       );
       if (oilCand.food) {
@@ -1221,7 +1222,7 @@ export function generateMealsForDay(
       const oilCand = selectSafeMealCandidate(
         'Dinner Cooking Fat',
         'fat_oil',
-        ['mustard', 'oil', 'তেল', 'ghee'],
+        getPreferredCookingFatKeywords(patient),
         allFoods, greenFoods, yellowFoods, redFoods, patient
       );
       if (oilCand.food) {
@@ -1422,8 +1423,11 @@ export function buildDayPlan(
     const limit = p3Context.prescriptions.fluid.numericalLimit;
     const unit = p3Context.prescriptions.fluid.unit || 'mL/day';
     const reason = p3Context.prescriptions.fluid.clinicalReason ? ` (${p3Context.prescriptions.fluid.clinicalReason})` : '';
-    safetyNotes.push(`Fluid restriction: Maximum ${limit} ${unit}${reason}`);
-    safetyNotesBn.push(`তরল গ্রহণ সীমাবদ্ধতা: সর্বোচ্চ ${limit} ${unit}${reason}`);
+    const hasGoutOrStone = (patient.selected_conditions || []).some(c => c === 'uric_acid_gout' || c === 'nephrolithiasis_hyperoxaluria');
+    const overrideEn = hasGoutOrStone ? ' — strictly supersedes 3.0-3.5L hydration protocol.' : '';
+    const overrideBn = hasGoutOrStone ? ' — গাউট/পাথরের উচ্চ-তরল নির্দেশনাকে বাতিল করে।' : '';
+    safetyNotes.push(`Fluid restriction: Maximum ${limit} ${unit}${reason}${overrideEn}`);
+    safetyNotesBn.push(`তরল গ্রহণ সীমাবদ্ধতা: সর্বোচ্চ ${limit} ${unit}${reason}${overrideBn}`);
   }
   if (p3Context?.prescriptions?.sodium?.hasConfirmedLimit && p3Context.prescriptions.sodium.numericalLimit) {
     const limit = p3Context.prescriptions.sodium.numericalLimit;
@@ -2477,6 +2481,33 @@ export function evaluateWeeklyPlanClinicalSafety(
       }
     } else if (hasSglt2Only && dayFastingHours > 0) {
       dayNotes.push(`Day ${day.day_number}: SGLT2i active with <=14h supervised window — confirm clinician supervision, hydration, and ketone monitoring prior to approval.`);
+    }
+
+    // Dietary Fluid Ceiling Accounting against active fluid restriction (CKD/CHF/Ascites)
+    const fluidCeilingMl =
+      effectiveR5Contract?.nutrient_constraints?.fluid_ml_max ||
+      mergedPatient.fluid_prescription?.total_fluid_limit_ml ||
+      (mergedPatient.clinical_safety?.fluid_restriction?.is_restricted ? mergedPatient.clinical_safety.fluid_restriction.limit_ml : undefined);
+    if (typeof fluidCeilingMl === 'number' && fluidCeilingMl > 0) {
+      const dietaryFluidMl = Math.round(
+        (day.meals || []).flatMap(m => m.items || []).reduce((sum, it) => {
+          const cat = (it.category || '').toLowerCase();
+          const nm = `${it.food_name_en || ''} ${it.food_name_bn || ''}`.toLowerCase();
+          const isFluidFood =
+            (cat === 'beverage' ||
+              ['milk', 'buttermilk', 'coconut water', 'broth', 'soup', 'juice', 'lassi', 'yogurt drink', 'দুধ', 'পানি', 'ডাবের', 'স্যুপ'].some(k => nm.includes(k))) &&
+            !nm.includes('powder') &&
+            !nm.includes('গুঁড়া');
+          return isFluidFood ? sum + (it.raw_weight_g || 0) : sum;
+        }, 0)
+      );
+      if (dietaryFluidMl > fluidCeilingMl) {
+        const msg = `Day ${day.day_number} HARD STOP: Dietary liquid foods alone (${dietaryFluidMl} mL) exceed prescribed daily fluid ceiling (${fluidCeilingMl} mL/day).`;
+        dayNotes.push(msg);
+        if (!unresolvedHardStops.includes(msg)) {
+          unresolvedHardStops.push(msg);
+        }
+      }
     }
 
     let dayDecision: 'SAFE' | 'CLINICAL_REVIEW_REQUIRED' | 'HARD_STOP' = 'SAFE';

@@ -337,8 +337,10 @@ export function evaluateCrossProtocolSafetyGate(options: {
             const cat = (it.category || '').toLowerCase();
             const nm = `${it.food_name_en || ''} ${it.food_name_bn || ''}`.toLowerCase();
             const isFluidFood =
-              cat === 'beverage' ||
-              ['milk', 'water', 'coconut water', 'broth', 'soup', 'juice', 'lassi', 'yogurt drink', 'herbal tea', 'দুধ', 'পানি', 'ডাবের', 'স্যুপ'].some(k => nm.includes(k));
+              (cat === 'beverage' ||
+                ['milk', 'water', 'coconut water', 'broth', 'soup', 'juice', 'lassi', 'yogurt drink', 'herbal tea', 'দুধ', 'পানি', 'ডাবের', 'স্যুপ'].some(k => nm.includes(k))) &&
+              !nm.includes('powder') &&
+              !nm.includes('গুঁড়া');
             return isFluidFood ? s + (it.raw_weight_g || 0) : s;
           }, 0);
           return Math.max(maxDayMl, dayFluidMl);

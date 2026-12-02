@@ -23,10 +23,14 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
 
   // 1. Evaluate Clinical Fluid Restrictions
   const confirmedConds = (patient.confirmed_conditions || []).map(c => c.toLowerCase());
-  const hasDialysisOrESRD = confirmedConds.some(c => c.includes('dialysis') || c.includes('esrd') || c.includes('ckd_stage_4') || c.includes('ckd_stage_5')) || 
-    (labs.egfr !== undefined && labs.egfr < 20);
+  const effectiveLabEgfr = (labs as any).reported_egfr ?? labs.egfr;
+  const hasDialysisOrESRD = confirmedConds.some(c => c.includes('dialysis') || c.includes('esrd') || c.includes('ckd_stage_4') || c.includes('ckd_stage_5')) ||
+    (effectiveLabEgfr !== undefined && effectiveLabEgfr > 0 && effectiveLabEgfr < 20);
   const hasHeartFailure = confirmedConds.some(c => c.includes('heart failure') || c.includes('heart_failure') || c.includes('chf'));
-  const hasHepaticAscites = conditions.includes('fatty_liver') && Boolean((patient.clinical_safety as any)?.ascites);
+  const hasHepaticAscites =
+    (conditions.includes('fatty_liver') && Boolean((patient.clinical_safety as any)?.ascites)) ||
+    confirmedConds.some(c => c.includes('ascites') || c.includes('decompensated cirrhosis'));
+  const hasGoutOrStones = conditions.includes('uric_acid_gout') || conditions.includes('nephrolithiasis_hyperoxaluria');
   
   const prescriberFluidLimit = patient.clinical_safety?.fluid_restriction?.limit_ml || patient.fluid_prescription?.total_fluid_limit_ml;
   const hasExplicitRestriction = Boolean(patient.clinical_safety?.fluid_restriction?.is_restricted || patient.fluid_prescription?.is_restricted);
@@ -237,6 +241,11 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
     conflictWarning = `CRITICAL FLUID CONFLICT: Scheduled daily fluid (${totalScheduledMl} mL) exceeds strict clinical restriction of ${clinicianLimitMl} mL! Immediately adjust event volumes.`;
   }
 
+  if (isRestricted && hasGoutOrStones) {
+    restrictionReasonEn = `${restrictionReasonEn || 'Fluid restriction active.'} Strictly overrides high-volume Gout/Stone hydration targets (3.0-3.5 L/day prohibited).`;
+    restrictionReasonBn = `${restrictionReasonBn || 'তরল সীমাবদ্ধতা কার্যকর।'} এটি গাউট/পাথরের ৩-৩.৫ লিটার পানি পানের নির্দেশনাকে বাতিল করে।`;
+  }
+
   return {
     baseline_fluid_target_ml: effectiveTargetMl,
     clinician_fluid_limit_ml: clinicianLimitMl,
@@ -249,10 +258,12 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
     hydration_events: events,
     total_scheduled_ml: totalScheduledMl,
     timing_guidance_en: isRestricted
-      ? 'Measure daily fluids in a single dedicated pitcher. Count soups, tea, and medicine water toward the total.'
+      ? 'Measure daily fluids in a single dedicated pitcher. Count soups, tea, and medicine water toward the total.' +
+        (hasGoutOrStones ? ' Do NOT force 3.0-3.5 L flushing due to active fluid ceiling.' : '')
       : 'Maintain steady daytime fluid distribution. Cease high-volume hydration 90 minutes before bedtime.',
     timing_guidance_bn: isRestricted
-      ? 'প্রতিদিন একটি নির্দিষ্ট জগে সারাদিনের পানি মেপে রাখুন। চা বা তরল স্যুপও এই হিসাবের অন্তর্ভুক্ত।'
+      ? 'প্রতিদিন একটি নির্দিষ্ট জগে সারাদিনের পানি মেপে রাখুন। চা বা তরল স্যুপও এই হিসাবের অন্তর্ভুক্ত।' +
+        (hasGoutOrStones ? ' তরল সীমার কারণে ৩-৩.৫ লিটার পানি পান করবেন না।' : '')
       : 'দিনের বেলায় নিয়মিত পানি পান করুন। ঘুমানোর দেড় ঘণ্টা আগে বেশি পানি পান করা থেকে বিরত থাকুন।',
     conflict_warning: conflictWarning
   };
