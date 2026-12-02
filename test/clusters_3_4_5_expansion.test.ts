@@ -329,8 +329,10 @@ assert(
 );
 
 assert(
-  medicinesData.length === 20,
-  `Medicines catalog contains exactly 20 evidence-based classes (found ${medicinesData.length})`
+  medicinesData.length === 22 &&
+    medicinesData.some((m: any) => m.id === 'med_warfarin') &&
+    medicinesData.some((m: any) => m.id === 'med_insulin'),
+  `Medicines catalog contains 22 evidence-based classes including Warfarin & Insulin (found ${medicinesData.length})`
 );
 
 assert(

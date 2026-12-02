@@ -11,6 +11,8 @@ import {
   TrafficLightResult
 } from '../types';
 import { evaluateFoodSubstitutions, R8_DEFAULT_MATCH_TOLERANCE_PCT } from './r8/substitutionEngine';
+import { foodBelongsToCategory } from './r8/foodFoundation';
+export { foodBelongsToCategory };
 
 export function getCookedDisplay(food: FoodItem, rawGrams: number, cookedGrams: number): { bn: string; en: string } {
   const n = (food.name_en + ' ' + food.name_bn).toLowerCase();
@@ -215,6 +217,7 @@ export function selectSafeMealCandidate(
   const redIds = new Set(redFoods.map(f => f.id));
   const greenIds = new Set(greenFoods.map(f => f.id));
   const yellowIds = new Set(yellowFoods.map(f => f.id));
+  const wantsClarifiedButter = preferredKeywords.some(k => k.includes('ghee') || k.includes('ঘি'));
 
   // Filter out preference violations (vegetarian, avoid_beef, avoid_mutton)
   const isExcludedByPreference = (f: FoodItem): boolean => {
@@ -246,13 +249,19 @@ export function selectSafeMealCandidate(
     if (category === 'grain') {
       if (f.per_100g.carbs_g == null || f.per_100g.carbs_g < 10) return false;
     }
+    if (category === 'dairy') {
+      // Do not serve clarified pure cooking ghee (~99.5% fat) as a drinking milk/yogurt dairy serving unless ghee was requested
+      if (!wantsClarifiedButter && f.category !== 'dairy' && (f.per_100g.fat_g ?? 0) > 85) {
+        return false;
+      }
+    }
     return true;
   };
 
   // 1. Try finding in GREEN foods matching preferred keywords
   for (const kw of preferredKeywords) {
     const match = greenFoods.find(f => 
-      f.category === category && 
+      foodBelongsToCategory(f, category) && 
       !redIds.has(f.id) &&
       !isExcludedByPreference(f) &&
       isSuitableForRequestedCategory(f) &&
@@ -265,7 +274,7 @@ export function selectSafeMealCandidate(
 
   // 2. Try any other GREEN food in this category
   const anyGreen = greenFoods.find(f => 
-    f.category === category && 
+    foodBelongsToCategory(f, category) && 
     !redIds.has(f.id) && 
     !isExcludedByPreference(f) &&
     isSuitableForRequestedCategory(f)
@@ -277,7 +286,7 @@ export function selectSafeMealCandidate(
   // 3. Try finding in YELLOW foods matching preferred keywords (conditional safety with notes)
   for (const kw of preferredKeywords) {
     const match = yellowFoods.find(f => 
-      f.category === category && 
+      foodBelongsToCategory(f, category) && 
       !redIds.has(f.id) &&
       !isExcludedByPreference(f) &&
       isSuitableForRequestedCategory(f) &&
@@ -290,7 +299,7 @@ export function selectSafeMealCandidate(
 
   // 4. Try any other YELLOW food in this category
   const anyYellow = yellowFoods.find(f => 
-    f.category === category && 
+    foodBelongsToCategory(f, category) && 
     !redIds.has(f.id) && 
     !isExcludedByPreference(f) &&
     isSuitableForRequestedCategory(f)

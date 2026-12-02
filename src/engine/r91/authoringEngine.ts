@@ -26,6 +26,7 @@ import { P3NutritionPlanningContext } from '../p2/types';
 import { parseTimeString } from '../../clinical-safety/mealTimingEngine';
 import { DAY_NAMES, DAY_ROTATION_TEMPLATES, calculateMealTotals, createPlanMealItem } from '../weeklyPlanner';
 import { evaluateDailyPlanConstraints } from '../r8/substitutionEngine';
+import { foodBelongsToCategory } from '../r8/foodFoundation';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
 import { evaluateR4ProtocolSafety } from '../r4SafetyEngine';
 
@@ -341,9 +342,9 @@ export function generateDietCandidateSuggestions(
     const match =
       safePool.find(
         f =>
-          f.category === category &&
+          foodBelongsToCategory(f, category) &&
           keywords.some(k => `${f.name_en} ${f.name_bn}`.toLowerCase().includes(k.toLowerCase()))
-      ) || safePool.find(f => f.category === category);
+      ) || safePool.find(f => foodBelongsToCategory(f, category));
     if (!match) return null;
     const isGreen = greenIds.has(match.id);
     const yellowEntry = !isGreen ? trafficLight.yellow.find(y => y.id === match.id) : undefined;

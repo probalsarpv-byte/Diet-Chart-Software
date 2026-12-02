@@ -1348,7 +1348,7 @@ export function mapFoodToSevenFoodGroup(food: FoodItem): SevenFoodGroupCategory 
   if (cat === 'fruit') return 'fruits';
   if (cat === 'dairy') return 'dairy_probiotics';
   if (cat === 'seed_nut' || cat === 'fat_oil') return 'fats_oils';
-  if (cat === 'spice_herb' || cat === 'beverage') return 'spices_beverages';
+  if (cat === 'spice_herb' || cat === 'condiment' || cat === 'sweetener' || cat === 'beverage') return 'spices_beverages';
   if (cat === 'vegetable') return 'vegetables';
 
   // Check structured exchange group next

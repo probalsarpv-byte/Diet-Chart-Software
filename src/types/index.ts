@@ -27,6 +27,8 @@ export type FoodCategory =
   | 'fat_oil'
   | 'seed_nut'
   | 'spice_herb'
+  | 'condiment'
+  | 'sweetener'
   | 'beverage'
   | 'dairy';
 
@@ -38,12 +40,26 @@ export interface FoodItem {
   name_bn: string;
   name_en: string;
   category: FoodCategory;
-  exchange_group: 'grain' | 'lean_protein' | 'fatty_protein' | 'vegetable' | 'fruit' | 'fat' | 'dairy' | 'seed_nut';
+  secondary_categories?: FoodCategory[];
+  exchange_group:
+    | 'grain'
+    | 'lean_protein'
+    | 'fatty_protein'
+    | 'vegetable'
+    | 'fruit'
+    | 'fat'
+    | 'dairy'
+    | 'seed_nut'
+    | 'spice_herb'
+    | 'condiment'
+    | 'sweetener'
+    | 'beverage';
   per_100g: {
     kcal: number | null;
     protein_g: number | null;
     carbs_g: number | null;
     fat_g: number | null;
+    saturated_fat_g?: number | null;
     fiber_g: number | null;
     water_g?: number | null;
     ash_g?: number | null;
@@ -57,25 +73,35 @@ export interface FoodItem {
     sodium_mg?: number | null;
     zinc_mg?: number | null;
     copper_mg?: number | null;
+    selenium_mcg?: number | null;
+    iodine_mcg?: number | null;
     vitamin_a_mcg?: number | null;
     vitamin_d_mcg?: number | null;
     vitamin_e_mg?: number | null;
+    vitamin_k_mcg?: number | null;
     thiamin_mg?: number | null;
     riboflavin_mg?: number | null;
     niacin_mg?: number | null;
     vitamin_b6_mg?: number | null;
     folate_mcg?: number | null;
+    vitamin_b12_mcg?: number | null;
     vitamin_c_mg?: number | null;
   };
   raw_to_cooked_ratio: number;
   glycemic_load: GlycemicLoad;
+  estimated_gi?: number | null;
   pral_score: number;
   tags: string[];
   prep_note_bn: string;
   prep_note_en: string;
-  edible_portion_factor?: number;
+  edible_portion_factor?: number | null;
   scientific_name?: string;
   source_reference?: string;
+  nutrient_provenance?: {
+    baseline_source: string;
+    supplemented_source?: string;
+    supplemented_fields?: string[];
+  };
   fodmap_level?: 'low' | 'moderate' | 'high';
   purine_level?: 'low' | 'moderate' | 'high';
   oxalate_level?: 'low' | 'moderate' | 'high';

@@ -90,6 +90,26 @@ export function getVerifiedEdibleFraction(food?: Partial<FoodItem> | null): numb
   return 1.0;
 }
 
+function resolveCulinaryLiquidDensityGPerMl(
+  food?: Partial<FoodItem> | null,
+  explicitDensity?: number
+): number | null {
+  if (explicitDensity && Number.isFinite(explicitDensity) && explicitDensity > 0) {
+    return explicitDensity;
+  }
+  const n = `${food?.name_en || ''} ${food?.name_bn || ''}`.toLowerCase();
+  if (food?.category === 'fat_oil' || n.includes('oil') || n.includes('ghee') || n.includes('তেল') || n.includes('ঘি')) {
+    return 0.92;
+  }
+  if (food?.category === 'dairy' || n.includes('milk') || n.includes('buttermilk') || n.includes('দুধ') || n.includes('মাঠা')) {
+    return 1.03;
+  }
+  if (food?.category === 'beverage' || n.includes('water') || n.includes('juice') || n.includes('tea') || n.includes('coffee')) {
+    return 1.0;
+  }
+  return null;
+}
+
 /**
  * Applies verified edible fraction ONCE:
  * Purchase Weight = Prescribed Edible Weight / Verified Edible Fraction
@@ -100,8 +120,9 @@ export function calculateServingCostFromPrice(options: {
   prescribed_edible_g: number;
   resolved_price: R9ResolvedPrice;
   known_unit_weight_g?: number;
+  liquid_density_g_per_ml?: number;
 }): R9ServingCostResult {
-  const { food, prescribed_edible_g, resolved_price, known_unit_weight_g } = options;
+  const { food, prescribed_edible_g, resolved_price, known_unit_weight_g, liquid_density_g_per_ml } = options;
   const ef = getVerifiedEdibleFraction(food);
   const edibleG = Math.max(0, Number(prescribed_edible_g) || 0);
   const purchaseG = ef > 0 ? edibleG / ef : edibleG;
@@ -123,17 +144,28 @@ export function calculateServingCostFromPrice(options: {
     };
   }
 
-  let bdtPerG: number | null = null;
+  let gramsPerUnit: number | null = null;
   if (resolved_price.purchase_unit === 'kg') {
-    bdtPerG = resolved_price.resolved_price_bdt_per_kg_or_unit / 1000;
+    gramsPerUnit = 1000;
+  } else if (resolved_price.purchase_unit === 'L') {
+    const density = resolveCulinaryLiquidDensityGPerMl(
+      food,
+      liquid_density_g_per_ml ?? resolved_price.liquid_density_g_per_ml
+    );
+    if (density !== null) {
+      gramsPerUnit = 1000 * density;
+    }
   } else if (resolved_price.purchase_unit === 'piece' || resolved_price.purchase_unit === 'packet') {
-    const unitWeight = known_unit_weight_g || (food as any)?.known_unit_weight_g || (resolved_price.purchase_unit === 'piece' && /egg/i.test(food?.name_en || '') ? 50 : undefined);
+    const unitWeight =
+      known_unit_weight_g ||
+      (food as any)?.known_unit_weight_g ||
+      (resolved_price.purchase_unit === 'piece' && /egg/i.test(food?.name_en || '') ? 50 : undefined);
     if (unitWeight && unitWeight > 0) {
-      bdtPerG = resolved_price.resolved_price_bdt_per_kg_or_unit / unitWeight;
+      gramsPerUnit = unitWeight;
     }
   }
 
-  if (bdtPerG === null) {
+  if (gramsPerUnit === null || gramsPerUnit <= 0) {
     return {
       food_id: resolved_price.food_id,
       prescribed_edible_g: edibleG,
@@ -146,14 +178,15 @@ export function calculateServingCostFromPrice(options: {
     };
   }
 
+  const bdtPerG = resolved_price.resolved_price_bdt_per_kg_or_unit / gramsPerUnit;
   const cost = Math.round(purchaseG * bdtPerG * 100) / 100;
   const costMin =
-    resolved_price.price_min !== undefined && resolved_price.purchase_unit === 'kg'
-      ? Math.round(purchaseG * (resolved_price.price_min / 1000) * 100) / 100
+    resolved_price.price_min !== undefined
+      ? Math.round(purchaseG * (resolved_price.price_min / gramsPerUnit) * 100) / 100
       : undefined;
   const costMax =
-    resolved_price.price_max !== undefined && resolved_price.purchase_unit === 'kg'
-      ? Math.round(purchaseG * (resolved_price.price_max / 1000) * 100) / 100
+    resolved_price.price_max !== undefined
+      ? Math.round(purchaseG * (resolved_price.price_max / gramsPerUnit) * 100) / 100
       : undefined;
 
   return {

@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import { DISEASE_RULES } from '@/engine/diseaseRules';
 import { mapPathwaysToConditionIds } from '@/engine/r5PathwayRegistry';
+import { foodBelongsToCategory } from '@/engine/r8/foodFoundation';
 import { 
   ShieldAlert, 
   CheckCircle, 
@@ -47,7 +48,7 @@ export const ConditionsTab: React.FC = () => {
   // Filter foods by query and category
   const filteredFoods = useMemo(() => {
     return currentFoods.filter(f => {
-      const matchCat = selectedCategory === 'all' || f.category === selectedCategory;
+      const matchCat = selectedCategory === 'all' || foodBelongsToCategory(f, selectedCategory);
       const text = `${f.name_en} ${f.name_bn} ${f.tags.join(' ')}`.toLowerCase();
       const matchQuery = !searchQuery || text.includes(searchQuery.toLowerCase().trim());
       return matchCat && matchQuery;

@@ -21,7 +21,7 @@ import {
   R9WeeklyOptimizationResult,
   R9WeeklyPlanCostSummary,
 } from '../../types/r9Affordability';
-import { R8_BASELINE_FOODS, extractFoodNutrientMeasurement } from '../r8/foodFoundation';
+import { R8_BASELINE_FOODS, extractFoodNutrientMeasurement, foodBelongsToCategory } from '../r8/foodFoundation';
 import { buildR5NutritionAdjustmentContract } from '../r5NutritionContract';
 import { evaluatePatientFoodEligibility } from '../r8/knowledgeNetwork';
 import {
@@ -370,7 +370,7 @@ export function optimizeDietAffordability(options: {
             origServing.serving_cost_bdt !== null && candServing.serving_cost_bdt !== null
               ? origServing.serving_cost_bdt - candServing.serving_cost_bdt
               : 0;
-          const sameCatBonus = cand.candidate_food.category === origFood.category ? 20 : 0;
+          const sameCatBonus = foodBelongsToCategory(cand.candidate_food, origFood.category) ? 20 : 0;
           const nutritionScore = cand.nutritional_similarity_score ?? 50;
           const spread = Math.max(
             0,

@@ -975,11 +975,14 @@ export function generateMealsForDay(
         errors.push(vegCand.error);
       }
 
-      // Healthy Cooking Fat / Ghee
-      const preferredOilKw = patient.dietary_preferences?.preferred_oil === 'desi_ghee' ? ['ghee', 'ঘি'] : ['mustard', 'oil', 'তেল', 'ghee'];
+      // Healthy Cooking Fat / Ghee (prefers fat_oil group; Cow Ghee carries fat_oil primary + dairy secondary)
+      const preferredOilKw =
+        patient.dietary_preferences?.preferred_oil === 'desi_ghee'
+          ? ['ghee, cow', 'ghee', 'ঘি']
+          : ['mustard oil', 'mustard', 'olive', 'soybean oil', 'oil', 'তেল'];
       const fatCand = selectSafeMealCandidate(
         'Breakfast Healthy Fat',
-        'dairy',
+        'fat_oil',
         preferredOilKw,
         allFoods, greenFoods, yellowFoods, redFoods, patient
       );
@@ -989,8 +992,8 @@ export function generateMealsForDay(
       } else {
         const altFat = selectSafeMealCandidate(
           'Breakfast Healthy Fat',
-          'fat_oil',
-          ['mustard', 'olive', 'oil'],
+          'dairy',
+          ['ghee', 'butter', 'ঘি'],
           allFoods, greenFoods, yellowFoods, redFoods, patient
         );
         if (altFat.food) {

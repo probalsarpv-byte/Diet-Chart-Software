@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { DISEASE_RULES } from './diseaseRules';
 import { R5NutritionAdjustmentContract } from '../types/r5Systems';
+import { foodBelongsToCategory } from './r8/foodFoundation';
 
 function norm(str: string): string {
   return (str || '').toLowerCase().trim();
@@ -191,7 +192,7 @@ export function resolveConflicts(
       const allergyMatches = 
         foodText.includes(allergy) || 
         food.tags.some(t => norm(t).includes(allergy)) ||
-        (allergy === 'dairy' && (food.category === 'dairy' || foodText.includes('milk') || foodText.includes('দুধ') || foodText.includes('ছানা') || foodText.includes('পনির') || foodText.includes('দই'))) ||
+        (allergy === 'dairy' && (foodBelongsToCategory(food, 'dairy') || foodText.includes('milk') || foodText.includes('দুধ') || foodText.includes('ছানা') || foodText.includes('পনির') || foodText.includes('দই'))) ||
         (allergy === 'gluten' && (food.tags.includes('high_gluten') || foodText.includes('wheat') || foodText.includes('গম') || foodText.includes('ময়দা') || foodText.includes('আটা') || foodText.includes('সুজি'))) ||
         (allergy === 'egg' && (foodText.includes('egg') || foodText.includes('ডিম'))) ||
         (allergy === 'peanut' && (foodText.includes('peanut') || foodText.includes('চীনাবাদাম'))) ||

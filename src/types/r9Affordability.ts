@@ -196,6 +196,7 @@ export interface R9ResolvedPrice {
   food_id: string;
   resolved_price_bdt_per_kg_or_unit: number | null;
   purchase_unit: 'kg' | 'L' | 'piece' | 'packet' | 'unpriced';
+  liquid_density_g_per_ml?: number;
   price_min?: number;
   price_max?: number;
   is_midpoint_estimate: boolean;

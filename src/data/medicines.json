@@ -319,28 +319,27 @@
   },
   {
     "id": "med_diuretics",
-    "generic_name": "Furosemide / Hydrochlorothiazide / Spironolactone",
+    "generic_name": "Furosemide / Hydrochlorothiazide (Loop & Thiazide Diuretics)",
     "brand_names_bd": [
       "Fusid",
       "Frusid",
       "Lasix",
       "Uretic",
-      "Aldactone",
-      "Spilac"
+      "Esidrex"
     ],
-    "drug_class": "Diuretic / Antihypertensive",
-    "mechanism_bn": "কিডনির হেনলির লুপ বা ডিস্টাল টিউবিউলে সোডিয়াম ও পানি পুনঃশোষণ প্রতিরোধ করে মূত্রের পরিমাণ বৃদ্ধি করে।",
-    "mechanism_en": "Inhibits electrolyte reabsorption in nephron tubules promoting natriuresis and diuresis.",
+    "drug_class": "Loop / Thiazide Diuretic (Potassium-Wasting)",
+    "mechanism_bn": "কিডনির হেনলির লুপ বা ডিস্টাল টিউবিউলে সোডিয়াম, ক্লোরাইড ও পানি পুনঃশোষণ প্রতিরোধ করে মূত্রের পরিমাণ বৃদ্ধি করে।",
+    "mechanism_en": "Inhibits Na-K-2Cl or Na-Cl cotransporters in nephron tubules promoting natriuresis, diuresis, and urinary potassium excretion.",
     "depletions": [
       {
         "nutrient": "Potassium & Magnesium (Loop/Thiazide)",
         "severity": "high",
-        "reason_bn": "ফিউরোসেমাইড ও থায়াজাইড মূত্রের সাথে প্রচুর পটাসিয়াম ও ম্যাগনেসিয়াম বের করে দিয়ে অ্যারিথমিয়া ও দুর্বলতা ঘটায়।",
-        "reason_en": "Wasting of urinary potassium and magnesium causing hypokalemia, hypomagnesemia and cardiac arrhythmias.",
+        "reason_bn": "ফিউরোসেমাইড ও থায়াজাইড মূত্রের সাথে প্রচুর পটাসিয়াম ও ম্যাগনেসিয়াম বের করে দিয়ে অ্যারিথমিয়া ও পেশির দুর্বলতা ঘটায়।",
+        "reason_en": "Urinary wasting of potassium and magnesium causing hypokalemia, hypomagnesemia, and cardiac arrhythmias.",
         "supplement_recommendation": {
-          "name_en": "Potassium & Magnesium Citrate / Coconut Water",
-          "name_bn": "পটাসিয়াম ও ম্যাগনেসিয়াম সমৃদ্ধ খাদ্য (ডাবের পানি, শাকসবজি)",
-          "dose": "Electrolyte rich hydration (Note: Contraindicated in Spironolactone!)",
+          "name_en": "Potassium & Magnesium Whole Foods / Electrolytes (Unless CKD Stage 4-5)",
+          "name_bn": "পটাসিয়াম ও ম্যাগনেসিয়াম সমৃদ্ধ খাদ্য (ডাবের পানি, সবজি — তবে কিডনি রোগে সীমিত)",
+          "dose": "Dietary electrolyte repletion monitored by serum K+/Mg2+",
           "timing": "Morning hydration",
           "verified_bd_brands": [
             "Electrolyte ORS",
@@ -358,10 +357,10 @@
     ],
     "food_interactions": [
       {
-        "food_or_group": "High Potassium foods with Spironolactone",
-        "effect_bn": "স্পাইরোনোল্যাকটোন পটাসিয়াম রিটেইনিং মূত্রবর্ধক; এর সাথে অতিরিক্ত পটাসিয়াম খেলে মারাত্মক হাইপারক্যালেমিয়া হতে পারে।",
-        "effect_en": "Risk of fatal hyperkalemia if combined with high potassium salts or excess coconut water.",
-        "action": "caution_hyperkalemia"
+        "food_or_group": "Excess Table Salt / Processed Foods & Black Licorice",
+        "effect_bn": "অতিরিক্ত লবণ মূত্রবর্ধক ওষুধের কার্যকারিতা কমায় এবং যষ্টিমধু/লিকোরিস লুপ ডাইউরেটিকের সাথে মিলে বিপজ্জনক হাইপোক্যালেমিয়া ঘটায়।",
+        "effect_en": "High dietary sodium blunts diuretic efficacy; natural licorice potentiates potassium wasting and hypokalemia.",
+        "action": "caution_potassium_depletion"
       }
     ]
   },
@@ -1068,6 +1067,89 @@
         "effect_bn": "এসএসআরআই এর সাথে ৫-এইচটিপি বা সেন্ট জনস ওয়ার্ট গ্রহণ করলে মারাত্মক প্রাণঘাতী সেরোটোনিন সিন্ড্রোম (Serotonin Syndrome) হতে পারে।",
         "effect_en": "Co-administration with serotonin precursors precipitously causes neuromuscular agitation, hyperthermia, and fatal Serotonin Syndrome.",
         "action": "strictly_avoid"
+      }
+    ]
+  },
+  {
+    "id": "med_warfarin",
+    "generic_name": "Warfarin Sodium",
+    "brand_names_bd": [
+      "Warf",
+      "Marevan",
+      "Coumadin",
+      "Warix"
+    ],
+    "drug_class": "Vitamin K Antagonist (VKA) Anticoagulant",
+    "mechanism_bn": "লিভারে ভিটামিন কে এপক্সাইড রিডাক্টেজ এনজাইম ব্লক করে রক্ত জমাট বাঁধার ফ্যাক্টর (II, VII, IX, X) তৈরি নিয়ন্ত্রণ করে।",
+    "mechanism_en": "Inhibits hepatic vitamin K epoxide reductase (VKOR), suppressing activation of vitamin K-dependent coagulation factors II, VII, IX, and X.",
+    "depletions": [],
+    "timing_rules": [
+      {
+        "rule_bn": "প্রতিদিন নির্দিষ্ট সময়ে (সাধারণত সন্ধ্যায় বা রাতে) গ্রহণ করুন এবং প্রতি সপ্তাহে ভিটামিন কে সমৃদ্ধ সবুজ শাকের পরিমাণ স্থিতিশীল রাখুন।",
+        "rule_en": "Administer at the same evening hour daily; maintain steady day-to-day dietary Vitamin K intake rather than erratic surges or total avoidance.",
+        "time_slot": "08:00 PM (Evening Consistent)"
+      }
+    ],
+    "food_interactions": [
+      {
+        "food_or_group": "Erratic Surges in High-Vitamin K Leafy Greens (Spinach, Amaranth, Mustard Greens)",
+        "effect_bn": "হঠাৎ প্রচুর লাল শাক/পালং শাক খেলে বা হঠাৎ একেবারে বন্ধ করলে INR উঠানামা করে রক্ত জমাট বা রক্তপাতের ঝুঁকি তৈরি হয়।",
+        "effect_en": "Sudden large swings in phylloquinone-rich greens alter anticoagulation INR stability; maintain a consistent daily portion.",
+        "action": "maintain_vitamin_k_consistency"
+      },
+      {
+        "food_or_group": "High-Dose Garlic, Ginger, Turmeric Supplements & Green Tea Extracts",
+        "effect_bn": "উচ্চ মাত্রার রসুন/আদা/হলুদের সাপ্লিমেন্ট ওয়ারফারিনের সাথে রক্তপাতের ঝুঁকি বাড়ায়।",
+        "effect_en": "Concentrated antiplatelet herbs and vitamin E megadoses potentiate hemorrhagic risk on anticoagulants.",
+        "action": "caution_bleeding"
+      }
+    ]
+  },
+  {
+    "id": "med_insulin",
+    "generic_name": "Insulin (Regular, NPH, Glargine, Aspart, Lispro, Premixed)",
+    "brand_names_bd": [
+      "Mixtard",
+      "Lantus",
+      "Actrapid",
+      "NovoRapid",
+      "Humalog",
+      "Maxulin",
+      "Gensulin"
+    ],
+    "drug_class": "Insulin / Exogenous Blood Glucose Lowering Hormone",
+    "mechanism_bn": "পেশী ও চর্বি কোষে GLUT4 ট্রান্সপোর্টার সক্রিয় করে গ্লুকোজ শোষণ বাড়ায় এবং লিভার থেকে অতিরিক্ত গ্লুকোজ নির্গমন দমন করে।",
+    "mechanism_en": "Binds insulin receptors to stimulate peripheral GLUT4 glucose uptake and inhibit hepatic glycogenolysis and gluconeogenesis.",
+    "depletions": [
+      {
+        "nutrient": "Magnesium & Potassium Intracellular Shift",
+        "severity": "medium",
+        "reason_bn": "ইনসুলিন কোষের ভেতর পটাশিয়াম ও ম্যাগনেসিয়াম প্রবেশ বাড়ায়; দীর্ঘমেয়াদি ইনসুলিন প্রতিরোধে ম্যাগনেসিয়াম ঘাটতি দেখা যায়।",
+        "reason_en": "Stimulates Na+/K+ ATPase shift; chronic dysglycemia increases urinary magnesium loss.",
+        "supplement_recommendation": {
+          "name_en": "Magnesium Glycinate (if eGFR >= 30)",
+          "name_bn": "ম্যাগনেসিয়াম গ্লাইসিনেট (কিডনি স্বাভাবিক থাকলে)",
+          "dose": "200 mg",
+          "timing": "Evening with dinner",
+          "verified_bd_brands": [
+            "Mag-Chelate"
+          ]
+        }
+      }
+    ],
+    "timing_rules": [
+      {
+        "rule_bn": "প্রিমিক্সড বা দ্রুত-কার্যকরী ইনসুলিন নেওয়ার ১৫–৩০ মিনিটের মধ্যে অবশ্যই সুষম শর্করাযুক্ত খাবার গ্রহণ করুন; কখনো না খেয়ে থাকবেন না।",
+        "rule_en": "Consume measured complex carbohydrates 15-30 minutes after rapid or premixed insulin injection; never skip meals or initiate unsupervised fasting.",
+        "time_slot": "15-30m Pre-Meal (Matched to Regimen)"
+      }
+    ],
+    "food_interactions": [
+      {
+        "food_or_group": "Missed Meals, Unsupervised Prolonged Fasting & Alcohol on Empty Stomach",
+        "effect_bn": "ইনসুলিন নেওয়ার পর খাবার বাদ দিলে বা খালি পেটে থাকলে প্রাণঘাতী হাইপোগ্লাইসেমিয়া (ব্লাড সুগার ৭০ mg/dL এর নিচে নামা) ঘটে।",
+        "effect_en": "Skipping carbohydrate intake or alcohol consumption without food precipitates severe iatrogenic hypoglycemia.",
+        "action": "strictly_avoid_fasting_mismatch"
       }
     ]
   }

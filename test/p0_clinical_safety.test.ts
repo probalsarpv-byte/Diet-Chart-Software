@@ -2,7 +2,9 @@ import { calculateAnthropometrics } from '../src/engine/anthropometrics';
 import { analyzeFunctionalLabs } from '../src/engine/labAnalyzer';
 import { resolveConflicts } from '../src/engine/conflictResolver';
 import { evaluateDNIAndTimeline, checkSupplementOverlaps } from '../src/engine/dniEngine';
-import { buildAutoScaledDietChart, selectSafeMealCandidate, generateExchangesForFood } from '../src/engine/mealScaler';
+import { buildAutoScaledDietChart, selectSafeMealCandidate, generateExchangesForFood, foodBelongsToCategory } from '../src/engine/mealScaler';
+import { extractFoodNutrientMeasurement } from '../src/engine/r8/foodFoundation';
+import { calculateServingCostFromPrice } from '../src/engine/r9/priceNormalization';
 import { advanceToNextPhase, recordFollowUpVisit, compareLongitudinalProgress } from '../src/engine/phaseProgression';
 import foodsData from '../src/data/foods.json';
 import medsData from '../src/data/medicines.json';
@@ -424,12 +426,12 @@ console.log("\n13. New Patient Neutral Initialization Test");
   assert(freshCalc.target_calories >= freshCalc.bmr_safe_calorie_floor, "Energy floor calculation operates on neutral patient");
 }
 
-// TEST 14: Food Database V6 Data Integrity & Missing vs Zero
-console.log("\n14. Food Database V6 Data Integrity & Missing vs Zero");
+// TEST 14: Food Database V6 + USDA/IFCT Enrichment Integrity & Missing vs Zero
+console.log("\n14. Food Database V6 + USDA/IFCT Enrichment Integrity & Missing vs Zero");
 {
   assert(allFoods.length === 381, "All 381 Bangladeshi foods preserved in database");
   
-  let nullKcal = 0, zeroKcal = 0, nullK = 0, zeroK = 0, hasP = 0, nullP = 0;
+  let nullKcal = 0, zeroKcal = 0, nullK = 0, zeroK = 0, hasP = 0;
   allFoods.forEach(f => {
     if (f.per_100g.kcal === null) nullKcal++;
     else if (f.per_100g.kcal === 0) zeroKcal++;
@@ -438,14 +440,58 @@ console.log("\n14. Food Database V6 Data Integrity & Missing vs Zero");
     else if (f.micronutrients?.potassium_mg === 0) zeroK++;
 
     if (f.micronutrients?.phosphorus_mg !== null && f.micronutrients?.phosphorus_mg !== undefined) hasP++;
-    else nullP++;
   });
 
-  assert(nullKcal === 29, `Missing energy strictly preserved as null (found ${nullKcal}, expected 29; never 0)`);
-  assert(zeroKcal === 1, `Documented numerical zero energy preserved (found ${zeroKcal}, expected 1)`);
-  assert(nullK === 63, `Missing potassium strictly preserved as null (found ${nullK}, expected 63; never 0)`);
-  assert(zeroK === 6, `Documented numerical zero potassium preserved (found ${zeroK}, expected 6)`);
-  assert(hasP === 318, `Phosphorus integrated for 318 foods from FCTB V6 (found ${hasP}, expected 318)`);
+  assert(nullKcal === 3, `Unmeasured endemic fish energy strictly preserved as null (found ${nullKcal}, expected 3; never 0)`);
+  assert(zeroKcal === 2, `Documented numerical zero energy preserved (Water + Salt: found ${zeroKcal}, expected 2)`);
+  assert(nullK === 6, `Unmeasured rare endemic plant/fish potassium preserved as null (found ${nullK}, expected 6; never 0)`);
+  assert(zeroK === 8, `Documented numerical zero potassium preserved (found ${zeroK}, expected 8)`);
+  assert(hasP === 375, `Phosphorus covered for 375 foods via FCTB V6 + USDA/IFCT (found ${hasP}, expected 375)`);
+
+  // Functional Nutrition Ghee dual-group & clean categories
+  const cowGhee = allFoods.find(f => f.id === 'f_13_0004');
+  const vegGhee = allFoods.find(f => f.id === 'f_13_0005');
+  const soyMilk = allFoods.find(f => f.id === 'f_14_0005');
+  const goatMilk = allFoods.find(f => f.id === 'f_12_0010');
+  const eggRaw = allFoods.find(f => f.id === 'f_11_0001');
+  const bakingPowder = allFoods.find(f => f.id === 'f_15_0001');
+  assert(Boolean(cowGhee && cowGhee.category === 'fat_oil' && foodBelongsToCategory(cowGhee, 'dairy')), "Cow Ghee belongs to fat_oil primary and dairy secondary group");
+  assert(Boolean(vegGhee && vegGhee.category === 'fat_oil' && !foodBelongsToCategory(vegGhee, 'dairy') && vegGhee.tags.includes('trans_fat')), "Vegetable ghee separated from dairy and tagged trans_fat");
+  assert(Boolean(soyMilk && soyMilk.per_100g.protein_g !== null && soyMilk.per_100g.protein_g < 10), "Soy milk PDF macro shift fixed cleanly");
+  assert(Boolean(goatMilk && goatMilk.category === 'dairy' && goatMilk.raw_to_cooked_ratio === 1), "Goat milk fixed to dairy category & 1:1 ratio");
+  assert(Boolean(eggRaw?.micronutrients?.potassium_mg && eggRaw?.micronutrients?.phosphorus_mg && eggRaw?.nutrient_provenance?.supplemented_source), "Eggs enriched with USDA K/P/B12 + provenance");
+  assert(Boolean(bakingPowder && (bakingPowder.micronutrients?.phosphorus_mg ?? 0) > 1000 && bakingPowder.category === 'condiment'), "Baking powder enriched with USDA phosphorus additive load");
+
+  // R8 Vitamin K, B12 & Saturated Fat extraction + Medicine Separation + Liquid L Pricing
+  const spinach = allFoods.find(f => f.id === 'f_04_0025');
+  assert(Boolean(spinach && extractFoodNutrientMeasurement(spinach, 'vitamin_k').value !== null), "R8 Vitamin K measurement extracts cleanly");
+  assert(Boolean(eggRaw && extractFoodNutrientMeasurement(eggRaw, 'vitamin_b12').value !== null), "R8 Vitamin B12 measurement extracts cleanly");
+  assert(Boolean(cowGhee && extractFoodNutrientMeasurement(cowGhee, 'saturated_fat').value !== null), "R8 Saturated fat measurement extracts cleanly");
+
+  const diuretics = allMeds.find(m => m.id === 'med_diuretics');
+  const warfarin = allMeds.find(m => m.id === 'med_warfarin');
+  const insulinMed = allMeds.find(m => m.id === 'med_insulin');
+  assert(Boolean(diuretics && !diuretics.generic_name.includes('Spironolactone') && !diuretics.food_interactions.some(fi => fi.action === 'caution_hyperkalemia')), "Loop/Thiazide diuretics cleanly separated from Spironolactone");
+  assert(Boolean(warfarin && insulinMed), "Warfarin and Insulin medication intelligence entries present");
+
+  const mustardOil = allFoods.find(f => f.id === 'f_13_0008');
+  const oilServing = calculateServingCostFromPrice({
+    food: mustardOil,
+    prescribed_edible_g: 15,
+    resolved_price: {
+      food_id: 'f_13_0008',
+      resolved_price_bdt_per_kg_or_unit: 320,
+      purchase_unit: 'L',
+      is_midpoint_estimate: false,
+      resolution_tier: 'verified_national_reference',
+      freshness_status: 'fresh',
+      baseline_tier: 'moderate',
+      dynamic_tier: 'current_moderate',
+      source_name: 'TCB',
+      effective_scope: 'national_dhaka'
+    }
+  });
+  assert(oilServing.is_available && oilServing.serving_cost_bdt !== null && Math.abs(oilServing.serving_cost_bdt - 5.22) < 0.05, `Liquid 'L' mustard oil cost normalized using 0.92 g/mL density (got ${oilServing.serving_cost_bdt})`);
 }
 
 // TEST 15: MediNutrition Medicine Search & Brand Resolution

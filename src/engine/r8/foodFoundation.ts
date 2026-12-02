@@ -8,7 +8,21 @@
  */
 
 import foodsJson from '../../data/foods.json';
-import { FoodItem } from '../../types';
+import { FoodCategory, FoodItem } from '../../types';
+
+/**
+ * Checks whether a food belongs to a requested FoodCategory via its primary category
+ * or cross-listed functional nutrition secondary_categories (e.g. Cow Ghee in both 'fat_oil' & 'dairy').
+ */
+export function foodBelongsToCategory(
+  food: Pick<FoodItem, 'category' | 'secondary_categories'>,
+  category: FoodCategory | string
+): boolean {
+  return (
+    food.category === category ||
+    Boolean(food.secondary_categories?.includes(category as FoodCategory))
+  );
+}
 import {
   R8CanonicalNutrientDefinition,
   R8ComputedNutrientSubtotal,
@@ -80,6 +94,21 @@ export const R8_CANONICAL_NUTRIENTS: R8CanonicalNutrientDefinition[] = [
     established_functions_bn: 'কোষ ঝিল্লি গঠন ও ভিটামিন এ, ডি, ই, কে শোষণে সহায়ক।',
     relevant_lab_markers: ['triglycerides', 'total_cholesterol', 'ldl', 'hdl'],
     relevant_systems: ['transport', 'assimilation'],
+    evidence_ids: ['EVID_AHA_ACC_LIPIDS']
+  },
+  {
+    canonical_id: 'saturated_fat',
+    r7_nutrient_id: 'saturated_fat',
+    group: 'fatty_acid',
+    label_en: 'Saturated Fat',
+    label_bn: 'সম্পৃক্ত চর্বি (স্যাচুরেটেড ফ্যাট)',
+    canonical_unit: 'g',
+    supported_units: ['g', 'mg'],
+    food_json_key: 'saturated_fat_g',
+    established_functions_en: 'Long-chain saturated fatty acids modulating hepatic LDL-receptor clearance; guide moderation in dyslipidemia/NAFLD.',
+    established_functions_bn: 'অতিরিক্ত গ্রহণ এলডিএল কোলেস্টেরল বাড়াতে পারে; কার্ডিওমেটাবলিক ও ফ্যাটি লিভার রোগে মাত্রা পর্যবেক্ষণ জরুরি।',
+    relevant_lab_markers: ['ldl', 'total_cholesterol', 'triglycerides'],
+    relevant_systems: ['transport', 'energy'],
     evidence_ids: ['EVID_AHA_ACC_LIPIDS']
   },
   {
@@ -333,6 +362,7 @@ export const R8_CANONICAL_NUTRIENTS: R8CanonicalNutrientDefinition[] = [
     label_bn: 'ভিটামিন কে',
     canonical_unit: 'mcg',
     supported_units: ['mcg', 'mg'],
+    food_json_key: 'vitamin_k_mcg',
     established_functions_en: 'Gamma-carboxylation of coagulation factors (II, VII, IX, X) and osteocalcin; maintain consistent intake on warfarin.',
     established_functions_bn: 'রক্ত জমাট বাঁধা ও হাড়ের প্রোটিন সক্রিয়করণে ভূমিকা; ওয়ারফারিন সেবনে দৈনিক সমতা জরুরি।',
     relevant_systems: ['transport', 'structural_integrity'],
@@ -418,6 +448,7 @@ export const R8_CANONICAL_NUTRIENTS: R8CanonicalNutrientDefinition[] = [
     label_bn: 'ভিটামিন বি১২',
     canonical_unit: 'mcg',
     supported_units: ['mcg', 'mg'],
+    food_json_key: 'vitamin_b12_mcg',
     established_functions_en: 'Methionine synthase and methylmalonyl-CoA mutase cofactor; essential for myelin and erythropoiesis.',
     established_functions_bn: 'স্নায়ু আবরণী ও লোহিত রক্তকণিকা গঠনে অপরিহার্য; কেবল প্রাণিজ/ফার্মেন্টেড/ফর্টিফাইড উৎসে মেলে।',
     relevant_lab_markers: ['vitamin_b12', 'homocysteine', 'hemoglobin'],
@@ -452,6 +483,8 @@ const NUTRIENT_ALIAS_MAP: Record<string, string> = {
   carbohydrate: 'available_carbohydrate',
   carbohydrates: 'available_carbohydrate',
   fat_g: 'total_fat',
+  saturated_fat_g: 'saturated_fat',
+  sat_fat: 'saturated_fat',
   energy_kcal: 'energy',
   fiber_g: 'dietary_fiber',
   fiber: 'dietary_fiber',
@@ -467,6 +500,8 @@ const NUTRIENT_ALIAS_MAP: Record<string, string> = {
   vitamin_d_mcg: 'vitamin_d',
   vitamin_d3: 'vitamin_d',
   vitamin_e_mg: 'vitamin_e',
+  vitamin_k_mcg: 'vitamin_k',
+  vit_k: 'vitamin_k',
   thiamin_mg: 'thiamin',
   b1: 'thiamin',
   riboflavin_mg: 'riboflavin',
@@ -477,6 +512,7 @@ const NUTRIENT_ALIAS_MAP: Record<string, string> = {
   b6: 'vitamin_b6',
   folate_mcg: 'folate',
   b9: 'folate',
+  vitamin_b12_mcg: 'vitamin_b12',
   b12: 'vitamin_b12',
   vitamin_c_mg: 'vitamin_c',
   ascorbic_acid: 'vitamin_c'
@@ -583,7 +619,9 @@ export function deriveFoodMetadataExtension(food: FoodItem): R8FoodMetadataExten
   return {
     food_id: food.id,
     source_database_id: food.code || food.id,
-    source_version: 'FCTB-V6-2013-SHUDDHO',
+    source_version: food.nutrient_provenance?.supplemented_source
+      ? 'FCTB-V6-2013+USDA-IFCT-SHUDDHO'
+      : 'FCTB-V6-2013-SHUDDHO',
     food_state: state,
     measurement_basis: 'per_100g_edible',
     regional_aliases_bn: [food.name_bn],
@@ -623,6 +661,12 @@ export function extractFoodNutrientMeasurement(
   const rawVal =
     def.food_json_key in macroDict ? macroDict[def.food_json_key] : microDict[def.food_json_key];
 
+  const provenanceSource =
+    food.nutrient_provenance?.supplemented_source &&
+    food.nutrient_provenance.supplemented_fields?.includes(def.food_json_key)
+      ? `${food.nutrient_provenance.baseline_source} [${food.nutrient_provenance.supplemented_source}]`
+      : food.source_reference || 'FCTB V6';
+
   if (rawVal === null || rawVal === undefined || !Number.isFinite(rawVal) || rawVal < 0) {
     return {
       canonical_nutrient_id: cid,
@@ -631,7 +675,7 @@ export function extractFoodNutrientMeasurement(
       quality: 'missing_unknown',
       basis: meta.measurement_basis,
       food_state: meta.food_state,
-      source: food.source_reference || 'FCTB V6'
+      source: provenanceSource
     };
   }
 
@@ -643,7 +687,7 @@ export function extractFoodNutrientMeasurement(
     quality,
     basis: meta.measurement_basis,
     food_state: meta.food_state,
-    source: food.source_reference || 'FCTB V6'
+    source: provenanceSource
   };
 }
 
