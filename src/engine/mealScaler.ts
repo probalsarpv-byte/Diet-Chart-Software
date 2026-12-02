@@ -233,12 +233,29 @@ export function selectSafeMealCandidate(
     return false;
   };
 
+  const isSuitableForRequestedCategory = (f: FoodItem): boolean => {
+    const nm = `${f.name_en} ${f.name_bn}`.toLowerCase();
+    if (category === 'protein') {
+      if (nm.includes(' oil') || nm.startsWith('oil') || nm.includes('cod liver') || nm.includes('ghee') || nm.includes('butter')) {
+        return false;
+      }
+      if (f.per_100g.protein_g == null || f.per_100g.protein_g < 5 || f.per_100g.kcal == null) {
+        return false;
+      }
+    }
+    if (category === 'grain') {
+      if (f.per_100g.carbs_g == null || f.per_100g.carbs_g < 10) return false;
+    }
+    return true;
+  };
+
   // 1. Try finding in GREEN foods matching preferred keywords
   for (const kw of preferredKeywords) {
     const match = greenFoods.find(f => 
       f.category === category && 
       !redIds.has(f.id) &&
       !isExcludedByPreference(f) &&
+      isSuitableForRequestedCategory(f) &&
       (f.name_en.toLowerCase().includes(kw) || f.name_bn.toLowerCase().includes(kw) || f.id.toLowerCase().includes(kw))
     );
     if (match) {
@@ -250,7 +267,8 @@ export function selectSafeMealCandidate(
   const anyGreen = greenFoods.find(f => 
     f.category === category && 
     !redIds.has(f.id) && 
-    !isExcludedByPreference(f)
+    !isExcludedByPreference(f) &&
+    isSuitableForRequestedCategory(f)
   );
   if (anyGreen) {
     return { food: anyGreen, trafficStatus: 'GREEN' };
@@ -262,6 +280,7 @@ export function selectSafeMealCandidate(
       f.category === category && 
       !redIds.has(f.id) &&
       !isExcludedByPreference(f) &&
+      isSuitableForRequestedCategory(f) &&
       (f.name_en.toLowerCase().includes(kw) || f.name_bn.toLowerCase().includes(kw) || f.id.toLowerCase().includes(kw))
     );
     if (match) {
@@ -273,7 +292,8 @@ export function selectSafeMealCandidate(
   const anyYellow = yellowFoods.find(f => 
     f.category === category && 
     !redIds.has(f.id) && 
-    !isExcludedByPreference(f)
+    !isExcludedByPreference(f) &&
+    isSuitableForRequestedCategory(f)
   );
   if (anyYellow) {
     return { food: anyYellow, trafficStatus: 'YELLOW' };

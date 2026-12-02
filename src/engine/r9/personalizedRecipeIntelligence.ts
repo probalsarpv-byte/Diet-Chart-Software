@@ -1252,11 +1252,13 @@ export function validatePatientRecipeAuthorization(options: {
     }
     // Verify EVERY non-water recipe ingredient & scaled portion belongs to the authorized flexible rules
     const scaleToPatient = prescribed / baseServings;
+    // E07: Aggregate repeated ingredient food_id quantities FIRST and validate against Flexible rules + mutual exclusivity
     const candidateRules = record.linked_meal_id
       ? flexiblePrescription.meal_rules.filter(r => r.meal_slot === record.linked_meal_id)
       : flexiblePrescription.meal_rules;
     const allowedOptions = candidateRules.flatMap(r => r.authorized_options);
-    const scaledRecipeAuthorizedOptions: typeof allowedOptions = [];
+
+    const aggregatedByFoodId = new Map<string, { food: FoodItem; totalScaledG: number; optMatch: typeof allowedOptions[number] }>();
     for (let idx = 0; idx < record.recipe.ingredients.length; idx++) {
       const ing = record.recipe.ingredients[idx];
       const f = foodMap.get(ing.food_id)!;
@@ -1266,29 +1268,74 @@ export function validatePatientRecipeAuthorization(options: {
       if (!optMatch) {
         return { ok: false, reason: `Ingredient "${f.name_en}" is not authorized within the linked Flexible Prescription.` };
       }
-      if (scaledG > optMatch.max_portion_g + 0.01) {
+      const prev = aggregatedByFoodId.get(ing.food_id);
+      if (prev) {
+        prev.totalScaledG += scaledG;
+      } else {
+        aggregatedByFoodId.set(ing.food_id, { food: f, totalScaledG: scaledG, optMatch });
+      }
+    }
+
+    const usedExclusiveGroups = new Set<string>();
+    const recipeFixedOptions: typeof allowedOptions = [];
+    for (const { food: f, totalScaledG, optMatch } of aggregatedByFoodId.values()) {
+      if (totalScaledG <= 0) {
         return {
           ok: false,
-          reason: `Ingredient "${f.name_en}" scaled weight (${scaledG.toFixed(1)}g) exceeds Flexible Prescription maximum (${optMatch.max_portion_g}g).`,
+          reason: `Aggregated ingredient "${f.name_en}" scaled weight (${totalScaledG.toFixed(1)}g) must be positive.`,
         };
       }
-      scaledRecipeAuthorizedOptions.push({
+      if (totalScaledG > optMatch.max_portion_g + 0.01) {
+        return {
+          ok: false,
+          reason: `Aggregated ingredient "${f.name_en}" scaled weight (${totalScaledG.toFixed(1)}g) exceeds Flexible Prescription maximum (${optMatch.max_portion_g}g).`,
+        };
+      }
+      if (optMatch.mutually_exclusive_group) {
+        if (usedExclusiveGroups.has(optMatch.mutually_exclusive_group)) {
+          return {
+            ok: false,
+            reason: `Recipe combines multiple mutually exclusive options in group "${optMatch.mutually_exclusive_group}".`,
+          };
+        }
+        usedExclusiveGroups.add(optMatch.mutually_exclusive_group);
+      }
+      // Preserve original food_group_key and mutually_exclusive_group faithfully!
+      recipeFixedOptions.push({
         ...optMatch,
-        raw_weight_g: scaledG,
-        max_portion_g: scaledG,
-        mutually_exclusive_group: `recipe_ing_${idx}_${ing.food_id}`,
+        raw_weight_g: Math.round(totalScaledG * 10) / 10,
+        max_portion_g: Math.round(totalScaledG * 10) / 10,
       });
     }
 
-    // W09-A: Validate FULL selection-space combinations with remaining Flexible meal slots (cartesian / envelope check, allowNarrowing: false)
-    if (scaledRecipeAuthorizedOptions.length > 0 && flexiblePrescription.meal_rules.length > 0) {
+    // E07: Validate FULL selection-space combinations preserving original required groups & non-recipe groups!
+    if (recipeFixedOptions.length > 0 && flexiblePrescription.meal_rules.length > 0) {
       const targetSlotId = record.linked_meal_id || flexiblePrescription.meal_rules[0].meal_slot;
       const simulatedRules = flexiblePrescription.meal_rules.map(rule => {
         if (rule.meal_slot !== targetSlotId) return rule;
+        const fixedFoodGroups = new Set(recipeFixedOptions.map(o => o.food_group_key));
+        // Keep unchosen required group options (while locking any group/exclusive-group covered by the recipe)
+        const preservedRemainingOptions = rule.authorized_options.filter(
+          o =>
+            (!o.mutually_exclusive_group || !usedExclusiveGroups.has(o.mutually_exclusive_group)) &&
+            !fixedFoodGroups.has(o.food_group_key)
+        );
+        const mergedOptions = [...recipeFixedOptions, ...preservedRemainingOptions];
+        const ruleMissingGroups = (rule.required_food_groups_en || []).filter(
+          req => !mergedOptions.some(o => o.food_group_key === req)
+        );
+        if (ruleMissingGroups.length > 0) {
+          // Preserve original required groups so validateFlexibleSelectionSpace detects missing required groups honestly
+          return {
+            ...rule,
+            required_food_groups_en: rule.required_food_groups_en,
+            authorized_options: mergedOptions,
+          };
+        }
         return {
           ...rule,
-          required_food_groups_en: Array.from(new Set(scaledRecipeAuthorizedOptions.map(o => o.food_group_key))),
-          authorized_options: scaledRecipeAuthorizedOptions,
+          required_food_groups_en: rule.required_food_groups_en,
+          authorized_options: mergedOptions,
         };
       });
       const selectionEnvelopeCheck = validateFlexibleSelectionSpace({
@@ -1723,6 +1770,34 @@ export function recoverPendingRecipeTransaction(
     };
   }
 
+  if (journal.status === 'prepared') {
+    // E07: Check if the commit ACTUALLY succeeded cleanly across all storage keys and only the trailing marker cleanup failed!
+    const livePlan = journal.after.plan ? storage.getItem<WeeklyDietPlan>(journal.plan_key) : null;
+    const liveHist = storage.getItem<R9PatientRecipeRecord[]>(journal.history_key);
+    const liveFlex = journal.flex_key ? storage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>(journal.flex_key) : undefined;
+    const afterPlanOk = journal.after.plan === null || Boolean(
+      livePlan &&
+      livePlan.plan_id === journal.after.plan.plan_id &&
+      livePlan.version === journal.after.plan.version &&
+      computeDietChartSignature(livePlan) === computeDietChartSignature(journal.after.plan)
+    );
+    const afterHistOk = Array.isArray(liveHist) && JSON.stringify(liveHist) === JSON.stringify(journal.after.history);
+    const afterFlexOk = !journal.flex_key || JSON.stringify(liveFlex) === JSON.stringify(journal.after.flexible_rx_map);
+
+    if (afterPlanOk && afterHistOk && afterFlexOk) {
+      storage.removeItem(PENDING_RECIPE_TX_KEY);
+      storage.removeItem(getRecipeRecoveryFlagKey(journal.patient_id, journal.visit_id));
+      return {
+        recovered: true,
+        recoveredForActiveContext: matchesActiveContext,
+        recoveryRequired: false,
+        restoredPlan: matchesActiveContext ? (livePlan || null) : undefined,
+        restoredHistory: matchesActiveContext ? (liveHist || []) : undefined,
+        restoredFlexibleRxMap: matchesActiveContext ? (liveFlex ?? null) : undefined,
+      };
+    }
+  }
+
   const rb = rollbackJournaledRecipeTransaction(storage, journal, 'Crash/reload recovery of pending recipe transaction');
   if (rb.rolledBack) {
     // W09-B Strict (patientId, visitId) isolation: recover another patient/visit's journal to STORAGE ONLY, never inject into active React workspace state!
@@ -1860,10 +1935,18 @@ export function executeAtomicRecipeApplicationTransaction(options: {
 
   const histWrote = storage.setItem(RECIPE_HISTORY_STORAGE_KEY, nextHistory);
   const rbHist = histWrote ? storage.getItem<R9PatientRecipeRecord[]>(RECIPE_HISTORY_STORAGE_KEY) : null;
+  const expectedRec = nextHistory.find(r => r.history_id === expectedRecordId && r.patient_id === patientId && r.visit_id === visitId);
   const histMatches = Boolean(
     Array.isArray(rbHist) &&
-      rbHist.length === nextHistory.length &&
-      rbHist.some(r => r.history_id === expectedRecordId && r.patient_id === patientId && r.visit_id === visitId)
+      JSON.stringify(rbHist) === JSON.stringify(nextHistory) &&
+      expectedRec &&
+      rbHist.some(
+        r =>
+          r.history_id === expectedRecordId &&
+          r.recipe_version === expectedRec.recipe_version &&
+          r.authorized_recipe_fingerprint === expectedRec.authorized_recipe_fingerprint &&
+          r.linked_meal_id === expectedRec.linked_meal_id
+      )
   );
   if (!histWrote || !histMatches) {
     const rb = rollbackJournaledRecipeTransaction(storage, journal, 'Patient Recipe History persistence verification failed.');

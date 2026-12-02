@@ -103,6 +103,9 @@ export interface ExerciseItem {
   stop_conditions_bn: string[];
   contraindications: string[];
   clinician_notes?: string;
+  glucose_monitoring_required?: boolean;
+  hypoglycemia_rescue_precaution_verified?: boolean;
+  medical_clearance_verified?: boolean;
   approval_status: 'draft' | 'approved' | 'review_required' | 'contraindicated';
 }
 
@@ -159,12 +162,14 @@ export interface HydrationEvent {
   instructions_en: string;
   instructions_bn: string;
   meal_relation: 'waking' | 'pre_meal' | 'post_meal' | 'between_meals' | 'exercise_session' | 'bedtime';
+  linked_diet_item_id?: string;
 }
 
 export interface HydrationProtocol {
   baseline_fluid_target_ml: number;
   clinician_fluid_limit_ml?: number;
   is_restricted: boolean;
+  includes_dietary_fluids?: boolean;
   restriction_reason_en?: string;
   restriction_reason_bn?: string;
   requires_individualized_fluid_review?: boolean;

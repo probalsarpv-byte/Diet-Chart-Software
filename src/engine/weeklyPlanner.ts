@@ -692,7 +692,10 @@ export function generateMealsForDay(
   const adminEvents = insulinCtx.regimen_context.administration_events || [];
   const mealCarbContract = effectiveR5Contract.meal_carbohydrate_targets;
   const requiresConsistentMeals =
-    insulinCtx.has_insulin || diabetesMedRisk.meal_carbohydrate_consistency_required;
+    insulinCtx.has_insulin ||
+    diabetesMedRisk.active_classes.includes('sulfonylurea') ||
+    diabetesMedRisk.active_classes.includes('meglitinide') ||
+    insulinCtx.regimen_context.is_fixed_meal_dosing;
   const snackIndicatedByMeds = Boolean(mealCarbContract?.evening_snack?.clinically_indicated_snack);
 
   // 2. Determine Meal Structure
@@ -1364,9 +1367,19 @@ export function buildDayPlan(
     dayStructure = '3_meals';
   }
 
-  const plannedFastingHours = (dayStructure === 'intermittent_fasting_16_8' || dayFastingCfg.isPrescribedFasting)
-    ? (dayFastingCfg.isPrescribedFasting ? dayFastingCfg.plannedFastingHours : 16)
-    : 0;
+  const isCircadian12_12Allowed =
+    dayFastingCfg.isPrescribedFasting &&
+    dayFastingCfg.plannedFastingHours > 0 &&
+    dayFastingCfg.plannedFastingHours <= 12 &&
+    !dayFastingCfg.spansMidnight &&
+    !evaluateFastingEligibility(patient, dayFastingCfg.plannedFastingHours, effectiveDate).eligibility.requires_medication_rescheduling;
+
+  const plannedFastingHours =
+    dayStructure === 'intermittent_fasting_16_8'
+      ? (dayFastingCfg.isPrescribedFasting ? dayFastingCfg.plannedFastingHours : 16)
+      : isCircadian12_12Allowed
+      ? dayFastingCfg.plannedFastingHours
+      : 0;
 
   // Evaluate clinical safety & date-specific fasting/cycle eligibility for this day's meals
   const fastingCheck = evaluateFastingEligibility(patient, plannedFastingHours, effectiveDate);
@@ -1449,7 +1462,7 @@ export function buildDayPlan(
   }
 
   // Fasting Schedule Metadata (P1-006 + R9.1-D/E05: Dynamic eating windows, date-specific cycle context, supervision gating & planned vs scheduled vs completed separation)
-  const isFastingDay = dayStructure === 'intermittent_fasting_16_8' || (dayFastingCfg.isPrescribedFasting && plannedFastingHours > 0);
+  const isFastingDay = plannedFastingHours > 0;
   const prescribedWindowStart = dayFastingCfg.eatingWindowStart || '12:00 PM';
   const prescribedWindowEnd = dayFastingCfg.eatingWindowEnd || '08:00 PM';
   const cycleCtx = evaluateMenstrualCycleNutritionContext(patient, effectiveDate);
@@ -1635,9 +1648,17 @@ export function recalculateDayPlan(
   const dayDateObj = new Date(`${dayCalendarDate}T12:00:00Z`);
   const effectiveDate = Number.isNaN(dayDateObj.getTime()) ? new Date() : dayDateObj;
   const dayFastingCfg = resolvePatientDayFastingConfig(patient, day.day_number, dayCalendarDate);
+  const isCircadian12_12Allowed =
+    dayFastingCfg.isPrescribedFasting &&
+    dayFastingCfg.plannedFastingHours > 0 &&
+    dayFastingCfg.plannedFastingHours <= 12 &&
+    !dayFastingCfg.spansMidnight &&
+    !evaluateFastingEligibility(patient, dayFastingCfg.plannedFastingHours, effectiveDate).eligibility.requires_medication_rescheduling;
   const plannedFastingHours =
-    dayStructure === 'intermittent_fasting_16_8' || dayFastingCfg.isPrescribedFasting
+    dayStructure === 'intermittent_fasting_16_8'
       ? (day.fasting_schedule?.planned_fasting_hours ?? (dayFastingCfg.isPrescribedFasting ? dayFastingCfg.plannedFastingHours : 16))
+      : isCircadian12_12Allowed
+      ? dayFastingCfg.plannedFastingHours
       : 0;
   const safetyEval = validateInterventionPlan(patient, day.meals, allFoods, { plannedFastingHours });
   const slotErrors = day.meals.flatMap(m => m.slot_errors || []);
@@ -1682,7 +1703,7 @@ export function recalculateDayPlan(
 
   const fastingCheck = evaluateFastingEligibility(patient, plannedFastingHours, effectiveDate);
   const isFastingContraindicated = !fastingCheck.eligibility.is_eligible_for_fasting || fastingCheck.safetyResults.some(r => r.decision === 'HARD_STOP');
-  const isFastingDay = dayStructure === 'intermittent_fasting_16_8' || (dayFastingCfg.isPrescribedFasting && plannedFastingHours > 0);
+  const isFastingDay = plannedFastingHours > 0;
   const cycleCtx = evaluateMenstrualCycleNutritionContext(patient, effectiveDate);
 
   const prescribedWindowStart = day.fasting_schedule?.eating_window_start || dayFastingCfg.eatingWindowStart || '12:00 PM';
@@ -2418,26 +2439,41 @@ export function evaluateWeeklyPlanClinicalSafety(
       }
     }
 
-    // R9.1 W26-W29: Insulin / Hypoglycemic Secretagogue Carbohydrate Consistency Check (when no specific insulin event already caught it)
-    if (effectiveR5Contract?.nutrient_constraints?.carbohydrate_consistency_required || effectiveR5Contract?.insulin_regimen?.active) {
+    // R9.1 W26-W29: Insulin / Hypoglycemic Secretagogue Carbohydrate Consistency & SGLT2i euDKA Check
+    const activeMedClasses = effectiveR5Contract?.diabetes_medications_risk?.active_classes || [];
+    const hasAcuteHypoMed =
+      Boolean(effectiveR5Contract?.insulin_regimen?.active) ||
+      activeMedClasses.includes('sulfonylurea') ||
+      activeMedClasses.includes('meglitinide');
+    const hasSglt2Only = activeMedClasses.includes('sglt2_inhibitor') && !hasAcuteHypoMed;
+
+    if (hasAcuteHypoMed || (hasSglt2Only && (dayFastingHours > 14 || (day.summary?.carbs_g || 0) < 60))) {
       const breakfastSlot = mealsByType.get('breakfast');
       const lunchSlot = mealsByType.get('lunch');
       const dinnerSlot = mealsByType.get('dinner');
-      if (!breakfastSlot && (effectiveR5Contract.insulin_regimen?.fasting_contraindicated || effectiveR5Contract.diabetes_medications_risk?.prolonged_fasting_contraindicated)) {
+      if (hasSglt2Only && (dayFastingHours > 14 || (day.summary?.carbs_g || 0) < 60)) {
+        const msg = `Day ${day.day_number}: SGLT2i euglycemic DKA hazard — fasting (${dayFastingHours}h) >14h or total CHO (${day.summary?.carbs_g || 0}g) <60g is blocked.`;
+        dayNotes.push(msg);
+        if (!unresolvedHardStops.includes(msg)) {
+          unresolvedHardStops.push(msg);
+        }
+      } else if (hasAcuteHypoMed && !breakfastSlot && (effectiveR5Contract?.insulin_regimen?.fasting_contraindicated || effectiveR5Contract?.diabetes_medications_risk?.prolonged_fasting_contraindicated)) {
         const msg = `Day ${day.day_number}: Breakfast omitted despite active insulin/secretagogue therapy requiring consistent carbohydrate coverage.`;
         dayNotes.push(msg);
         if (!unresolvedHardStops.includes(msg)) {
           unresolvedHardStops.push(msg);
         }
-      } else if ((breakfastSlot && (breakfastSlot.meal_carbs_g || 0) < 10) || (lunchSlot && (lunchSlot.meal_carbs_g || 0) < 10) || (dinnerSlot && (dinnerSlot.meal_carbs_g || 0) < 10)) {
+      } else if (hasAcuteHypoMed && ((breakfastSlot && (breakfastSlot.meal_carbs_g || 0) < 10) || (lunchSlot && (lunchSlot.meal_carbs_g || 0) < 10) || (dinnerSlot && (dinnerSlot.meal_carbs_g || 0) < 10))) {
         const msg = `Day ${day.day_number}: Main meal has very low carbohydrate content (<10g) while on hypoglycemic/insulin therapy; verify prandial dose & carb match.`;
         dayNotes.push(msg);
-        if (effectiveR5Contract.insulin_regimen?.carbohydrate_consistency_mandate || effectiveR5Contract.diabetes_medications_risk?.sulfonylurea_or_glinide_present) {
+        if (effectiveR5Contract?.insulin_regimen?.carbohydrate_consistency_mandate || activeMedClasses.includes('sulfonylurea') || activeMedClasses.includes('meglitinide')) {
           if (!unresolvedHardStops.includes(msg)) {
             unresolvedHardStops.push(msg);
           }
         }
       }
+    } else if (hasSglt2Only && dayFastingHours > 0) {
+      dayNotes.push(`Day ${day.day_number}: SGLT2i active with <=14h supervised window — confirm clinician supervision, hydration, and ketone monitoring prior to approval.`);
     }
 
     let dayDecision: 'SAFE' | 'CLINICAL_REVIEW_REQUIRED' | 'HARD_STOP' = 'SAFE';

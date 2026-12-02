@@ -422,4 +422,300 @@ describe('R9.1-E Part 1 — Remaining R9 Fixes (W09) & Cross-Protocol Final Safe
     assert.equal(releaseCheck.isEligible, false);
     assert.ok(releaseCheck.blockingReasons.some(r => r.includes('4.0h') || r.includes('Magnesium') || r.includes('fluid ceiling')));
   });
+
+  it('4. E06: Unknown elemental dose is never coerced to 0, pediatric UL applies, structured exercise flags & dietary fluid deduplication work cleanly', () => {
+    const toddlerPatient = makePatient({
+      id: 'pat_e06_toddler',
+      age: 3,
+      population_group: 'pediatric',
+      weight_kg: 14,
+      height_cm: 95,
+      fluid_prescription: {
+        patient_id: 'pat_e06_toddler',
+        total_fluid_limit_ml: 1200,
+        is_restricted: true,
+        accounting: {
+          plain_water_ml: 700,
+          functional_drinks_ml: 0,
+          beverages_tea_coffee_ml: 0,
+          milk_dairy_liquids_ml: 400,
+          soups_liquid_foods_ml: 100,
+          oral_nutrition_supplements_ml: 0
+        },
+        total_prescribed_ml: 1200,
+        clinical_rationale: 'Pediatric fluid restriction'
+      },
+      medication_records: [
+        {
+          id: 'med_levo_bed',
+          generic_name: 'Levothyroxine',
+          route: 'Oral',
+          administration_times: ['22:00'], // Harmless relative to 08:00 AM breakfast, collides with 22:30 Calcium!
+          is_timing_unknown: false,
+          status: 'active'
+        },
+        {
+          id: 'med_glargine',
+          generic_name: 'Insulin Glargine',
+          route: 'Subcutaneous',
+          administration_times: ['21:30'],
+          is_timing_unknown: false,
+          status: 'active'
+        }
+      ] as any
+    });
+
+    const baseDraft = generateAutomaticProtocolDraft(toddlerPatient);
+    // 1) Unknown elemental dose MUST fail instead of coercing to 0; 90 mg Mg exceeds toddler age-3 UL (65 mg)!
+    const gateUnknownAndPediatric = evaluateCrossProtocolSafetyGate({
+      patient: toddlerPatient,
+      weeklyDietPlan: {
+        plan_id: 'p_e06',
+        patient_id: toddlerPatient.id,
+        visit_id: 'vis_e06',
+        version: 1,
+        schema_version: 2,
+        created_at: '',
+        updated_at: '',
+        status: 'draft',
+        target_macros: { calories: 1300, protein_g: 40, carbs_g: 160, fat_g: 45 },
+        overall_safety_status: 'SAFE',
+        days: [{
+          day_number: 1,
+          day_name_bn: 'দিন ১',
+          day_name_en: 'Day 1',
+          safety_decision: 'SAFE',
+          summary: { calories: 1300, protein_g: 40, carbs_g: 160, fat_g: 45, fiber_g: 15, gl: 60, gl_is_estimated: true, pral: 0, calorie_variance: 0, protein_variance: 0, carbs_variance: 0, fat_variance: 0 },
+          meals: [
+            {
+              id: 'm_bf',
+              meal_type: 'breakfast',
+              title_bn: 'সকাল',
+              title_en: 'Breakfast',
+              target_time: '08:00 AM',
+              meal_calories: 400,
+              meal_protein_g: 12,
+              meal_carbs_g: 50,
+              meal_fat_g: 14,
+              meal_gl: 20,
+              meal_gl_is_estimated: true,
+              meal_pral: 0,
+              incompatible_warnings: [],
+              items: [
+                { id: 'it_milk', food_id: 'milk_cow', food_name_bn: 'দুধ', food_name_en: 'Cow Milk', category: 'dairy', raw_weight_g: 500, cooked_weight_g: 500, cooked_display_bn: '২ কাপ', cooked_display_en: '2 cups', kcal: 300, protein_g: 15, carbs_g: 22, fat_g: 16, fiber_g: 0, prep_note_bn: 'স্বাভাবিক', prep_note_en: 'Standard', alternatives: [], traffic_status: 'GREEN' }
+              ]
+            }
+          ]
+        }]
+      },
+      r4Protocol: {
+        ...baseDraft,
+        hydration: {
+          ...baseDraft.hydration,
+          baseline_fluid_target_ml: 800,
+          total_scheduled_ml: 800 // 800mL + 500mL dietary milk = 1300mL > 1200mL ceiling!
+        },
+        exercise: {
+          ...baseDraft.exercise,
+          items: [{
+            ...baseDraft.exercise.items[0],
+            id: 'ex_structured_false',
+            title_en: 'Post-meal walk with blood sugar monitoring instructions',
+            monitoring_instructions_en: 'Contains glucose keyword in unrelated sentence',
+            hypoglycemia_rescue_precaution_verified: false
+          }]
+        },
+        supplements: [
+          {
+            id: 'sup_unknown',
+            generic_nutrient: 'Multivitamin Proprietary Blend',
+            chemical_form: 'Proprietary Blend',
+            brand_verification_status: 'catalog_unverified' as const,
+            indication_en: 'Support',
+            indication_bn: 'সহায়তা',
+            evidence_category: 'evidence_based' as const,
+            total_compound_dose: 'UNKNOWN',
+            is_dose_unknown: true,
+            frequency: 'once_daily' as const,
+            administration_time: '12:00 PM',
+            relationship_to_food: 'with_lunch' as const,
+            monitoring_parameters: [],
+            contraindications: [],
+            known_interactions: [],
+            approval_status: 'clinician_approved' as const,
+            source: 'clinician_manual_entry' as const
+          },
+          {
+            id: 'sup_mg_toddler',
+            generic_nutrient: 'Magnesium Oxide',
+            chemical_form: 'Oxide',
+            brand_verification_status: 'catalog_unverified' as const,
+            indication_en: 'Regularity',
+            indication_bn: 'সাপ্লিমেন্ট',
+            evidence_category: 'evidence_based' as const,
+            elemental_dose_numeric: 90, // >65mg pediatric age-3 UL!
+            elemental_dose_unit: 'mg',
+            total_compound_dose: '90 mg',
+            frequency: 'once_daily' as const,
+            administration_time: '10:00 AM, 22:30', // 2nd timing collides with bedtime Levo (22:00)!
+            relationship_to_food: 'before_bed' as const,
+            monitoring_parameters: [],
+            contraindications: [],
+            known_interactions: [],
+            approval_status: 'clinician_approved' as const,
+            source: 'clinician_manual_entry' as const
+          }
+        ]
+      },
+      isDietPlanDirty: true
+    });
+
+    assert.equal(gateUnknownAndPediatric.blocks_release, true);
+    assert.ok(!gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_LEVO_MEAL_COLLISION'), 'Bedtime Levothyroxine + 08:00 AM Breakfast is 10h apart — must NOT false trigger');
+    assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_LEVO_MINERAL_SUPPLEMENT_COLLISION'), 'Second Magnesium dose at 22:30 must collide with 22:00 Levothyroxine');
+    assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_SUPP_UNKNOWN_ELEMENTAL_DOSE'));
+    assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_SUPP_UL_MAGNESIUM'), '90mg Mg exceeds toddler age-3 UL (65mg)');
+    assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_INSULIN_EXERCISE_HYPO_RISK'), 'Structured false flag must override keyword match');
+    assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_FLUID_LIMIT_EXCEEDED'), '800mL protocol + 500mL dietary milk > 1200mL ceiling');
+    assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_DIET_DIRTY_STATE'));
+  });
+
+  it('5. E07: Repeated recipe ingredients respect max_portion_g sum, mutual exclusivity holds, and clean trailing tx markers do not roll back committed data', () => {
+    const patient = makePatient({ id: 'pat_e07', current_visit_id: 'vis_e07' });
+    const r5c = buildR5NutritionAdjustmentContract({ patient, r5Pathways: { selected_pathways: [] }, r5Medications: [] });
+    const baseRule = buildFlexiblePrescriptionDraft({ patient, visitId: 'vis_e07', mode: 'flexible', r5_contract: r5c });
+
+    const foodA = R8_BASELINE_FOODS[0];
+    const foodB = R8_BASELINE_FOODS[1] || R8_BASELINE_FOODS[0];
+    const rules = [
+      {
+        ...baseRule.meal_rules[0],
+        authorized_options: [
+          {
+            food_id: foodA.id,
+            name_bn: foodA.name_bn,
+            name_en: foodA.name_en,
+            food_group_key: 'staple' as const,
+            mutually_exclusive_group: 'excl_staple_group',
+            raw_weight_g: 60,
+            max_portion_g: 80,
+            household_portion_bn: '১টি',
+            household_portion_en: '1 serving',
+            traffic_status: 'GREEN' as const
+          },
+          {
+            food_id: foodB.id,
+            name_bn: foodB.name_bn,
+            name_en: foodB.name_en,
+            food_group_key: 'staple' as const,
+            mutually_exclusive_group: 'excl_staple_group',
+            raw_weight_g: 60,
+            max_portion_g: 80,
+            household_portion_bn: '১টি',
+            household_portion_en: '1 serving',
+            traffic_status: 'GREEN' as const
+          }
+        ]
+      }
+    ];
+    const ctxSig = computeFlexibleClinicalContextSignature({ patient, r5_contract: r5c });
+    const flexSnap = {
+      ...baseRule,
+      status: 'approved' as const,
+      is_approved: true,
+      approved_by: 'Dr. Test',
+      clinical_context_signature: ctxSig,
+      meal_rules: rules
+    };
+    flexSnap.selection_fingerprint = computeFlexibleSnapshotContentFingerprint(flexSnap);
+
+    // Repeated same ingredient exceeding max_portion_g in sum (50g + 50g = 100g > 80g max)
+    const repeatedSumRec: R9PatientRecipeRecord = {
+      history_id: 'hist_e07_sum',
+      patient_id: patient.id,
+      visit_id: 'vis_e07',
+      plan_id: 'no_plan',
+      plan_version: 0,
+      source_diet_signature: 'no_plan',
+      linked_meal_id: rules[0].meal_slot,
+      flexible_prescription_id: flexSnap.prescription_id,
+      flexible_prescription_version: flexSnap.version,
+      flexible_selection_fingerprint: flexSnap.selection_fingerprint,
+      clinical_context_signature: ctxSig,
+      allocation_mode: 'add_additional_recipe',
+      allocation_ledger: [],
+      recipe: {
+        ...ALL_REVIEWED_BD_RECIPES[0],
+        servings: 1,
+        ingredients: [
+          { food_id: foodA.id, raw_weight_g: 50 },
+          { food_id: foodA.id, raw_weight_g: 50 }
+        ]
+      },
+      recipe_version: 1,
+      origin: 'standard_library',
+      include_in_patient_report: true,
+      prescribed_servings: 1,
+      status: 'approved',
+      is_approved: true,
+      approved_by: 'Dr. Test',
+      approved_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+
+    const sumAuth = validatePatientRecipeAuthorization({
+      mode: 'report_projection',
+      record: repeatedSumRec,
+      patient,
+      visitId: 'vis_e07',
+      flexiblePrescription: flexSnap,
+      r5Contract: r5c
+    });
+    assert.equal(sumAuth.ok, false, 'Repeated identical ingredient summing > max_portion_g must be rejected');
+
+    // Mutually exclusive foods combined in one recipe
+    if (foodA.id !== foodB.id) {
+      const mutexRec: R9PatientRecipeRecord = {
+        ...repeatedSumRec,
+        history_id: 'hist_e07_mutex',
+        recipe: {
+          ...repeatedSumRec.recipe,
+          ingredients: [
+            { food_id: foodA.id, raw_weight_g: 40 },
+            { food_id: foodB.id, raw_weight_g: 40 }
+          ]
+        }
+      };
+      const mutexAuth = validatePatientRecipeAuthorization({
+        mode: 'report_projection',
+        record: mutexRec,
+        patient,
+        visitId: 'vis_e07',
+        flexiblePrescription: flexSnap,
+        r5Contract: r5c
+      });
+      assert.equal(mutexAuth.ok, false, 'Combining mutually exclusive group options in one recipe must be rejected');
+    }
+
+    // Stale journal cleanup after verified commit must NOT destroy already-committed storage data
+    const storage = createMemoryStorage();
+    const committedHist = [repeatedSumRec];
+    storage.setItem(RECIPE_HISTORY_STORAGE_KEY, committedHist);
+    storage.setItem(PENDING_RECIPE_TX_KEY, {
+      tx_id: 'tx_stale_cleanup',
+      patient_id: patient.id,
+      visit_id: 'vis_e07',
+      status: 'prepared',
+      plan_key: getWeeklyPlanStorageKey(patient.id, 'vis_e07', 'ws_auto'),
+      history_key: RECIPE_HISTORY_STORAGE_KEY,
+      before: { plan: null, history: [] },
+      after: { plan: null, history: committedHist },
+      created_at: new Date().toISOString()
+    });
+    const rec = recoverPendingRecipeTransaction(storage, patient.id, 'vis_e07');
+    assert.equal(rec.recovered, true);
+    assert.equal(storage.getItem(PENDING_RECIPE_TX_KEY), null);
+    assert.equal((storage.getItem<R9PatientRecipeRecord[]>(RECIPE_HISTORY_STORAGE_KEY) || []).length, 1, 'Already-committed data must be preserved when only marker cleanup remained');
+  });
 });

@@ -943,9 +943,12 @@ export function validateReportReleaseEligibility(options: {
       weeklyDietPlan,
       r4Protocol: options.r4Protocol,
       standaloneSupplements,
+      candidateSupplements: (options as any).candidateSupplements,
       medications: effectiveMedications,
       r5NutritionContract: effectiveContract,
-      isR4ProtocolDirty: options.isR4ProtocolDirty
+      r7LabSummary: options.r7LabSummary,
+      isR4ProtocolDirty: options.isR4ProtocolDirty,
+      isDietPlanDirty: options.isDietPlanDirty
     });
     if (crossGate.blocks_release) {
       for (const msg of crossGate.blocking_reasons_en) {
