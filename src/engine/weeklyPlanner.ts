@@ -940,21 +940,6 @@ export function generateMealsForDay(
       const errors: MealSlotConstraintError[] = [];
       const items: DietChartMealItem[] = [];
 
-      // Grain
-      const grainCand = selectSafeMealCandidate(
-        'Lunch Complex Carbohydrate',
-        'grain',
-        tmpl.lunchGrain,
-        allFoods, greenFoods, yellowFoods, redFoods, patient
-      );
-      if (grainCand.food) {
-        const grainPer100 = (grainCand.food.per_100g.carbs_g ?? 70) / 100;
-        const lunchRiceRawG = Math.round(lunchCarbG / Math.max(0.15, grainPer100));
-        items.push(createPlanMealItem(grainCand.food, Math.max(40, Math.min(180, lunchRiceRawG)), allFoods, greenIds, redIds, yellowIds, grainCand.trafficStatus || 'GREEN'));
-      } else if (grainCand.error) {
-        errors.push(grainCand.error);
-      }
-
       // Protein
       const proteinCand = selectSafeMealCandidate(
         'Lunch Therapeutic Protein',
@@ -978,7 +963,8 @@ export function generateMealsForDay(
         allFoods, greenFoods, yellowFoods, redFoods, patient
       );
       if (vegCand.food) {
-        items.push(createPlanMealItem(vegCand.food, 140, allFoods, greenIds, redIds, yellowIds, vegCand.trafficStatus || 'GREEN'));
+        const lunchVegGrams = lunchCarbG < 45 ? 100 : 140;
+        items.push(createPlanMealItem(vegCand.food, lunchVegGrams, allFoods, greenIds, redIds, yellowIds, vegCand.trafficStatus || 'GREEN'));
       } else if (vegCand.error) {
         errors.push(vegCand.error);
       }
@@ -997,8 +983,29 @@ export function generateMealsForDay(
         errors.push(oilCand.error);
       }
 
+      // Grain (scaled dynamically against remaining carb budget for lunchCarbG)
+      const grainCand = selectSafeMealCandidate(
+        'Lunch Complex Carbohydrate',
+        'grain',
+        tmpl.lunchGrain,
+        allFoods, greenFoods, yellowFoods, redFoods, patient
+      );
+      if (grainCand.food) {
+        addScaledGrainAnchor(
+          items,
+          grainCand.food,
+          grainCand.trafficStatus || 'GREEN',
+          lunchCarbG,
+          15,
+          260
+        );
+      } else if (grainCand.error) {
+        errors.push(grainCand.error);
+      }
+
       return { items, errors };
-    }
+    },
+    lunchSpec
   );
 
   // 4. Evening Snack
@@ -1028,8 +1035,37 @@ export function generateMealsForDay(
         errors.push(seedCand.error);
       }
 
+      // When insulin / prescriber target allocates substantive carbohydrate to snack (>=15g), add safe carb-bearing snack item
+      if (snackCarbG >= 15) {
+        const snackFruitCand = selectSafeMealCandidate(
+          'Evening Therapeutic Carbohydrate Snack',
+          'fruit',
+          ['guava', 'apple', 'পেয়ারা', 'আপেল', 'papaya'],
+          allFoods, greenFoods, yellowFoods, redFoods, patient
+        );
+        const snackGrainCand = snackFruitCand.food
+          ? snackFruitCand
+          : selectSafeMealCandidate(
+              'Evening Complex Carbohydrate Snack',
+              'grain',
+              ['oats', 'ruti', 'whole', 'লাল আটা'],
+              allFoods, greenFoods, yellowFoods, redFoods, patient
+            );
+        if (snackGrainCand.food) {
+          addScaledGrainAnchor(
+            items,
+            snackGrainCand.food,
+            snackGrainCand.trafficStatus || 'GREEN',
+            snackCarbG,
+            15,
+            180
+          );
+        }
+      }
+
       return { items, errors };
-    }
+    },
+    snackSpec
   );
 
   // 5. Dinner
@@ -1069,7 +1105,8 @@ export function generateMealsForDay(
         allFoods, greenFoods, yellowFoods, redFoods, patient
       );
       if (vegCand.food) {
-        items.push(createPlanMealItem(vegCand.food, 160, allFoods, greenIds, redIds, yellowIds, vegCand.trafficStatus || 'GREEN'));
+        const dinnerVegGrams = dinnerCarbG < 40 ? 110 : 160;
+        items.push(createPlanMealItem(vegCand.food, dinnerVegGrams, allFoods, greenIds, redIds, yellowIds, vegCand.trafficStatus || 'GREEN'));
       } else if (vegCand.error) {
         errors.push(vegCand.error);
       }
@@ -1088,8 +1125,31 @@ export function generateMealsForDay(
         errors.push(oilCand.error);
       }
 
+      // Grain (ensure dinner satisfies authoritative meal CHO target when >= 12g, e.g., bolus/premix/clinician targets)
+      if (dinnerCarbG >= 12) {
+        const dinnerGrainCand = selectSafeMealCandidate(
+          'Dinner Complex Carbohydrate',
+          'grain',
+          tmpl.breakfastGrain,
+          allFoods, greenFoods, yellowFoods, redFoods, patient
+        );
+        if (dinnerGrainCand.food) {
+          addScaledGrainAnchor(
+            items,
+            dinnerGrainCand.food,
+            dinnerGrainCand.trafficStatus || 'GREEN',
+            dinnerCarbG,
+            15,
+            240
+          );
+        } else if (dinnerGrainCand.error) {
+          errors.push(dinnerGrainCand.error);
+        }
+      }
+
       return { items, errors };
-    }
+    },
+    dinnerSpec
   );
 
   if (structure === 'intermittent_fasting_16_8') {
@@ -1154,7 +1214,8 @@ export function buildDayPlan(
     targetMacros,
     existingDayPlan?.meals,
     lockedMeals,
-    lockedItems
+    lockedItems,
+    p3Context
   );
 
   // Compute daily totals
