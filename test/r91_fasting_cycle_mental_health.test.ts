@@ -7,8 +7,10 @@ import { PatientProfile, FoodItem } from '../src/types';
 import { evaluateFastingEligibility } from '../src/clinical-safety/fastingSafetyEngine';
 import { evaluateMealScheduleTiming } from '../src/clinical-safety/mealTimingEngine';
 import { evaluateMenstrualCycleNutritionContext } from '../src/engine/r91/menstrualCycleEngine';
-import { generateWeeklyDietPlan } from '../src/engine/weeklyPlanner';
+import { approveWeeklyDietPlan, evaluateWeeklyPlanClinicalSafety, generateWeeklyDietPlan } from '../src/engine/weeklyPlanner';
 import { resolveConflicts } from '../src/engine/conflictResolver';
+import { buildPatientReportProjection } from '../src/engine/reports/dualReportEngine';
+import { generateAutomaticProtocolDraft } from '../src/engine/r4ProtocolStudioEngine';
 
 const foodsJsonPath = join(process.cwd(), 'src', 'data', 'foods.json');
 const ALL_FOODS: FoodItem[] = JSON.parse(readFileSync(foodsJsonPath, 'utf-8'));
@@ -211,5 +213,133 @@ describe('R9.1-D — Fasting, Circadian Shift-Work, Menstrual Cycle & Mental Hea
     assert.equal(timingEval.spans_midnight, true);
     assert.equal(timingEval.is_intake_within_permitted_window, true);
     assert.equal(timingEval.is_valid, true);
+  });
+
+  it('5. E05: Date-specific menstrual cycle transitions across 7-day plan & clinician editable phase fasting templates drive non-escalating day schedules', () => {
+    const cycleAwarePatient = makeAdultPatient({
+      allergy_reconciliation_status: 'none_confirmed',
+      medication_reconciliation_status: 'fully_reconciled',
+      feeding_status: { route: 'oral_standard', oral_intake_permitted: true, requires_specialist_support: false },
+      menstrual_cycle_profile: {
+        cycle_status: 'regular',
+        cycle_length_days: 30,
+        menstrual_duration_days: 5,
+        post_menstrual_days: 10,
+        luteal_phase_length_days: 14,
+        last_period_start_date: '2026-11-29', // Day 1 (2026-12-01) = Cycle Day 3 (menstrual); Day 4 (2026-12-04) = Cycle Day 6 (follicular)
+        fasting_phase_preferences: {
+          menstrual: {
+            allow_fasting: false,
+            meal_frequency_adjustment: 'frequent_gentle_meals'
+          },
+          follicular: {
+            allow_fasting: true,
+            max_fasting_hours: 14,
+            eating_window_start: '10:00 AM',
+            eating_window_end: '08:00 PM'
+          }
+        }
+      },
+      fasting_regimen: {
+        is_prescribed_fasting: true,
+        regimen_type: 'intermittent_fasting_16_8', // Proposed 16:8 should NEVER auto-escalate over phase 14h cap or menstrual pause
+        planned_fasting_hours: 16,
+        eating_window_start: '12:00 PM',
+        eating_window_end: '08:00 PM',
+        intended_start_date: '2026-12-01'
+      }
+    });
+
+    const tl = resolveConflicts(ALL_FOODS, [], [], []);
+    const plan = generateWeeklyDietPlan(cycleAwarePatient, ALL_FOODS, tl, null, null, {
+      preserveLocks: false,
+      intendedStartDate: '2026-12-01'
+    });
+
+    assert.equal(plan.intended_start_date, '2026-12-01');
+    // Day 1 (2026-12-01, Cycle Day 3 = menstrual -> pause fasting & gentle 5 meals)
+    assert.equal(plan.days[0].calendar_date, '2026-12-01');
+    assert.equal(plan.days[0].cycle_estimated_phase, 'menstrual');
+    assert.equal(plan.days[0].cycle_estimated_day, 3);
+    assert.equal(plan.days[0].fasting_schedule?.is_fasting, false);
+    assert.equal(plan.days[0].meal_structure, '5_meals_traditional');
+
+    // Day 4 (2026-12-04, Cycle Day 6 = follicular -> 14h max from phase template, not 16h)
+    assert.equal(plan.days[3].calendar_date, '2026-12-04');
+    assert.equal(plan.days[3].cycle_estimated_phase, 'follicular');
+    assert.equal(plan.days[3].cycle_estimated_day, 6);
+    assert.equal(plan.days[3].fasting_schedule?.is_fasting, true);
+    assert.equal(plan.days[3].fasting_schedule?.planned_fasting_hours, 14);
+    assert.equal(plan.days[3].fasting_schedule?.eating_window_start, '10:00 AM');
+    assert.equal(plan.days[3].fasting_schedule?.eating_window_end, '08:00 PM');
+  });
+
+  it('6. E05: SGLT2i enforces supervision even <16h, planned vs scheduled vs completed fasting stay distinct, and patient fasting view gates on approval', () => {
+    const sglt2Patient = makeAdultPatient({
+      gender: 'male',
+      allergy_reconciliation_status: 'none_confirmed',
+      medication_reconciliation_status: 'fully_reconciled',
+      feeding_status: { route: 'oral_standard', oral_intake_permitted: true, requires_specialist_support: false },
+      selected_conditions: ['t2d_ir'],
+      active_medications: ['Empagliflozin 10mg'],
+      medication_records: [{
+        id: 'emp1',
+        generic_name: 'Empagliflozin',
+        brand_name: 'Jardiance',
+        dose: '10 mg',
+        frequency: '1+0+0',
+        administration_times: ['08:00'],
+        status: 'active',
+        verification_status: 'clinician_verified'
+      } as any],
+      fasting_regimen: {
+        is_prescribed_fasting: true,
+        regimen_type: 'time_restricted_14_10',
+        planned_fasting_hours: 14,
+        eating_window_start: '10:00 AM',
+        eating_window_end: '08:00 PM',
+        intended_start_date: '2026-12-01'
+      }
+    });
+
+    // Even 14h (<16h!) MUST trigger supervision + clinical_review_required under SGLT2i
+    const fastCheck = evaluateFastingEligibility(sglt2Patient, 14);
+    assert.equal(fastCheck.eligibility.decision_category, 'clinical_review_required');
+    assert.equal(fastCheck.eligibility.medical_supervision_required, true);
+    assert.ok(fastCheck.safetyResults.some(r => r.rule_id === 'FASTING_SGLT2_SUPERVISION_REVIEW' && r.decision === 'CLINICAL_REVIEW_REQUIRED'));
+
+    const tl = resolveConflicts(ALL_FOODS, ['t2d_ir'], [], []);
+    const draftPlan = generateWeeklyDietPlan(sglt2Patient, ALL_FOODS, tl);
+    assert.equal(draftPlan.days[0].fasting_schedule?.planned_fasting_hours, 14);
+    assert.equal(draftPlan.days[0].fasting_schedule?.actual_fasting_hours, 0, 'Unlogged completion must stay 0 (distinct from planned & scheduled)');
+    assert.equal(draftPlan.days[0].fasting_schedule?.patient_completed_fasting_hours, undefined);
+    assert.ok((draftPlan.days[0].fasting_schedule?.overnight_fasting_hours ?? 0) > 0);
+    assert.equal(draftPlan.days[0].fasting_schedule?.decision_status, 'fasting_requires_review');
+    assert.equal(draftPlan.days[0].fasting_schedule?.medical_supervision_required, true);
+
+    // Patient report MUST NOT display unapproved fasting schedule as active patient instruction
+    const r4 = generateAutomaticProtocolDraft(sglt2Patient);
+    const patientPayloadDraft = buildPatientReportProjection({
+      patient: sglt2Patient,
+      dietChart: draftPlan.days[0].meals,
+      weeklyDietPlan: draftPlan,
+      trafficLight: tl,
+      r4Protocol: r4
+    });
+    assert.equal(patientPayloadDraft.days[0].fasting_window_display_en, undefined, 'Draft/review-pending fasting must NOT render as active window in patient report');
+
+    // Once clinician reviews & approves the plan, fasting becomes fasting_approved and renders in patient report
+    const safeEval = evaluateWeeklyPlanClinicalSafety(sglt2Patient, draftPlan, ALL_FOODS);
+    assert.equal(safeEval.is_eligible_for_approval, true);
+    const approvedPlan = approveWeeklyDietPlan(draftPlan, 'DR_CLINICIAN_1', 'Reviewed SGLT2i hydration and ketone plan');
+    assert.equal(approvedPlan.days[0].fasting_schedule?.decision_status, 'fasting_approved');
+    const patientPayloadApproved = buildPatientReportProjection({
+      patient: sglt2Patient,
+      dietChart: approvedPlan.days[0].meals,
+      weeklyDietPlan: approvedPlan,
+      trafficLight: tl,
+      r4Protocol: r4
+    });
+    assert.ok(patientPayloadApproved.days[0].fasting_window_display_en?.includes('14h Fast'), 'Approved 14:10 fasting schedule displays cleanly in patient report');
   });
 });

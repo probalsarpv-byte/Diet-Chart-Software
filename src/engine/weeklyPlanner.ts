@@ -36,7 +36,7 @@ import { P3NutritionPlanningContext } from './p2/types';
 import { validateInterventionPlan } from '../clinical-safety/interventionValidation';
 import { evaluateFastingEligibility } from '../clinical-safety/fastingSafetyEngine';
 import { evaluateMealScheduleTiming, parseTimeString } from '../clinical-safety/mealTimingEngine';
-import { evaluateMenstrualCycleNutritionContext } from './r91/menstrualCycleEngine';
+import { evaluateMenstrualCycleNutritionContext, resolvePlanDayCalendarDate } from './r91/menstrualCycleEngine';
 
 function formatMinutesAs12h(totalMins: number): string {
   const norm = ((Math.round(totalMins) % 1440) + 1440) % 1440;
@@ -48,9 +48,32 @@ function formatMinutesAs12h(totalMins: number): string {
   return `${String(h12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${meridian}`;
 }
 
+function adjustEatingWindowToMaxFastingHours(
+  startStr: string,
+  endStr: string,
+  targetFastingHours: number
+): { start: string; end: string } {
+  const pStart = parseTimeString(startStr);
+  const pEnd = parseTimeString(endStr);
+  if (!pStart || !pEnd || targetFastingHours <= 0 || targetFastingHours >= 24) {
+    return { start: startStr, end: endStr };
+  }
+  const desiredEatingMins = (24 - targetFastingHours) * 60;
+  const currentEatingMins = ((pEnd.totalMinutes - pStart.totalMinutes) + 1440) % 1440;
+  if (currentEatingMins >= desiredEatingMins - 15) {
+    return { start: startStr, end: endStr };
+  }
+  const expandBy = desiredEatingMins - currentEatingMins;
+  return {
+    start: formatMinutesAs12h(pStart.totalMinutes - expandBy),
+    end: endStr
+  };
+}
+
 export function resolvePatientDayFastingConfig(
   patient: PatientProfile,
-  dayNumber: number
+  dayNumber: number,
+  calendarDate?: string
 ): {
   isPrescribedFasting: boolean;
   regimenType: 'intermittent_fasting_16_8' | 'time_restricted_14_10' | 'time_restricted_18_6' | 'circadian_12_12' | 'custom' | 'none';
@@ -58,8 +81,14 @@ export function resolvePatientDayFastingConfig(
   eatingWindowStart: string;
   eatingWindowEnd: string;
   spansMidnight: boolean;
+  cyclePhaseTemplateApplied?: boolean;
+  cycleMealAdjustment?: 'standard' | 'frequent_gentle_meals';
 } {
   const reg = patient.fasting_regimen;
+  const effectiveDateStr = calendarDate || resolvePlanDayCalendarDate(reg?.intended_start_date || patient.visit_date, dayNumber);
+  const dayDate = new Date(`${effectiveDateStr}T12:00:00Z`);
+  const cycleCtx = evaluateMenstrualCycleNutritionContext(patient, Number.isNaN(dayDate.getTime()) ? new Date() : dayDate);
+
   const dayOverride = reg?.day_specific_overrides?.[dayNumber];
   if (dayOverride) {
     if (!dayOverride.is_fasting || dayOverride.regimen_type === 'none') {
@@ -88,45 +117,103 @@ export function resolvePatientDayFastingConfig(
     };
   }
 
+  let basePrescribed = false;
+  let baseRegimen: 'intermittent_fasting_16_8' | 'time_restricted_14_10' | 'time_restricted_18_6' | 'circadian_12_12' | 'custom' | 'none' = 'none';
+  let baseHours = 0;
+  let baseStart = '07:30 AM';
+  let baseEnd = '08:00 PM';
+
   if (reg) {
     if (!reg.is_prescribed_fasting || reg.regimen_type === 'none') {
+      basePrescribed = false;
+    } else {
+      basePrescribed = true;
+      baseRegimen = reg.regimen_type || 'intermittent_fasting_16_8';
+      baseHours = reg.planned_fasting_hours || 16;
+      baseStart = reg.eating_window_start || '12:00 PM';
+      baseEnd = reg.eating_window_end || '08:00 PM';
+    }
+  } else if (patient.dietary_preferences?.meal_structure === 'intermittent_fasting_16_8') {
+    basePrescribed = true;
+    baseRegimen = 'intermittent_fasting_16_8';
+    baseHours = 16;
+    baseStart = (patient.dietary_preferences as any)?.eating_window_start || '12:00 PM';
+    baseEnd = (patient.dietary_preferences as any)?.eating_window_end || '08:00 PM';
+  }
+
+  // Date-specific menstrual cycle phase template & never-auto-escalate fasting guard (E05)
+  if (cycleCtx.phase_template_override) {
+    const tpl = cycleCtx.phase_template_override;
+    if (!tpl.allow_fasting) {
       return {
         isPrescribedFasting: false,
         regimenType: 'none',
         plannedFastingHours: 0,
-        eatingWindowStart: reg.eating_window_start || '07:30 AM',
-        eatingWindowEnd: reg.eating_window_end || '08:00 PM',
-        spansMidnight: false
+        eatingWindowStart: tpl.eating_window_start || '07:30 AM',
+        eatingWindowEnd: tpl.eating_window_end || '08:00 PM',
+        spansMidnight: false,
+        cyclePhaseTemplateApplied: true,
+        cycleMealAdjustment: tpl.meal_frequency_adjustment
       };
     }
-    const start = reg.eating_window_start || '12:00 PM';
-    const end = reg.eating_window_end || '08:00 PM';
-    const pStart = parseTimeString(start);
-    const pEnd = parseTimeString(end);
-    const spansMidnight = Boolean(pStart && pEnd && pStart.totalMinutes > pEnd.totalMinutes);
-    return {
-      isPrescribedFasting: true,
-      regimenType: reg.regimen_type || 'intermittent_fasting_16_8',
-      plannedFastingHours: reg.planned_fasting_hours || 16,
-      eatingWindowStart: start,
-      eatingWindowEnd: end,
-      spansMidnight
-    };
+    if (basePrescribed) {
+      const cappedHours = tpl.max_fasting_hours ? Math.min(baseHours, tpl.max_fasting_hours) : baseHours;
+      const startCand = tpl.eating_window_start || baseStart;
+      const endCand = tpl.eating_window_end || baseEnd;
+      const adjusted = adjustEatingWindowToMaxFastingHours(startCand, endCand, cappedHours);
+      const pS = parseTimeString(adjusted.start);
+      const pE = parseTimeString(adjusted.end);
+      return {
+        isPrescribedFasting: true,
+        regimenType: cappedHours === 12 ? 'circadian_12_12' : cappedHours === 14 ? 'time_restricted_14_10' : baseRegimen,
+        plannedFastingHours: cappedHours,
+        eatingWindowStart: adjusted.start,
+        eatingWindowEnd: adjusted.end,
+        spansMidnight: Boolean(pS && pE && pS.totalMinutes > pE.totalMinutes),
+        cyclePhaseTemplateApplied: true,
+        cycleMealAdjustment: tpl.meal_frequency_adjustment
+      };
+    }
   }
 
-  const isLegacyFasting = patient.dietary_preferences?.meal_structure === 'intermittent_fasting_16_8';
-  const start = (patient.dietary_preferences as any)?.eating_window_start || '12:00 PM';
-  const end = (patient.dietary_preferences as any)?.eating_window_end || '08:00 PM';
-  const pStart = parseTimeString(start);
-  const pEnd = parseTimeString(end);
-  const spansMidnight = Boolean(pStart && pEnd && pStart.totalMinutes > pEnd.totalMinutes);
+  if (basePrescribed && cycleCtx.is_applicable && !reg?.clinician_override_approved) {
+    if (cycleCtx.max_recommended_fasting_hours === 0) {
+      return {
+        isPrescribedFasting: false,
+        regimenType: 'none',
+        plannedFastingHours: 0,
+        eatingWindowStart: '07:30 AM',
+        eatingWindowEnd: '08:00 PM',
+        spansMidnight: false,
+        cyclePhaseTemplateApplied: true
+      };
+    }
+    if (baseHours > cycleCtx.max_recommended_fasting_hours) {
+      const capped = cycleCtx.max_recommended_fasting_hours;
+      const adjusted = adjustEatingWindowToMaxFastingHours(baseStart, baseEnd, capped);
+      const pS = parseTimeString(adjusted.start);
+      const pE = parseTimeString(adjusted.end);
+      return {
+        isPrescribedFasting: true,
+        regimenType: capped === 12 ? 'circadian_12_12' : capped === 14 ? 'time_restricted_14_10' : baseRegimen,
+        plannedFastingHours: capped,
+        eatingWindowStart: adjusted.start,
+        eatingWindowEnd: adjusted.end,
+        spansMidnight: Boolean(pS && pE && pS.totalMinutes > pE.totalMinutes),
+        cyclePhaseTemplateApplied: true
+      };
+    }
+  }
+
+  const pStart = parseTimeString(baseStart);
+  const pEnd = parseTimeString(baseEnd);
   return {
-    isPrescribedFasting: isLegacyFasting,
-    regimenType: isLegacyFasting ? 'intermittent_fasting_16_8' : 'none',
-    plannedFastingHours: isLegacyFasting ? 16 : 0,
-    eatingWindowStart: start,
-    eatingWindowEnd: end,
-    spansMidnight
+    isPrescribedFasting: basePrescribed,
+    regimenType: baseRegimen,
+    plannedFastingHours: basePrescribed ? baseHours : 0,
+    eatingWindowStart: baseStart,
+    eatingWindowEnd: baseEnd,
+    spansMidnight: Boolean(basePrescribed && pStart && pEnd && pStart.totalMinutes > pEnd.totalMinutes)
   };
 }
 
@@ -569,7 +656,8 @@ export function generateMealsForDay(
   existingDayMeals?: DietChartMeal[],
   lockedMeals?: Record<string, boolean>,
   lockedItems?: Record<string, boolean>,
-  p3Context?: P3NutritionPlanningContext | null
+  p3Context?: P3NutritionPlanningContext | null,
+  dayCalendarDate?: string
 ): DietChartMeal[] {
   const templateIndex = (dayNumber - 1) % DAY_ROTATION_TEMPLATES.length;
   const tmpl = DAY_ROTATION_TEMPLATES[templateIndex];
@@ -579,12 +667,18 @@ export function generateMealsForDay(
   const yellowIds = new Set(yellowFoods.map(f => f.id));
   const redIds = new Set(redFoods.map(f => f.id));
 
-  // 1. Evaluate Fasting Eligibility with proposed day-specific duration (R9.1-D dynamic fasting & overrides)
-  const dayFastingCfg = resolvePatientDayFastingConfig(patient, dayNumber);
+  // 1. Evaluate Fasting Eligibility with proposed day-specific duration & calendar date (E05 date-specific cycle + dynamic fasting)
+  const resolvedCalDate = dayCalendarDate || resolvePlanDayCalendarDate(patient.fasting_regimen?.intended_start_date || patient.visit_date, dayNumber);
+  const dayDateObj = new Date(`${resolvedCalDate}T12:00:00Z`);
+  const dayFastingCfg = resolvePatientDayFastingConfig(patient, dayNumber, resolvedCalDate);
   const isExplicitFastingPrescribed = dayFastingCfg.isPrescribedFasting;
   const pref = patient.dietary_preferences?.meal_structure;
   const proposedFastingHours = isExplicitFastingPrescribed ? dayFastingCfg.plannedFastingHours : 0;
-  const fastingCheck = evaluateFastingEligibility(patient, proposedFastingHours > 0 ? proposedFastingHours : 16);
+  const fastingCheck = evaluateFastingEligibility(
+    patient,
+    proposedFastingHours > 0 ? proposedFastingHours : 16,
+    Number.isNaN(dayDateObj.getTime()) ? new Date() : dayDateObj
+  );
   const isFastingContraindicated = !fastingCheck.eligibility.is_eligible_for_fasting || 
     fastingCheck.safetyResults.some(r => r.decision === 'HARD_STOP');
 
@@ -622,9 +716,14 @@ export function generateMealsForDay(
       structure = '3_meals';
     }
   } else {
-    if (isExplicitFastingPrescribed) {
+    if (dayFastingCfg.cycleMealAdjustment === 'frequent_gentle_meals' && !isExplicitFastingPrescribed) {
+      structure = '5_meals_traditional';
+    } else if (isExplicitFastingPrescribed) {
       if (isFastingContraindicated || requiresConsistentMeals) {
         structure = snackIndicatedByMeds ? '3_meals_1_snack' : pref === '3_meals' ? '3_meals' : '3_meals_1_snack';
+      } else if (dayFastingCfg.plannedFastingHours <= 12 && !dayFastingCfg.spansMidnight) {
+        // 12:12 circadian rest preserves morning breakfast within 12h daytime window
+        structure = '3_meals_1_snack';
       } else {
         structure = 'intermittent_fasting_16_8';
       }
@@ -1175,21 +1274,26 @@ export function buildDayPlan(
   targetMacros: { calories: number; protein_g: number; carbs_g: number; fat_g: number },
   existingDayPlan?: DayPlan,
   preserveLocks: boolean = true,
-  p3Context?: P3NutritionPlanningContext
+  p3Context?: P3NutritionPlanningContext,
+  intendedStartDate?: string
 ): DayPlan {
   const dayName = DAY_NAMES[(dayNumber - 1) % DAY_NAMES.length];
+  const dayCalendarDate = existingDayPlan?.calendar_date || resolvePlanDayCalendarDate(intendedStartDate || patient.fasting_regimen?.intended_start_date || patient.visit_date, dayNumber);
+  const dayDateObj = new Date(`${dayCalendarDate}T12:00:00Z`);
+  const effectiveDate = Number.isNaN(dayDateObj.getTime()) ? new Date() : dayDateObj;
 
-  // If day is locked and preserveLocks is true:
+  // If day is locked (or approved day must not be silently overwritten) and preserveLocks is true:
   if (preserveLocks && existingDayPlan && existingDayPlan.is_locked) {
     const isFastingDay = existingDayPlan.meal_structure === 'intermittent_fasting_16_8' || 
       existingDayPlan.fasting_schedule?.is_fasting ||
       (!existingDayPlan.meals.some(m => m.meal_type === 'breakfast') && existingDayPlan.meals.some(m => m.meal_type === 'lunch'));
 
     if (isFastingDay) {
-      const fastingCheck = evaluateFastingEligibility(patient, 16);
+      const lockedFastingHours = existingDayPlan.fasting_schedule?.planned_fasting_hours || 16;
+      const fastingCheck = evaluateFastingEligibility(patient, lockedFastingHours, effectiveDate);
       const isFastingContraindicated = !fastingCheck.eligibility.is_eligible_for_fasting || fastingCheck.safetyResults.some(r => r.decision === 'HARD_STOP');
       if (isFastingContraindicated) {
-        // Expose contraindication on the locked fasting day as HARD_STOP
+        // Expose contraindication on the locked fasting day as HARD_STOP without rewriting meals
         return recalculateDayPlan(existingDayPlan, targetMacros, patient, allFoods, p3Context);
       }
     }
@@ -1216,7 +1320,8 @@ export function buildDayPlan(
     existingDayPlan?.meals,
     lockedMeals,
     lockedItems,
-    p3Context
+    p3Context,
+    dayCalendarDate
   );
 
   // Compute daily totals
@@ -1243,8 +1348,8 @@ export function buildDayPlan(
     fat_variance: Math.round((totalFat - targetMacros.fat_g) * 10) / 10
   };
 
-  // Determine day meal structure & dynamic planned fasting hours (R9.1-D)
-  const dayFastingCfg = resolvePatientDayFastingConfig(patient, dayNumber);
+  // Determine day meal structure & dynamic planned fasting hours (E05 date-specific cycle & dynamic fasting)
+  const dayFastingCfg = resolvePatientDayFastingConfig(patient, dayNumber, dayCalendarDate);
   const hasMorning = meals.some(m => m.meal_type === 'morning_protocol');
   const hasBreakfast = meals.some(m => m.meal_type === 'breakfast');
   const hasSnack = meals.some(m => m.meal_type === 'evening_snack' || m.meal_type === 'mid_morning');
@@ -1259,11 +1364,12 @@ export function buildDayPlan(
     dayStructure = '3_meals';
   }
 
-  const plannedFastingHours = (dayStructure === 'intermittent_fasting_16_8')
+  const plannedFastingHours = (dayStructure === 'intermittent_fasting_16_8' || dayFastingCfg.isPrescribedFasting)
     ? (dayFastingCfg.isPrescribedFasting ? dayFastingCfg.plannedFastingHours : 16)
     : 0;
 
-  // Evaluate clinical safety for this day's meals
+  // Evaluate clinical safety & date-specific fasting/cycle eligibility for this day's meals
+  const fastingCheck = evaluateFastingEligibility(patient, plannedFastingHours, effectiveDate);
   const safetyEval = validateInterventionPlan(patient, meals, allFoods, { plannedFastingHours });
   const slotErrors = meals.flatMap(m => m.slot_errors || []);
 
@@ -1336,22 +1442,23 @@ export function buildDayPlan(
     safetyDecision = 'CLINICAL_REVIEW_REQUIRED';
   }
 
-  const fastingCheck = evaluateFastingEligibility(patient, plannedFastingHours);
   const isFastingContraindicated = !fastingCheck.eligibility.is_eligible_for_fasting || fastingCheck.safetyResults.some(r => r.decision === 'HARD_STOP');
   if (patient.dietary_preferences?.meal_structure === 'intermittent_fasting_16_8' && isFastingContraindicated) {
     safetyNotes.push('Intermittent fasting is clinically contraindicated for this patient. Enforced safe regular non-fasting meal schedule.');
     safetyNotesBn.push('রোগীর শারীরিক অবস্থা বা ঔষধের কারণে উপবাস ঝুঁকিপূর্ণ হওয়ায় নিরাপদ নিয়মিত খাবারের সময়সূচি নির্ধারণ করা হয়েছে।');
   }
 
-  // Fasting Schedule Metadata (P1-006 + R9.1-D: Dynamic eating windows, cycle notes, monitoring cadence & stop criteria)
-  const isFastingDay = dayStructure === 'intermittent_fasting_16_8';
+  // Fasting Schedule Metadata (P1-006 + R9.1-D/E05: Dynamic eating windows, date-specific cycle context, supervision gating & planned vs scheduled vs completed separation)
+  const isFastingDay = dayStructure === 'intermittent_fasting_16_8' || (dayFastingCfg.isPrescribedFasting && plannedFastingHours > 0);
   const prescribedWindowStart = dayFastingCfg.eatingWindowStart || '12:00 PM';
   const prescribedWindowEnd = dayFastingCfg.eatingWindowEnd || '08:00 PM';
-  const cycleCtx = evaluateMenstrualCycleNutritionContext(patient);
+  const cycleCtx = evaluateMenstrualCycleNutritionContext(patient, effectiveDate);
+  const dayCycleNotesEn: string[] = [...cycleCtx.nutrition_focus_en, ...cycleCtx.symptom_food_support_en];
+  const dayCycleNotesBn: string[] = [...cycleCtx.nutrition_focus_bn];
   if (cycleCtx.is_applicable && cycleCtx.nutrition_focus_en.length > 0) {
-    safetyNotes.push(`Cycle Guidance: ${cycleCtx.nutrition_focus_en[0]}`);
+    safetyNotes.push(`Cycle Guidance (${dayCalendarDate}): ${cycleCtx.nutrition_focus_en[0]}`);
     if (cycleCtx.nutrition_focus_bn.length > 0) {
-      safetyNotesBn.push(`চক্র-ভিত্তিক নির্দেশনা: ${cycleCtx.nutrition_focus_bn[0]}`);
+      safetyNotesBn.push(`চক্র-ভিত্তিক নির্দেশনা (${dayCalendarDate}): ${cycleCtx.nutrition_focus_bn[0]}`);
     }
   }
 
@@ -1362,14 +1469,28 @@ export function buildDayPlan(
     plannedFastingHours
   });
 
+  const requiresFastingClinicalReview = Boolean(
+    isFastingDay && (
+      fastingCheck.eligibility.medical_supervision_required ||
+      fastingCheck.safetyResults.some(r => r.decision === 'CLINICAL_REVIEW_REQUIRED')
+    )
+  );
+  if (requiresFastingClinicalReview && safetyDecision === 'SAFE') {
+    safetyDecision = 'CLINICAL_REVIEW_REQUIRED';
+  }
+  for (const cr of fastingCheck.safetyResults.filter(r => r.decision === 'CLINICAL_REVIEW_REQUIRED')) {
+    const crMsg = `Fasting Supervision Required (${dayCalendarDate}): ${cr.title_en} — ${cr.clinical_explanation_en}`;
+    if (!safetyNotes.includes(crMsg)) safetyNotes.push(crMsg);
+  }
+
   let decisionStatus: 'no_fasting_prescribed' | 'fasting_contraindicated' | 'fasting_requires_review' | 'fasting_proposed_draft' | 'fasting_approved' = 'no_fasting_prescribed';
 
   if (isFastingContraindicated) {
     decisionStatus = 'fasting_contraindicated';
   } else if (isFastingDay) {
-    if (existingDayPlan?.fasting_schedule?.decision_status === 'fasting_approved') {
+    if (existingDayPlan?.fasting_schedule?.decision_status === 'fasting_approved' && !requiresFastingClinicalReview) {
       decisionStatus = 'fasting_approved';
-    } else if (!timingEval.is_valid || !timingEval.is_intake_within_permitted_window) {
+    } else if (!timingEval.is_valid || !timingEval.is_intake_within_permitted_window || requiresFastingClinicalReview) {
       decisionStatus = 'fasting_requires_review';
     } else {
       decisionStatus = 'fasting_proposed_draft';
@@ -1388,12 +1509,15 @@ export function buildDayPlan(
     }
   }
 
+  const loggedCompletedHours = existingDayPlan?.fasting_schedule?.patient_completed_fasting_hours;
+
   const fastingSchedule: FastingScheduleInfo = {
     is_fasting: isFastingDay,
     is_fasting_active: isFastingDay,
     fasting_type: isFastingDay ? (dayFastingCfg.regimenType === 'none' ? 'intermittent_fasting_16_8' : dayFastingCfg.regimenType) : 'none',
     proposed_fasting_hours: plannedFastingHours,
-    actual_fasting_hours: plannedFastingHours,
+    actual_fasting_hours: loggedCompletedHours ?? 0,
+    patient_completed_fasting_hours: loggedCompletedHours,
     planned_fasting_hours: plannedFastingHours,
     scheduled_intake_window_hours: timingEval.scheduled_intake_window_hours,
     overnight_fasting_hours: timingEval.scheduled_overnight_fast_hours,
@@ -1405,12 +1529,16 @@ export function buildDayPlan(
     eating_window_end: isFastingDay ? prescribedWindowEnd : undefined,
     eating_window_hours: isFastingDay ? (timingEval.permitted_eating_window_hours || (24 - plannedFastingHours)) : undefined,
     spans_midnight: timingEval.spans_midnight || dayFastingCfg.spansMidnight,
-    eligibility_status: fastingCheck.eligibility.risk_level === 'contraindicated' ? 'contraindicated' : (fastingCheck.eligibility.is_eligible_for_fasting ? 'eligible' : 'not_indicated'),
+    eligibility_status: fastingCheck.eligibility.risk_level === 'contraindicated' ? 'contraindicated' : (fastingCheck.eligibility.risk_level === 'high_risk_supervised' ? 'high_risk_supervised' : (fastingCheck.eligibility.is_eligible_for_fasting ? 'eligible' : 'not_indicated')),
     decision_status: decisionStatus,
     decision_category: fastingCheck.eligibility.decision_category,
+    medical_supervision_required: fastingCheck.eligibility.medical_supervision_required,
     monitoring_cadence_en: fastingCheck.eligibility.monitoring_cadence_en,
     stop_criteria_en: fastingCheck.eligibility.stop_criteria_en,
     cycle_phase_context: cycleCtx.is_applicable ? `${cycleCtx.estimated_phase} (${cycleCtx.uncertainty_state})` : undefined,
+    cycle_day: cycleCtx.estimated_cycle_day ?? undefined,
+    cycle_phase: cycleCtx.estimated_phase,
+    fasting_phase_template_applied: dayFastingCfg.cyclePhaseTemplateApplied,
     rationale_en: fastingCheck.eligibility.contraindication_reasons_en.join('; ') || (isFastingDay ? `${plannedFastingHours}:${24 - plannedFastingHours} Fasting Schedule (${prescribedWindowStart} - ${prescribedWindowEnd})` : 'Standard regular meal schedule'),
     rationale_bn: fastingCheck.eligibility.contraindication_reasons_bn.join('; ') || (isFastingDay ? `${plannedFastingHours}:${24 - plannedFastingHours} উপবাস সময়সূচি (${prescribedWindowStart} - ${prescribedWindowEnd})` : 'নিয়মিত খাবারের সময়সূচি'),
     reasons_en: fastingCheck.eligibility.contraindication_reasons_en,
@@ -1433,11 +1561,16 @@ export function buildDayPlan(
 
   return {
     day_number: dayNumber,
+    calendar_date: dayCalendarDate,
     day_name_bn: dayName.bn,
     day_name_en: dayName.en,
     meal_structure: dayStructure,
     fasting_schedule: fastingSchedule,
     nutritional_adequacy: nutritionalAdequacy,
+    cycle_estimated_phase: cycleCtx.is_applicable ? cycleCtx.estimated_phase : undefined,
+    cycle_estimated_day: cycleCtx.estimated_cycle_day ?? undefined,
+    cycle_nutrition_notes_en: dayCycleNotesEn.length > 0 ? dayCycleNotesEn : undefined,
+    cycle_nutrition_notes_bn: dayCycleNotesBn.length > 0 ? dayCycleNotesBn : undefined,
     meals,
     is_locked: existingDayPlan?.is_locked || false,
     locked_items: lockedItems,
@@ -1498,7 +1631,14 @@ export function recalculateDayPlan(
     dayStructure = '3_meals';
   }
 
-  const plannedFastingHours = (dayStructure === 'intermittent_fasting_16_8') ? 16 : 0;
+  const dayCalendarDate = day.calendar_date || resolvePlanDayCalendarDate(patient.fasting_regimen?.intended_start_date || patient.visit_date, day.day_number);
+  const dayDateObj = new Date(`${dayCalendarDate}T12:00:00Z`);
+  const effectiveDate = Number.isNaN(dayDateObj.getTime()) ? new Date() : dayDateObj;
+  const dayFastingCfg = resolvePatientDayFastingConfig(patient, day.day_number, dayCalendarDate);
+  const plannedFastingHours =
+    dayStructure === 'intermittent_fasting_16_8' || dayFastingCfg.isPrescribedFasting
+      ? (day.fasting_schedule?.planned_fasting_hours ?? (dayFastingCfg.isPrescribedFasting ? dayFastingCfg.plannedFastingHours : 16))
+      : 0;
   const safetyEval = validateInterventionPlan(patient, day.meals, allFoods, { plannedFastingHours });
   const slotErrors = day.meals.flatMap(m => m.slot_errors || []);
 
@@ -1540,16 +1680,13 @@ export function recalculateDayPlan(
     safetyDecision = 'CLINICAL_REVIEW_REQUIRED';
   }
 
-  const fastingCheck = evaluateFastingEligibility(patient, plannedFastingHours);
+  const fastingCheck = evaluateFastingEligibility(patient, plannedFastingHours, effectiveDate);
   const isFastingContraindicated = !fastingCheck.eligibility.is_eligible_for_fasting || fastingCheck.safetyResults.some(r => r.decision === 'HARD_STOP');
-  const isFastingDay = dayStructure === 'intermittent_fasting_16_8';
+  const isFastingDay = dayStructure === 'intermittent_fasting_16_8' || (dayFastingCfg.isPrescribedFasting && plannedFastingHours > 0);
+  const cycleCtx = evaluateMenstrualCycleNutritionContext(patient, effectiveDate);
 
-  const prescribedWindowStart = (patient as any).fasting_regimen?.eating_window_start || 
-                                (patient.dietary_preferences as any)?.eating_window_start || 
-                                '12:00 PM';
-  const prescribedWindowEnd = (patient as any).fasting_regimen?.eating_window_end || 
-                              (patient.dietary_preferences as any)?.eating_window_end || 
-                              '08:00 PM';
+  const prescribedWindowStart = day.fasting_schedule?.eating_window_start || dayFastingCfg.eatingWindowStart || '12:00 PM';
+  const prescribedWindowEnd = day.fasting_schedule?.eating_window_end || dayFastingCfg.eatingWindowEnd || '08:00 PM';
 
   const timingEval = evaluateMealScheduleTiming(day.meals, {
     eatingWindowStart: isFastingDay ? prescribedWindowStart : undefined,
@@ -1557,12 +1694,22 @@ export function recalculateDayPlan(
     plannedFastingHours
   });
 
+  const requiresFastingClinicalReview = Boolean(
+    isFastingDay && (
+      fastingCheck.eligibility.medical_supervision_required ||
+      fastingCheck.safetyResults.some(r => r.decision === 'CLINICAL_REVIEW_REQUIRED')
+    )
+  );
+  if (requiresFastingClinicalReview && safetyDecision === 'SAFE') {
+    safetyDecision = 'CLINICAL_REVIEW_REQUIRED';
+  }
+
   let decisionStatus: 'no_fasting_prescribed' | 'fasting_contraindicated' | 'fasting_requires_review' | 'fasting_proposed_draft' | 'fasting_approved' = 'no_fasting_prescribed';
 
   if (isFastingContraindicated) {
     decisionStatus = 'fasting_contraindicated';
   } else if (isFastingDay) {
-    if (!timingEval.is_valid || !timingEval.is_intake_within_permitted_window) {
+    if (!timingEval.is_valid || !timingEval.is_intake_within_permitted_window || requiresFastingClinicalReview) {
       decisionStatus = 'fasting_requires_review';
     } else if (day.fasting_schedule?.decision_status === 'fasting_approved') {
       decisionStatus = 'fasting_requires_review';
@@ -1595,12 +1742,15 @@ export function recalculateDayPlan(
     }
   }
 
+  const loggedCompletedHours = day.fasting_schedule?.patient_completed_fasting_hours;
+
   const fastingSchedule: FastingScheduleInfo = {
     is_fasting: isFastingDay,
     is_fasting_active: isFastingDay,
-    fasting_type: isFastingDay ? 'intermittent_fasting_16_8' : 'none',
+    fasting_type: isFastingDay ? (day.fasting_schedule?.fasting_type || dayFastingCfg.regimenType || 'intermittent_fasting_16_8') : 'none',
     proposed_fasting_hours: plannedFastingHours,
-    actual_fasting_hours: plannedFastingHours,
+    actual_fasting_hours: loggedCompletedHours ?? 0,
+    patient_completed_fasting_hours: loggedCompletedHours,
     planned_fasting_hours: plannedFastingHours,
     scheduled_intake_window_hours: timingEval.scheduled_intake_window_hours,
     overnight_fasting_hours: timingEval.scheduled_overnight_fast_hours,
@@ -1611,8 +1761,16 @@ export function recalculateDayPlan(
     eating_window_start: isFastingDay ? prescribedWindowStart : undefined,
     eating_window_end: isFastingDay ? prescribedWindowEnd : undefined,
     eating_window_hours: isFastingDay ? (timingEval.permitted_eating_window_hours || (24 - plannedFastingHours)) : undefined,
-    eligibility_status: fastingCheck.eligibility.risk_level === 'contraindicated' ? 'contraindicated' : (fastingCheck.eligibility.is_eligible_for_fasting ? 'eligible' : 'not_indicated'),
+    spans_midnight: timingEval.spans_midnight || dayFastingCfg.spansMidnight,
+    eligibility_status: fastingCheck.eligibility.risk_level === 'contraindicated' ? 'contraindicated' : (fastingCheck.eligibility.risk_level === 'high_risk_supervised' ? 'high_risk_supervised' : (fastingCheck.eligibility.is_eligible_for_fasting ? 'eligible' : 'not_indicated')),
     decision_status: decisionStatus,
+    decision_category: fastingCheck.eligibility.decision_category,
+    medical_supervision_required: fastingCheck.eligibility.medical_supervision_required,
+    monitoring_cadence_en: fastingCheck.eligibility.monitoring_cadence_en,
+    stop_criteria_en: fastingCheck.eligibility.stop_criteria_en,
+    cycle_phase_context: cycleCtx.is_applicable ? `${cycleCtx.estimated_phase} (${cycleCtx.uncertainty_state})` : undefined,
+    cycle_day: cycleCtx.estimated_cycle_day ?? undefined,
+    cycle_phase: cycleCtx.estimated_phase,
     rationale_en: fastingCheck.eligibility.contraindication_reasons_en.join('; ') || (isFastingDay ? `${plannedFastingHours}:${24 - plannedFastingHours} Fasting Schedule (${prescribedWindowStart} - ${prescribedWindowEnd})` : 'Standard regular meal schedule'),
     rationale_bn: fastingCheck.eligibility.contraindication_reasons_bn.join('; ') || (isFastingDay ? `${plannedFastingHours}:${24 - plannedFastingHours} উপবাস সময়সূচি (${prescribedWindowStart} - ${prescribedWindowEnd})` : 'নিয়মিত খাবারের সময়সূচি'),
     reasons_en: fastingCheck.eligibility.contraindication_reasons_en,
@@ -1655,11 +1813,16 @@ export function generateWeeklyDietPlan(
   trafficLightResult: TrafficLightResult,
   p3Context?: P3NutritionPlanningContext | null,
   existingPlan?: WeeklyDietPlan | null,
-  options?: { preserveLocks?: boolean; forceRegenerate?: boolean }
+  options?: { preserveLocks?: boolean; forceRegenerate?: boolean; intendedStartDate?: string }
 ): WeeklyDietPlan {
   const preserveLocks = options?.preserveLocks ?? true;
   const visitId = patient.current_visit_id || `vis_${patient.id}_initial`;
   const planId = existingPlan?.plan_id || `plan_${patient.id}_${visitId}_v1`;
+  const intendedStartDate =
+    options?.intendedStartDate ||
+    existingPlan?.intended_start_date ||
+    patient.fasting_regimen?.intended_start_date ||
+    (patient.visit_date && /^\d{4}-\d{2}-\d{2}/.test(patient.visit_date) ? patient.visit_date.slice(0, 10) : new Date().toISOString().slice(0, 10));
 
   // Determine authoritative target macros from P3 context or patient.calculated
   let targetCalories = p3Context?.energyTargetCalories ?? patient.calculated.target_calories;
@@ -1701,7 +1864,8 @@ export function generateWeeklyDietPlan(
       targetMacros,
       existingDay,
       preserveLocks,
-      p3Context || undefined
+      p3Context || undefined,
+      intendedStartDate
     );
     days.push(dayPlan);
   }
@@ -1796,6 +1960,7 @@ export function generateWeeklyDietPlan(
     visit_id: visitId,
     version: existingPlan ? existingPlan.version : 1,
     schema_version: 2,
+    intended_start_date: intendedStartDate,
     created_at: existingPlan?.created_at || timestamp,
     updated_at: timestamp,
     status: existingPlan?.status || 'draft',
@@ -2063,6 +2228,22 @@ export function evaluateWeeklyPlanClinicalSafety(
   for (const day of (weeklyPlan.days || [])) {
     const dayNotes: string[] = [];
     const dayFastingHours = (day.fasting_schedule?.is_fasting_active || day.meal_structure === 'intermittent_fasting_16_8') ? (day.fasting_schedule?.planned_fasting_hours || 16) : 0;
+    const dayCalDate = day.calendar_date || resolvePlanDayCalendarDate(weeklyPlan.intended_start_date || mergedPatient.fasting_regimen?.intended_start_date || mergedPatient.visit_date, day.day_number);
+    const dayDate = new Date(`${dayCalDate}T12:00:00Z`);
+    const effectiveDayDate = Number.isNaN(dayDate.getTime()) ? new Date() : dayDate;
+
+    if (dayFastingHours > 0) {
+      const dayFastCheck = evaluateFastingEligibility(mergedPatient, dayFastingHours, effectiveDayDate);
+      for (const stop of dayFastCheck.safetyResults.filter(r => r.decision === 'HARD_STOP')) {
+        const msg = `Day ${day.day_number} (${dayCalDate}) Fasting Stop: ${stop.title_en} - ${stop.clinical_explanation_en}`;
+        dayNotes.push(msg);
+        if (!unresolvedHardStops.includes(msg)) unresolvedHardStops.push(msg);
+      }
+      for (const cr of dayFastCheck.safetyResults.filter(r => r.decision === 'CLINICAL_REVIEW_REQUIRED')) {
+        dayNotes.push(`Day ${day.day_number} (${dayCalDate}) Fasting Supervision: ${cr.title_en} - ${cr.clinical_explanation_en}`);
+      }
+    }
+
     const dayEval = validateInterventionPlan(mergedPatient, day.meals, allFoods, { plannedFastingHours: dayFastingHours });
 
     if (dayEval.hardStops.length > 0) {

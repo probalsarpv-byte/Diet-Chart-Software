@@ -1174,6 +1174,11 @@ export function evaluateFastingSafety(
     const text = `${m.generic_name} ${m.brand_name}`.toLowerCase();
     return secretagogueKeywords.some(k => text.includes(k));
   });
+  const sglt2Keywords = ['empagliflozin', 'dapagliflozin', 'canagliflozin', 'ertugliflozin', 'jardiance', 'forxiga', 'emparol', 'dapaglif'];
+  const hasSglt2 = medications.some(m => {
+    const text = `${m.generic_name} ${m.brand_name}`.toLowerCase();
+    return sglt2Keywords.some(k => text.includes(k));
+  });
 
   const hasHighRiskHypoTherapy = insulinActive || hasSecretagogue;
 
@@ -1184,6 +1189,16 @@ export function evaluateFastingSafety(
     );
     warningsEn.push(
       'ALERT: Prolonged intermittent fasting (>12h) during active insulin or sulfonylurea therapy carries a severe risk of acute hypoglycemia. Requires endocrinologist supervision.'
+    );
+  }
+  if (hasSglt2) {
+    // SGLT2i mandates caution + medical supervision regardless of fasting hours (<16h included)
+    isSafe = false;
+    warningsBn.push(
+      'এসজিএলটি২ ইনহিবিটর সতর্কতা: যেকোনো উপবাসে ইউজ্লাইসেমিক কিটোঅ্যাসিডোসিস ও পানিশূন্যতার ঝুঁকি থাকায় চিকিৎসকের তত্ত্বাবধান ও পর্যাপ্ত তরল/শর্করা নিশ্চিত করা বাধ্যতামূলক।'
+    );
+    warningsEn.push(
+      'SGLT2i CAUTION: Euglycemic DKA and dehydration risk requires medical supervision, adequate hydration, and ketone monitoring even on shorter (<16h) fasting windows.'
     );
   }
 

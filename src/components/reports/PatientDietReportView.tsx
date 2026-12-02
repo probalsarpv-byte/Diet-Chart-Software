@@ -267,8 +267,8 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         )}
 
-        {/* Fasting Schedule & Hypoglycemia Safeguards Banner */}
-        {payload.fasting_evaluation?.is_fasting_prescribed && (
+        {/* Fasting Schedule & Hypoglycemia Safeguards Banner (Strictly gated on verified/approved release) */}
+        {payload.fasting_evaluation?.is_fasting_prescribed && (payload.is_approved || payload.nutritionist_signoff?.is_verified) && (
           <div data-testid="fasting-safety-banner" className={`relative z-10 p-3.5 rounded-2xl border text-xs space-y-1.5 avoid-break ${
             !payload.fasting_evaluation.is_safe_for_medication_regimen 
               ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-300 text-rose-900 dark:text-rose-200' 

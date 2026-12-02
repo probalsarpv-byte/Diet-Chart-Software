@@ -682,6 +682,10 @@ export interface DayPlan {
   meal_structure?: '3_meals' | '3_meals_1_snack' | '5_meals_traditional' | 'intermittent_fasting_16_8';
   fasting_schedule?: FastingScheduleInfo;
   nutritional_adequacy?: NutritionalAdequacyEvaluation;
+  cycle_estimated_phase?: string;
+  cycle_estimated_day?: number;
+  cycle_nutrition_notes_en?: string[];
+  cycle_nutrition_notes_bn?: string[];
 }
 
 export interface FastingScheduleInfo {
@@ -690,6 +694,7 @@ export interface FastingScheduleInfo {
   fasting_type?: 'intermittent_fasting_16_8' | 'time_restricted_14_10' | 'time_restricted_18_6' | 'circadian_12_12' | 'custom' | 'none';
   proposed_fasting_hours: number;
   actual_fasting_hours: number;
+  patient_completed_fasting_hours?: number; // Recorded only from actual patient log (never confused with planned or scheduled gap)
   planned_fasting_hours?: number;
   scheduled_intake_window_hours?: number; // e.g. 7.0 hours from 12:30 PM to 07:30 PM
   overnight_fasting_hours?: number;       // e.g. 17.0 hours from 07:30 PM to 12:30 PM next day
@@ -704,9 +709,13 @@ export interface FastingScheduleInfo {
   eligibility_status: 'eligible' | 'contraindicated' | 'high_risk_supervised' | 'not_indicated';
   decision_status: 'no_fasting_prescribed' | 'fasting_contraindicated' | 'fasting_requires_review' | 'fasting_proposed_draft' | 'fasting_approved';
   decision_category?: FastingDecisionCategory;
+  medical_supervision_required?: boolean;
   monitoring_cadence_en?: string[];
   stop_criteria_en?: string[];
   cycle_phase_context?: string;
+  cycle_day?: number;
+  cycle_phase?: string;
+  fasting_phase_template_applied?: boolean;
   rationale_en: string;
   rationale_bn: string;
   reasons_en?: string[];

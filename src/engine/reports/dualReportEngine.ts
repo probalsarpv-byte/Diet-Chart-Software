@@ -1576,7 +1576,9 @@ export function buildPatientReportProjection(options: {
     const isFastingActiveAndApproved = Boolean(
       fasting?.is_fasting &&
       fasting.is_fasting_active !== false &&
-      (fasting.decision_status === 'fasting_approved' || weeklyDietPlan?.is_approved)
+      fasting.decision_status !== 'fasting_contraindicated' &&
+      fasting.decision_status !== 'fasting_requires_review' &&
+      (fasting.decision_status === 'fasting_approved' || (weeklyDietPlan?.is_approved && fasting.decision_status !== 'fasting_proposed_draft'))
     );
 
     if (isFastingActiveAndApproved && fasting?.eating_window_start && fasting?.eating_window_end) {

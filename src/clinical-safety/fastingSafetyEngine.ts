@@ -13,7 +13,8 @@ import { evaluateMenstrualCycleNutritionContext } from '../engine/r91/menstrualC
 
 export function evaluateFastingEligibility(
   patient: PatientProfile,
-  proposedFastingHours?: number
+  proposedFastingHours?: number,
+  referenceDate: Date = new Date()
 ): {
   eligibility: FastingSafetyEligibility;
   safetyResults: ClinicalSafetyResult[];
@@ -201,33 +202,63 @@ export function evaluateFastingEligibility(
     }
   }
 
-  // 4b. SGLT2 Inhibitors (Euglycemic DKA & Dehydration Risk)
-  const hasSGLT2 = activeMeds.some(m => 
-    m.includes('empagliflozin') || m.includes('dapagliflozin') || m.includes('canagliflozin') ||
-    m.includes('jardiance') || m.includes('forxiga') || m.includes('emparol') || m.includes('dapaglif')
-  );
+  // 4b. SGLT2 Inhibitors (Euglycemic DKA & Dehydration Risk — ALWAYS requires caution + medical supervision even <16h!)
+  const hasSGLT2 =
+    diabetesRisk.active_classes.includes('sglt2_inhibitor') ||
+    activeMeds.some(m =>
+      m.includes('empagliflozin') || m.includes('dapagliflozin') || m.includes('canagliflozin') ||
+      m.includes('jardiance') || m.includes('forxiga') || m.includes('emparol') || m.includes('dapaglif')
+    );
 
   if (hasSGLT2) {
+    reviewRequiredFlag = true;
+    glucoseMonitoring = true;
+    requiresMedAdjustment = true;
+    monitoringCadenceEn.push('SGLT2i active: monitor hydration, capillary glucose, and ketone warning signs during any overnight/intermittent fast.');
+    monitoringCadenceBn.push('এসজিএলটি২ ইনহিবিটর চলাকালীন উপবাসে পর্যাপ্ত পানি ও রক্তের গ্লুকোজ/কিটোন সতর্কতা পর্যবেক্ষণ করুন।');
+    stopCriteriaEn.push('Break fast immediately if nausea, abdominal pain, malaise, dyspnea, or fruit-smelling breath develops even with normal blood glucose (euglycemic DKA warning).');
+    stopCriteriaBn.push('বমি ভাব, পেট ব্যথা বা শ্বাসকষ্ট হলে রক্তের সুগার স্বাভাবিক থাকলেও অবিলম্বে উপবাস ভেঙে চিকিৎসকের পরামর্শ নিন।');
+
     if (isEligible) {
-      if (maxHours > 16) {
-        maxHours = 16;
+      if (maxHours > 14) {
+        maxHours = 14;
       }
-      reasons_en.push('Patient is taking an SGLT2 inhibitor (Empagliflozin/Dapagliflozin). Fasting >16h is strictly restricted due to euglycemic DKA risk.');
-      reasons_bn.push('এসজিএলটি২ ইনহিবিটর ওষুধ গ্রহণের কারণে ১৬ ঘণ্টার বেশি উপবাস ইউজ্লাইসেমিক কিটোঅ্যাসিডোসিসের ঝুঁকিতে কঠোরভাবে নিষিদ্ধ।');
-      if (proposedFastingHours && proposedFastingHours > 16) {
+      riskLevel = riskLevel === 'contraindicated' ? 'contraindicated' : 'high_risk_supervised';
+      reasons_en.push('Patient is taking an SGLT2 inhibitor (e.g., Empagliflozin/Dapagliflozin). Euglycemic DKA & dehydration risk requires medical supervision even on shorter fasting windows (<16h), and >14h fasting is restricted.');
+      reasons_bn.push('এসজিএলটি২ ইনহিবিটর ওষুধ গ্রহণের কারণে ইউজ্লাইসেমিক কিটোঅ্যাসিডোসিস ও পানিশূন্যতার ঝুঁকি থাকায় যেকোনো উপবাসে চিকিৎসকের তত্ত্বাবধান বাধ্যতামূলক।');
+
+      if (proposedFastingHours && proposedFastingHours > 14) {
         safetyResults.push({
           rule_id: 'FASTING_SGLT2_PROLONGED_STOP',
           rule_version: '1.0.0',
           patient_id: patient.id,
-          decision: 'HARD_STOP',
+          decision: proposedFastingHours > 16 ? 'HARD_STOP' : 'CLINICAL_REVIEW_REQUIRED',
           severity: 'critical',
-          title_en: 'Fasting Blocked: SGLT2i Euglycemic DKA Hazard',
-          title_bn: 'উপবাস নিষিদ্ধ: এসজিএলটি২ কিটোঅ্যাসিডোসিসের ঝুঁকি',
-          clinical_explanation_en: `Proposed fasting of ${proposedFastingHours} hours with active SGLT2 inhibitor therapy carries an imminent hazard of euglycemic diabetic ketoacidosis.`,
-          clinical_explanation_bn: 'এসজিএলটি২ ওষুধ চলাকালীন দীর্ঘ উপবাসে রক্তে গ্লুকোজ স্বাভাবিক থাকলেও মারাত্মক কিটোঅ্যাসিডোসিস হতে পারে।',
-          required_action_en: 'Cap fasting at maximum 14-16 hours and maintain consistent hydration and carbohydrate intake.',
-          required_action_bn: 'উপবাস সর্বোচ্চ ১৬ ঘণ্টায় সীমিত রাখুন এবং পর্যাপ্ত পানি ও শর্করা নিশ্চিত করুন।',
-          triggering_observations: activeMeds.filter(m => m.includes('empa') || m.includes('dapa') || m.includes('jardiance') || m.includes('forxiga')),
+          title_en: proposedFastingHours > 16 ? 'Fasting Blocked: SGLT2i Euglycemic DKA Hazard' : 'High-Risk Supervised Fasting: SGLT2i Euglycemic DKA Caution',
+          title_bn: proposedFastingHours > 16 ? 'উপবাস নিষিদ্ধ: এসজিএলটি২ কিটোঅ্যাসিডোসিসের ঝুঁকি' : 'চিকিৎসকের তত্ত্বাবধান আবশ্যক: এসজিএলটি২ ও উপবাস সতর্কতা',
+          clinical_explanation_en: `Proposed fasting of ${proposedFastingHours} hours with active SGLT2 inhibitor therapy elevates euglycemic diabetic ketoacidosis and volume depletion risk.`,
+          clinical_explanation_bn: 'এসজিএলটি২ ওষুধ চলাকালীন উপবাসে রক্তে গ্লুকোজ স্বাভাবিক থাকলেও মারাত্মক কিটোঅ্যাসিডোসিস হতে পারে।',
+          required_action_en: 'Require clinician review/supervision, maintain >=100g/day carbohydrate floor unless endocrinology overrides, and ensure continuous oral hydration.',
+          required_action_bn: 'চিকিৎসকের তত্ত্বাবধান, পর্যাপ্ত পানি এবং নিরাপদ শর্করা গ্রহণ নিশ্চিত করুন।',
+          triggering_observations: activeMeds.filter(m => m.includes('empa') || m.includes('dapa') || m.includes('cana') || m.includes('jardiance') || m.includes('forxiga')),
+          clinician_review_required: true,
+          provenance_reference: 'AACE/ADA Consensus Statement on SGLT2i Euglycemic DKA Prevention',
+          timestamp: new Date().toISOString()
+        });
+      } else {
+        safetyResults.push({
+          rule_id: 'FASTING_SGLT2_SUPERVISION_REVIEW',
+          rule_version: '1.0.0',
+          patient_id: patient.id,
+          decision: 'CLINICAL_REVIEW_REQUIRED',
+          severity: 'high',
+          title_en: 'SGLT2i Caution: Euglycemic DKA & Hydration Supervision Required',
+          title_bn: 'এসজিএলটি২ সতর্কতা: উপবাসের ক্ষেত্রে চিকিৎসকের তত্ত্বাবধান প্রয়োজন',
+          clinical_explanation_en: 'SGLT2 inhibitors promote ketogenesis and osmotic diuresis even with <16h fasting windows. Clinician supervision and hydration tracking are required.',
+          clinical_explanation_bn: 'এসজিএলটি২ ইনহিবিটর ১৬ ঘণ্টার কম উপবাসেও কিটোন বাড়াতে পারে; তাই চিকিৎসকের অনুমোদন ও পর্যাপ্ত পানি আবশ্যক।',
+          required_action_en: 'Verify clinician supervision approval, carbohydrate intake >=100g/day, and adequate non-caloric fluid intake before authorizing any fasting.',
+          required_action_bn: 'যেকোনো উপবাস অনুমোদনের আগে চিকিৎসকের তত্ত্বাবধান ও পর্যাপ্ত পানি নিশ্চিত করুন।',
+          triggering_observations: ['sglt2_inhibitor_active'],
           clinician_review_required: true,
           provenance_reference: 'AACE/ADA Consensus Statement on SGLT2i Euglycemic DKA Prevention',
           timestamp: new Date().toISOString()
@@ -432,14 +463,22 @@ export function evaluateFastingEligibility(
     }
   }
 
-  // 4g. Menstrual Cycle & Endocrine Energy Availability Safeguards (W21, W22)
-  const cycleEval = evaluateMenstrualCycleNutritionContext(patient);
+  // 4g. Menstrual Cycle & Endocrine Energy Availability Safeguards (W21, W22 — Date-Specific!)
+  const cycleEval = evaluateMenstrualCycleNutritionContext(patient, referenceDate);
   let cyclePhaseNoteEn: string | undefined;
   let cyclePhaseNoteBn: string | undefined;
   if (cycleEval.is_applicable) {
     cyclePhaseNoteEn = cycleEval.nutrition_focus_en[0] || cycleEval.cycle_caveat_en;
     cyclePhaseNoteBn = cycleEval.nutrition_focus_bn[0] || cycleEval.cycle_caveat_bn;
-    if (cycleEval.fasting_interaction === 'contraindicated_amenorrhea' && cycleEval.cycle_status === 'amenorrhea_absent') {
+    if (cycleEval.phase_template_override && !cycleEval.phase_template_override.allow_fasting) {
+      isEligible = false;
+      reviewRequiredFlag = true;
+      maxHours = 0;
+      notRecommendedFlag = true;
+      riskLevel = riskLevel === 'high_risk_supervised' ? riskLevel : 'moderate_risk';
+      reasons_en.push(`Clinician cycle-phase protocol pauses fasting during ${cycleEval.estimated_phase} phase.`);
+      reasons_bn.push(`চিকিৎসকের নির্ধারিত মাসিক চক্র টেমপ্লেট অনুযায়ী ${cycleEval.estimated_phase} পর্যায়ে উপবাস বিরতি নির্ধারিত।`);
+    } else if (cycleEval.fasting_interaction === 'contraindicated_amenorrhea' && cycleEval.cycle_status === 'amenorrhea_absent') {
       isEligible = false;
       maxHours = 0;
       riskLevel = 'contraindicated';
@@ -466,18 +505,20 @@ export function evaluateFastingEligibility(
       });
     } else if (cycleEval.fasting_interaction === 'caution_irregular_review') {
       reviewRequiredFlag = true;
-      if (isEligible && maxHours > 12) {
-        maxHours = 12;
+      if (isEligible && maxHours > cycleEval.max_recommended_fasting_hours) {
+        maxHours = cycleEval.max_recommended_fasting_hours;
       }
       riskLevel = riskLevel === 'contraindicated' || riskLevel === 'high_risk_supervised' ? riskLevel : 'moderate_risk';
-      reasons_en.push(`Menstrual cycle (${cycleEval.cycle_status}): irregular/unpredictable pattern limits unreviewed fasting to <=12h gentle circadian rhythm.`);
-      reasons_bn.push('অনিয়মিত বা পিসিওএস মাসিক চক্রে অতিরিক্ত উপবাস (>১২ ঘণ্টা) এড়িয়ে মৃদু সার্কেডিয়ান সময়সূচি অনুসরণ করা উচিত।');
+      reasons_en.push(`Menstrual cycle (${cycleEval.cycle_status}): irregular/unpredictable pattern limits unreviewed fasting to <=${maxHours}h gentle circadian rhythm.`);
+      reasons_bn.push('অনিয়মিত বা পিসিওএস মাসিক চক্রে অতিরিক্ত উপবাস এড়িয়ে মৃদু সার্কেডিয়ান সময়সূচি অনুসরণ করা উচিত।');
     } else if (cycleEval.fasting_interaction === 'phase_precautions_avoid_extreme_deficit') {
-      if (isEligible && maxHours > 14) {
-        maxHours = 14;
+      if (isEligible && maxHours > cycleEval.max_recommended_fasting_hours) {
+        maxHours = cycleEval.max_recommended_fasting_hours;
       }
-      monitoringCadenceEn.push(`Cycle-aware note (${cycleEval.estimated_phase} phase): avoid aggressive deficit/prolonged fasting if fatigue, cramping, or heaviness increases.`);
+      monitoringCadenceEn.push(`Cycle-aware note (${cycleEval.estimated_phase} phase, cap <=${maxHours}h): avoid aggressive deficit/prolonged fasting if fatigue, cramping, or heaviness increases.`);
       monitoringCadenceBn.push('মাসিক বা লুটিয়াল পর্যায়ে ক্লান্তি বা দুর্বলতা বাড়লে উপবাস সংক্ষিপ্ত করুন।');
+    } else if (cycleEval.phase_template_override?.max_fasting_hours !== undefined && isEligible && maxHours > cycleEval.phase_template_override.max_fasting_hours) {
+      maxHours = cycleEval.phase_template_override.max_fasting_hours;
     }
   }
 
@@ -556,6 +597,14 @@ export function evaluateFastingEligibility(
     decisionCategory = 'eligible_for_consideration';
   }
 
+  const medicalSupervisionRequired = Boolean(
+    requiresMedAdjustment ||
+    reviewRequiredFlag ||
+    riskLevel === 'high_risk_supervised' ||
+    decisionCategory === 'clinical_review_required' ||
+    safetyResults.some(r => r.decision === 'CLINICAL_REVIEW_REQUIRED')
+  );
+
   const eligibility: FastingSafetyEligibility = {
     is_eligible_for_fasting: isEligible,
     max_allowable_fasting_hours: maxHours,
@@ -563,6 +612,8 @@ export function evaluateFastingEligibility(
     contraindication_reasons_bn: reasons_bn,
     requires_medication_rescheduling: requiresMedAdjustment,
     glucose_monitoring_mandated: glucoseMonitoring,
+    medical_supervision_required: medicalSupervisionRequired,
+    requires_clinical_review: reviewRequiredFlag || decisionCategory === 'clinical_review_required',
     risk_level: riskLevel,
     decision_category: decisionCategory,
     monitoring_cadence_en: monitoringCadenceEn,

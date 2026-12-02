@@ -1886,13 +1886,13 @@ export const DietChartTab: React.FC = () => {
                 {currentFasting?.decision_status === 'fasting_contraindicated'
                   ? (bn ? `উপবাস নিষিদ্ধ: ${currentFasting.reasons_bn?.[0] || 'ঝুঁকিপূর্ণ'}` : `Contraindicated: ${currentFasting.reasons_en?.[0] || 'High Risk'}`)
                   : currentFasting?.decision_status === 'fasting_approved'
-                  ? (bn ? `১৬:৮ অনুমোদিত: ${fastingScheduleTextBn}` : `16:8 Approved: ${fastingScheduleTextEn}`)
+                  ? (bn ? `${currentFasting.planned_fasting_hours || 16}:${24 - (currentFasting.planned_fasting_hours || 16)} অনুমোদিত: ${fastingScheduleTextBn}` : `${currentFasting.planned_fasting_hours || 16}:${24 - (currentFasting.planned_fasting_hours || 16)} Approved: ${fastingScheduleTextEn}`)
                   : currentFasting?.decision_status === 'fasting_requires_review'
                   ? (bn ? 'উপবাস চিকিৎসকের রিভিউ প্রয়োজন' : 'Requires Clinician Review')
                   : currentFasting?.decision_status === 'fasting_proposed_draft'
-                  ? (bn ? `১৬:৮ প্রস্তাবিত: ${fastingScheduleTextBn}` : `16:8 Proposed: ${fastingScheduleTextEn}`)
+                  ? (bn ? `${currentFasting.planned_fasting_hours || 16}:${24 - (currentFasting.planned_fasting_hours || 16)} প্রস্তাবিত: ${fastingScheduleTextBn}` : `${currentFasting.planned_fasting_hours || 16}:${24 - (currentFasting.planned_fasting_hours || 16)} Proposed: ${fastingScheduleTextEn}`)
                   : (currentFasting?.is_fasting || currentStructure === 'intermittent_fasting_16_8')
-                  ? (bn ? `উপবাস সক্রিয়: ${fastingScheduleTextBn}` : `Active 16:8: ${fastingScheduleTextEn}`)
+                  ? (bn ? `উপবাস সক্রিয় (${currentFasting?.planned_fasting_hours || 16}:${24 - (currentFasting?.planned_fasting_hours || 16)}): ${fastingScheduleTextBn}` : `Active ${currentFasting?.planned_fasting_hours || 16}:${24 - (currentFasting?.planned_fasting_hours || 16)}: ${fastingScheduleTextEn}`)
                   : (bn ? 'নিয়মিত আহার (উপবাস পরিহার্য)' : 'Regular Schedule')}
               </span>
             </div>

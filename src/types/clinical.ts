@@ -329,6 +329,7 @@ export interface DynamicFastingRegimenConfig {
   planned_fasting_hours: number;
   eating_window_start: string;
   eating_window_end: string;
+  intended_start_date?: string; // ISO YYYY-MM-DD start of the 7-day prescription
   is_shift_work_overnight?: boolean;
   day_specific_overrides?: Record<number, DynamicFastingDayOverride>;
   clinician_override_approved?: boolean;
@@ -372,15 +373,26 @@ export interface MenstrualCycleCalendarEvent {
   note?: string;
 }
 
+export interface CyclePhaseFastingPreference {
+  allow_fasting: boolean;
+  max_fasting_hours?: 0 | 12 | 14 | 16;
+  eating_window_start?: string;
+  eating_window_end?: string;
+  meal_frequency_adjustment?: 'standard' | 'frequent_gentle_meals';
+}
+
 export interface MenstrualCycleProfile {
   cycle_status: MenstrualCycleStatus;
   cycle_length_days?: number;
+  menstrual_duration_days?: number; // Individualized bleeding phase length (default 5 if regular & omitted)
+  post_menstrual_days?: number;     // Optional clinician-specified post-menstrual follicular interval length
   luteal_phase_length_days?: number;
   last_period_start_date?: string;
   flow_pattern?: 'light' | 'moderate' | 'heavy_menorrhagia' | 'spotting' | 'absent' | 'unknown';
   uncertainty_state?: MenstrualUncertaintyState;
   symptom_logs?: MenstrualCycleSymptomLog[];
   cycle_calendar_events?: MenstrualCycleCalendarEvent[];
+  fasting_phase_preferences?: Partial<Record<'menstrual' | 'follicular' | 'ovulatory_window' | 'luteal', CyclePhaseFastingPreference>>;
 }
 
 export interface MentalHealthSafetyContext {
@@ -402,6 +414,8 @@ export interface FastingSafetyEligibility {
   contraindication_reasons_bn: string[];
   requires_medication_rescheduling: boolean;
   glucose_monitoring_mandated: boolean;
+  medical_supervision_required?: boolean;
+  requires_clinical_review?: boolean;
   risk_level: 'contraindicated' | 'high_risk_supervised' | 'moderate_risk' | 'low_risk_eligible';
   decision_category?: FastingDecisionCategory;
   monitoring_cadence_en?: string[];

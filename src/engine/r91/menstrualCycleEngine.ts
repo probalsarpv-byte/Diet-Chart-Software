@@ -37,13 +37,46 @@ export interface MenstrualCycleEvaluation {
   estimated_cycle_day: number | null;
   estimated_phase: IndividualizedCyclePhase;
   estimated_ovulation_day: number | null; // Computed ONLY from documented cycle_length_days - documented_luteal_length
+  projected_cycle_rollover?: boolean;
   fasting_interaction: 'contraindicated_amenorrhea' | 'caution_irregular_review' | 'phase_precautions_avoid_extreme_deficit' | 'no_cycle_barrier' | 'not_applicable';
   max_recommended_fasting_hours: 0 | 12 | 14 | 16;
+  phase_template_override?: {
+    allow_fasting: boolean;
+    max_fasting_hours?: 0 | 12 | 14 | 16;
+    eating_window_start?: string;
+    eating_window_end?: string;
+    meal_frequency_adjustment?: 'standard' | 'frequent_gentle_meals';
+  };
   nutrition_focus_en: string[];
   nutrition_focus_bn: string[];
   symptom_food_support_en: string[];
   cycle_caveat_en: string;
   cycle_caveat_bn: string;
+}
+
+export function resolvePlanDayCalendarDate(intendedStartDateIso: string | undefined, dayNumber: number): string {
+  const cleanStart =
+    intendedStartDateIso && /^\d{4}-\d{2}-\d{2}/.test(intendedStartDateIso.trim())
+      ? intendedStartDateIso.trim().slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+  const parsed = new Date(`${cleanStart}T12:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) {
+    return new Date().toISOString().slice(0, 10);
+  }
+  parsed.setUTCDate(parsed.getUTCDate() + Math.max(0, dayNumber - 1));
+  return parsed.toISOString().slice(0, 10);
+}
+
+function getEffectiveLmpForReferenceDate(profile: MenstrualCycleProfile, referenceDate: Date): string | undefined {
+  const refIso = referenceDate.toISOString().slice(0, 10);
+  const periodStarts = (profile.cycle_calendar_events || [])
+    .filter(e => e.event_type === 'period_start' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && e.date <= refIso)
+    .map(e => e.date)
+    .sort();
+  if (periodStarts.length > 0) {
+    return periodStarts[periodStarts.length - 1];
+  }
+  return profile.last_period_start_date;
 }
 
 export function extractPatientCycleProfile(patient: PatientProfile): MenstrualCycleProfile | null {
@@ -250,13 +283,14 @@ export function evaluateMenstrualCycleNutritionContext(
     };
   }
 
-  // 5. Regular vs Unknown — Only estimate phase when BOTH observed cycle_length_days AND last_period_start_date exist!
+  // 5. Regular vs Unknown — Only estimate phase when BOTH observed cycle_length_days AND LMP exist!
+  const effectiveLmp = getEffectiveLmpForReferenceDate(profile, referenceDate);
   if (
     profile.cycle_status !== 'regular' ||
     !profile.cycle_length_days ||
     profile.cycle_length_days < 21 ||
     profile.cycle_length_days > 45 ||
-    !profile.last_period_start_date
+    !effectiveLmp
   ) {
     nutritionFocusEn.push('Cycle phase data incomplete (requires observed cycle length and last period start date). No 28-day or Day-14 ovulation assumption applied.');
     nutritionFocusBn.push('সর্বশেষ মাসিকের তারিখ বা নিজস্ব চক্রের দৈর্ঘ্য অজানা থাকায় কোনো ২৮-দিনের অনুমান প্রয়োগ করা হয়নি।');
@@ -280,7 +314,7 @@ export function evaluateMenstrualCycleNutritionContext(
 
   // Individualized calculation strictly from patient's own documented cycle_length_days & LMP
   const cycleLen = profile.cycle_length_days;
-  const rawDaySinceLmp = daysBetweenIso(profile.last_period_start_date, referenceDate);
+  const rawDaySinceLmp = daysBetweenIso(effectiveLmp, referenceDate);
   if (rawDaySinceLmp === null || rawDaySinceLmp > cycleLen * 1.5) {
     // Either LMP is in the future or way overdue (possible amenorrhea/pregnancy/stale entry!)
     return {
@@ -301,14 +335,22 @@ export function evaluateMenstrualCycleNutritionContext(
     };
   }
 
-  const cycleDay = rawDaySinceLmp;
+  const projectedCycleRollover = rawDaySinceLmp > cycleLen;
+  const cycleDay = projectedCycleRollover ? ((rawDaySinceLmp - 1) % cycleLen) + 1 : rawDaySinceLmp;
+  const menstrualDurationDays =
+    profile.menstrual_duration_days && profile.menstrual_duration_days >= 2 && profile.menstrual_duration_days <= 10
+      ? profile.menstrual_duration_days
+      : 5;
   const documentedLutealLen = profile.luteal_phase_length_days && profile.luteal_phase_length_days >= 10 && profile.luteal_phase_length_days <= 17
     ? profile.luteal_phase_length_days
-    : Math.min(14, Math.max(11, Math.round(cycleLen * 0.42))); // Individualized proportional fallback only for documented regular length, not static 14 if cycle is 24d or 35d
-  const individualizedOvulationDay = Math.max(8, cycleLen - documentedLutealLen);
+    : Math.min(14, Math.max(11, Math.round(cycleLen * 0.42)));
+  const individualizedOvulationDay =
+    profile.post_menstrual_days && profile.post_menstrual_days >= 2 && profile.post_menstrual_days <= 25
+      ? Math.min(cycleLen - 8, menstrualDurationDays + profile.post_menstrual_days + 1)
+      : Math.max(menstrualDurationDays + 2, cycleLen - documentedLutealLen);
 
   let phase: IndividualizedCyclePhase = 'follicular';
-  if (cycleDay <= 5) {
+  if (cycleDay <= menstrualDurationDays) {
     phase = 'menstrual';
     nutritionFocusEn.push(`Menstrual Phase (Day ${cycleDay} of ${cycleLen}-day cycle): prioritize heme/non-heme iron + vitamin C pairing, gentle warm digestive foods, hydration, and avoid aggressive fasting or extreme calorie restriction during blood loss.`);
     nutritionFocusBn.push(`ঋতুস্রাব পর্যায় (${cycleLen} দিনের চক্রের ${cycleDay}তম দিন): আয়রন ও ভিটামিন সি সমৃদ্ধ খাবার এবং পর্যাপ্ত তরল নিশ্চিত করুন; তীব্র উপবাস পরিহার করুন।`);
@@ -326,6 +368,12 @@ export function evaluateMenstrualCycleNutritionContext(
     nutritionFocusBn.push(`ফলিকুলার পর্যায় (${cycleLen} দিনের চক্রের ${cycleDay}তম দিন): সুষম প্রোটিন ও মাইক্রোনিউট্রিয়েন্টসহ নিয়মিত পরিকল্পনা অনুসরণ করুন।`);
   }
 
+  const defaultMaxFasting: 0 | 12 | 14 | 16 = (phase === 'menstrual' || phase === 'luteal') ? 14 : 16;
+  const phaseTemplate = profile.fasting_phase_preferences?.[phase];
+  const resolvedMaxFasting: 0 | 12 | 14 | 16 = phaseTemplate
+    ? (!phaseTemplate.allow_fasting ? 0 : (phaseTemplate.max_fasting_hours ?? defaultMaxFasting))
+    : defaultMaxFasting;
+
   return {
     is_applicable: true,
     cycle_status: 'regular',
@@ -334,13 +382,24 @@ export function evaluateMenstrualCycleNutritionContext(
     estimated_cycle_day: cycleDay,
     estimated_phase: phase,
     estimated_ovulation_day: individualizedOvulationDay,
-    fasting_interaction: (phase === 'menstrual' || phase === 'luteal') ? 'phase_precautions_avoid_extreme_deficit' : 'no_cycle_barrier',
-    max_recommended_fasting_hours: (phase === 'menstrual' || phase === 'luteal') ? 14 : 16,
+    projected_cycle_rollover: projectedCycleRollover,
+    fasting_interaction:
+      resolvedMaxFasting === 0
+        ? 'contraindicated_amenorrhea'
+        : (phase === 'menstrual' || phase === 'luteal')
+        ? 'phase_precautions_avoid_extreme_deficit'
+        : 'no_cycle_barrier',
+    max_recommended_fasting_hours: resolvedMaxFasting,
+    phase_template_override: phaseTemplate,
     nutrition_focus_en: nutritionFocusEn,
     nutrition_focus_bn: nutritionFocusBn,
     symptom_food_support_en: symptomSupportEn,
-    cycle_caveat_en: `Calculated strictly from patient's observed ${cycleLen}-day cycle and LMP (${profile.last_period_start_date}); confirm luteal/ovulatory timing clinically if used for symptom correlation.`,
-    cycle_caveat_bn: `রোগীর নিজস্ব নথিভুক্ত ${cycleLen} দিনের চক্র ও সর্বশেষ মাসিকের তারিখ থেকে হিসাবকৃত।`
+    cycle_caveat_en: projectedCycleRollover
+      ? `Projected cycle rollover day ${cycleDay} based on patient's observed ${cycleLen}-day cycle from LMP (${effectiveLmp}); confirm bleeding start if next cycle shifts.`
+      : `Calculated strictly from patient's observed ${cycleLen}-day cycle and LMP (${effectiveLmp}); confirm luteal/ovulatory timing clinically if used for symptom correlation.`,
+    cycle_caveat_bn: projectedCycleRollover
+      ? `রোগীর ${cycleLen} দিনের চক্র অনুযায়ী সম্ভাব্য পরবর্তী চক্রের ${cycleDay}তম দিন (${effectiveLmp} থেকে হিসাবকৃত); নতুন ঋতুস্রাব শুরু হলে তারিখ হালনাগাদ করুন।`
+      : `রোগীর নিজস্ব নথিভুক্ত ${cycleLen} দিনের চক্র ও সর্বশেষ মাসিকের তারিখ থেকে হিসাবকৃত।`
   };
 }
 
