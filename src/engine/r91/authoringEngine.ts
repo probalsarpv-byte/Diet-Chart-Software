@@ -23,6 +23,7 @@ import {
 import { R5NutritionAdjustmentContract } from '../../types/r5Systems';
 import { R4ProtocolStudioData } from '../../types/r4Protocol';
 import { P3NutritionPlanningContext } from '../p2/types';
+import { parseTimeString } from '../../clinical-safety/mealTimingEngine';
 import { DAY_NAMES, DAY_ROTATION_TEMPLATES, calculateMealTotals, createPlanMealItem } from '../weeklyPlanner';
 import { evaluateDailyPlanConstraints } from '../r8/substitutionEngine';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
@@ -493,10 +494,89 @@ export function evaluateRealTimeDietFeedback(
     foodPool: allFoods
   });
 
-  if (r5Contract?.nutrient_constraints?.carbohydrate_consistency_required && dayPlan) {
-    const bf = dayPlan.meals.find(m => m.meal_type === 'breakfast');
-    if (bf && bf.items.length === 0) {
-      medTimingAlerts.push('Breakfast slot is currently empty despite active insulin/hypoglycemic medication therapy.');
+  let medHardStop = false;
+  if (dayPlan) {
+    const mealsByType = new Map<string, DietChartMeal>();
+    for (const m of dayPlan.meals) {
+      mealsByType.set(m.meal_type, m);
+    }
+
+    // Check EVERY insulin administration event (prandial rapid/regular, premixed, NPH)
+    const adminEvents = r5Contract?.insulin_regimen?.administration_events || [];
+    for (const ev of adminEvents) {
+      if (ev.insulin_class === 'basal') continue;
+      if (ev.is_timing_unknown || !ev.time || ev.time === 'UNKNOWN' || !ev.meal_slot_hint || ev.meal_slot_hint === 'unspecified') {
+        medTimingAlerts.push(
+          `Insulin "${ev.formulation_name}" timing/meal slot unknown — confirm injection-to-meal synchronization.`
+        );
+        continue;
+      }
+      const slotName =
+        ev.meal_slot_hint === 'bedtime' && ev.insulin_class === 'premixed'
+          ? 'dinner'
+          : ev.meal_slot_hint;
+      const meal = mealsByType.get(slotName);
+      if (!meal || meal.items.length === 0) {
+        medHardStop = true;
+        medTimingAlerts.push(
+          `HARD STOP: "${ev.formulation_name}" (${ev.time}) requires a coordinated ${slotName} meal with CHO.`
+        );
+        continue;
+      }
+      if ((meal.meal_carbs_g || 0) < 15) {
+        medHardStop = true;
+        medTimingAlerts.push(
+          `HARD STOP: ${slotName} CHO (${meal.meal_carbs_g || 0}g) is <15g under active "${ev.formulation_name}" coverage.`
+        );
+      }
+      const injParsed = parseTimeString(ev.time);
+      const mealParsed = parseTimeString(meal.scheduled_time || meal.target_time || '');
+      if (injParsed && mealParsed) {
+        const gapMin = mealParsed.totalMinutes - injParsed.totalMinutes;
+        const maxGap = ev.insulin_class === 'bolus_rapid' || ev.insulin_class === 'pump_rapid'
+          ? 45
+          : ev.insulin_class === 'premixed' || ev.insulin_class === 'bolus_regular'
+          ? 60
+          : 360;
+        if (gapMin < -15 || gapMin > maxGap) {
+          medHardStop = true;
+          medTimingAlerts.push(
+            `HARD STOP: Unsafe timing gap (${gapMin} min) between "${ev.formulation_name}" (${ev.time}) and ${slotName} (${meal.scheduled_time || meal.target_time}).`
+          );
+        }
+      }
+    }
+
+    // Enforce clinician/prescriber meal-specific CHO bounds on authored meals
+    const mealCarbSpecs = r5Contract?.meal_carbohydrate_targets;
+    if (mealCarbSpecs) {
+      for (const sk of ['breakfast', 'lunch', 'evening_snack', 'dinner'] as const) {
+        const spec = mealCarbSpecs[sk];
+        if (!spec || (spec.provenance !== 'clinician_approved' && spec.provenance !== 'prescriber_documented')) continue;
+        const meal = mealsByType.get(sk);
+        if (spec.required_meal_occasion && (!meal || meal.items.length === 0)) {
+          medHardStop = true;
+          medTimingAlerts.push(`HARD STOP: Required ${sk} meal is empty despite ${spec.provenance} CHO prescription.`);
+          continue;
+        }
+        if (meal && meal.items.length > 0 && (
+          (spec.min_carbs_g !== undefined && (meal.meal_carbs_g || 0) < spec.min_carbs_g - 3) ||
+          (spec.max_carbs_g !== undefined && (meal.meal_carbs_g || 0) > spec.max_carbs_g + 3)
+        )) {
+          medHardStop = true;
+          medTimingAlerts.push(
+            `HARD STOP: ${sk} CHO (${meal.meal_carbs_g || 0}g) outside ${spec.provenance} range [${spec.min_carbs_g ?? '?'}g–${spec.max_carbs_g ?? '?'}g].`
+          );
+        }
+      }
+    }
+
+    if (r5Contract?.nutrient_constraints?.carbohydrate_consistency_required) {
+      const bf = mealsByType.get('breakfast');
+      if (bf && bf.items.length === 0) {
+        medHardStop = true;
+        medTimingAlerts.push('Breakfast slot is currently empty despite active insulin/hypoglycemic medication therapy.');
+      }
     }
   }
 
@@ -527,6 +607,7 @@ export function evaluateRealTimeDietFeedback(
   const hasHardStop =
     allergenAlerts.length > 0 ||
     redAlerts.length > 0 ||
+    medHardStop ||
     r8Check.hard_limit_violations_en.length > 0;
   const hasReview =
     items.length === 0 ||

@@ -15,6 +15,8 @@ import { DISEASE_RULES } from '../src/engine/diseaseRules';
 import { evaluateFunctionalMatrix } from '../src/engine/r5SystemsNetworkEngine';
 import { evaluateWeeklyPlanClinicalSafety, generateWeeklyDietPlan } from '../src/engine/weeklyPlanner';
 import { evaluateFastingEligibility } from '../src/clinical-safety/fastingSafetyEngine';
+import { evaluateRealTimeDietFeedback } from '../src/engine/r91/authoringEngine';
+import { evaluateFoodSubstitutions, previewSubstitutionImpact } from '../src/engine/r8/substitutionEngine';
 import { FoodItem, PatientProfile, ReconciledMedicationRecord } from '../src/types';
 import { R5MedicationRecord } from '../src/types/r5Systems';
 import { canonicalToLegacyMedication } from '../src/engine/r5MedicationSearchEngine';
@@ -350,5 +352,152 @@ describe('R9.1-A — Unified Medication Reconciliation, Multi-Insulin, DNI & Tra
     const safetyEval = evaluateWeeklyPlanClinicalSafety(ptWithFastingPref, plan, allFoods, undefined, contract);
     const medFastingStops = safetyEval.unresolved_hard_stops.filter(s => s.includes('Fasting') || s.includes('Breakfast omitted'));
     assert.strictEqual(medFastingStops.length, 0, 'Overridden non-fasting regular plan must have 0 fasting/breakfast-omission hard stops');
+  });
+
+  it('8. E01: Clinician unequal meal CHO targets drive actual computed FCTB meal CHO and grain portions', () => {
+    const pt = makeBasePatient({
+      allergy_reconciliation_status: 'none_confirmed',
+      medication_reconciliation_status: 'fully_reconciled',
+      feeding_status: { route: 'oral_standard', oral_intake_permitted: true, requires_specialist_support: false },
+      clinician_meal_carb_targets: {
+        breakfast: { target_carbs_g: 25, min_carbs_g: 20, max_carbs_g: 32, provenance: 'clinician_approved' },
+        lunch: { target_carbs_g: 95, min_carbs_g: 85, max_carbs_g: 105, provenance: 'clinician_approved' },
+        dinner: { target_carbs_g: 35, min_carbs_g: 28, max_carbs_g: 42, provenance: 'clinician_approved' }
+      }
+    });
+
+    const traffic = resolveConflicts(allFoods, ['t2d_ir']);
+    const plan = generateWeeklyDietPlan(pt, allFoods, traffic);
+    const day1 = plan.days[0];
+    const bf = day1.meals.find(m => m.meal_type === 'breakfast')!;
+    const lunch = day1.meals.find(m => m.meal_type === 'lunch')!;
+    const dinner = day1.meals.find(m => m.meal_type === 'dinner')!;
+
+    assert.strictEqual(bf.target_carbs_g, 25);
+    assert.strictEqual(bf.target_provenance, 'clinician_approved');
+    assert.strictEqual(lunch.target_carbs_g, 95);
+    assert.strictEqual(dinner.target_carbs_g, 35);
+
+    assert.ok(bf.meal_carbs_g < lunch.meal_carbs_g - 35, `Expected unequal breakfast (${bf.meal_carbs_g}g) vs lunch (${lunch.meal_carbs_g}g) CHO`);
+    assert.ok(dinner.meal_carbs_g < lunch.meal_carbs_g - 30, `Expected unequal dinner (${dinner.meal_carbs_g}g) vs lunch (${lunch.meal_carbs_g}g) CHO`);
+    assert.ok(Math.abs(bf.meal_carbs_g - 25) <= 10, `Breakfast CHO (${bf.meal_carbs_g}g) should align closely with 25g target`);
+    assert.ok(Math.abs(lunch.meal_carbs_g - 95) <= 12, `Lunch CHO (${lunch.meal_carbs_g}g) should align closely with 95g target`);
+  });
+
+  it('9. E01: Basal-only insulin avoids forcing unnecessary snack, while Basal+Bolus coordinates every injection slot & glucose rules', () => {
+    const basalOnly = makeR5Med({
+      id: 'glargine1',
+      generic_name: 'Insulin Glargine',
+      brand_name: 'Lantus',
+      route: 'Subcutaneous',
+      prescribed_dose: '16U',
+      frequency: '0+0+0+1',
+      administration_times: ['22:00']
+    });
+    const ptBasal = makeBasePatient({
+      medication_records: [basalOnly],
+      dietary_preferences: { meal_structure: '3_meals' } as any
+    });
+    const basalContract = buildR5NutritionAdjustmentContract({ patient: ptBasal, r5Medications: [basalOnly] });
+    assert.strictEqual(basalContract.meal_carbohydrate_targets?.evening_snack?.clinically_indicated_snack, false, 'Basal-only at bedtime must NOT force an unnecessary snack');
+    const traffic = resolveConflicts(allFoods, ['t2d_ir']);
+    const basalPlan = generateWeeklyDietPlan(ptBasal, allFoods, traffic);
+    assert.ok(!basalPlan.days[0].meals.some(m => m.meal_type === 'evening_snack'), '3_meals basal-only patient retains 3 meals without forced snack');
+
+    const rapidBf = makeR5Med({
+      id: 'lispro_bf',
+      generic_name: 'Insulin Lispro',
+      brand_name: 'Humalog',
+      route: 'Subcutaneous',
+      prescribed_dose: '8U',
+      administration_times: ['07:50', '13:20', '19:50'],
+      relationship_to_meals: 'before_meal_empty_stomach'
+    });
+    const ptBasalBolus = makeBasePatient({
+      medication_records: [basalOnly, rapidBf],
+      dietary_preferences: { meal_structure: '3_meals_1_snack' } as any
+    });
+    const bbContract = buildR5NutritionAdjustmentContract({ patient: ptBasalBolus, r5Medications: [basalOnly, rapidBf] });
+    assert.ok((bbContract.glucose_monitoring_requirements_en || []).length >= 1, 'Basal-bolus must generate SMBG/hypoglycemia monitoring requirements');
+    assert.ok((bbContract.hypoglycemia_precautions_en || []).length >= 1, 'Basal-bolus must generate Rule of 15 hypoglycemia precautions');
+    assert.strictEqual(bbContract.meal_carbohydrate_targets?.breakfast?.provenance, 'evidence_based_estimate', 'Without prescriber carb count, provenance stays explicit evidence_based_estimate');
+
+    const bbPlan = generateWeeklyDietPlan(ptBasalBolus, allFoods, traffic);
+    const bfMeal = bbPlan.days[0].meals.find(m => m.meal_type === 'breakfast')!;
+    const lunchMeal = bbPlan.days[0].meals.find(m => m.meal_type === 'lunch')!;
+    const dinnerMeal = bbPlan.days[0].meals.find(m => m.meal_type === 'dinner')!;
+    assert.ok((bfMeal.coordinated_medication_events || []).length > 0, 'Breakfast links to morning Lispro event');
+    assert.ok((lunchMeal.coordinated_medication_events || []).length > 0, 'Lunch links to midday Lispro event');
+    assert.ok((dinnerMeal.coordinated_medication_events || []).length > 0, 'Dinner links to evening Lispro event');
+    assert.ok(bfMeal.meal_carbs_g >= 20 && lunchMeal.meal_carbs_g >= 20 && dinnerMeal.meal_carbs_g >= 20);
+  });
+
+  it('10. E01: Low-CHO bolus meal (<15g) or unsafe timing gap triggers HARD_STOP in planner, authoring feedback & substitution safety', () => {
+    const rapidMed = makeR5Med({
+      id: 'aspart1',
+      generic_name: 'Insulin Aspart',
+      brand_name: 'NovoRapid',
+      route: 'Subcutaneous',
+      prescribed_dose: '10U',
+      administration_times: ['07:50']
+    });
+    const pt = makeBasePatient({
+      allergy_reconciliation_status: 'none_confirmed',
+      medication_reconciliation_status: 'fully_reconciled',
+      feeding_status: { route: 'oral_standard', oral_intake_permitted: true, requires_specialist_support: false },
+      medication_records: [rapidMed]
+    });
+    const contract = buildR5NutritionAdjustmentContract({ patient: pt, r5Medications: [rapidMed] });
+    const traffic = resolveConflicts(allFoods, ['t2d_ir']);
+    const plan = generateWeeklyDietPlan(pt, allFoods, traffic, { r5NutritionConstraints: contract } as any);
+
+    // Mutate Day 1 Breakfast to have almost zero CHO (<15g) and unsafe late time (11:30 AM, >45 min gap after 07:50 injection)
+    const mutatedPlan = {
+      ...plan,
+      days: plan.days.map((d, i) => i !== 0 ? d : {
+        ...d,
+        meals: d.meals.map(m => m.meal_type !== 'breakfast' ? m : {
+          ...m,
+          target_time: '11:30 AM',
+          scheduled_time: '11:30 AM',
+          meal_carbs_g: 5,
+          items: m.items.filter(it => !it.food_id.includes('rice') && !it.food_id.includes('ruti') && !it.food_id.includes('wheat')).map(it => ({ ...it, carbs_g: 2 }))
+        })
+      })
+    };
+
+    const safety = evaluateWeeklyPlanClinicalSafety(pt, mutatedPlan as any, allFoods, undefined, contract);
+    assert.strictEqual(safety.overall_decision, 'HARD_STOP', 'Unsafe timing/low-CHO meal under rapid bolus must HARD_STOP');
+    assert.ok(safety.unresolved_hard_stops.some(s => s.includes('<15g') || s.includes('timing gap')));
+
+    const rtFeedback = evaluateRealTimeDietFeedback(mutatedPlan.days[0] as any, plan.target_macros, pt, allFoods, traffic, contract);
+    assert.strictEqual(rtFeedback.overall_status, 'HARD_STOP', 'Real-time authoring feedback must also detect HARD_STOP for unsafe insulin meal');
+
+    // Substitution check: replacing a high-carb grain at breakfast with cucumber (dropping meal CHO from ~45g to 5g) must be flagged/blocked
+    const grain = allFoods.find(f => f.category === 'grain' && (f.per_100g.carbs_g ?? 0) > 50)!;
+    const lowCarbVeg = allFoods.find(f => f.category === 'vegetable' && (f.per_100g.carbs_g ?? 0) < 10)!;
+    const impact = previewSubstitutionImpact({
+      original_food: grain,
+      original_raw_grams: 60,
+      candidate_food: lowCarbVeg,
+      proposed_raw_grams: 80,
+      patient: pt,
+      meal_id: 'meal_breakfast_d1',
+      meal_slot: 'breakfast',
+      r5_nutrition_contract: contract,
+      foodPool: allFoods
+    });
+    assert.ok(impact.hard_limit_violations_en.length > 0, 'Carb-breaking substitution under rapid bolus must trigger hard violation');
+
+    // Combination drug FDC check (Glimepiride + Metformin -> sulfonylurea risk)
+    const fdcMed = makeR5Med({
+      id: 'amaryl_m',
+      generic_name: 'Glimepiride 2 mg + Metformin 500 mg',
+      brand_name: 'Amaryl M',
+      administration_times: ['08:00']
+    });
+    const combinedRisk = analyzeCombinedDiabetesMedications([fdcMed]);
+    assert.ok(combinedRisk.active_classes.includes('sulfonylurea'), 'FDC drug must expose sulfonylurea hypoglycemia risk');
+    assert.ok(combinedRisk.active_classes.includes('biguanide_metformin'), 'FDC drug must expose metformin B12 risk');
   });
 });

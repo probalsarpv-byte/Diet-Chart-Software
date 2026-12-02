@@ -3456,6 +3456,23 @@ function createTypedPlanningContextFallback(
       };
     });
 
+    // E01: Mark all clinical diet workspaces stale when active medications or insulin regimens change
+    if (patient?.id) {
+      const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+      const container = getActiveWorkspaceContainer(patient.id, targetVisitId, weeklyDietPlan);
+      const staledWs = markAllWorkspacesStaleOnClinicalChange(
+        container,
+        'Medication or insulin regimen updated — review coordinated meal times & CHO targets.',
+        safeStorage
+      );
+      visitWorkspaceRef.current = staledWs;
+      setVisitPrescriptionWorkspace(staledWs);
+      const activeRec = staledWs.workspaces[staledWs.active_authoring_mode];
+      if (activeRec?.plan) {
+        setWeeklyDietPlan(activeRec.plan);
+      }
+    }
+
     // Invalidate previously approved R4 protocol if medications change (P1-007: preserve history & clear stale sign-off)
     setR4Protocol(prevProto => {
       if (prevProto && (prevProto.is_approved || prevProto.status === 'active')) {
@@ -3473,7 +3490,7 @@ function createTypedPlanningContextFallback(
       }
       return prevProto;
     });
-  }, [currentClinician]);
+  }, [currentClinician, patient?.id, patient?.current_visit_id, currentVisit, weeklyDietPlan, getActiveWorkspaceContainer]);
 
   const syncR5ToR4Protocol = useCallback(() => {
     const pop = deriveR5PopulationProfile(patient);

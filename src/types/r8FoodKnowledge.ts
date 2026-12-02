@@ -348,6 +348,8 @@ export interface R8SubstitutionRequest {
   original_food_state?: R8FoodState;
   target_day_number?: number;
   meal_id?: string;
+  meal_slot?: 'breakfast' | 'lunch' | 'evening_snack' | 'dinner';
+  meal_carb_range?: { min_g: number; max_g: number };
   target_item_id?: string;
   patient: PatientProfile;
   visit_id?: string;

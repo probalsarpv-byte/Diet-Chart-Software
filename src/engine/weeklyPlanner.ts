@@ -526,7 +526,7 @@ function synchronizeSlotTimeWithInsulin(
   adminEvents: InsulinAdministrationEvent[]
 ): { scheduledTime: string; coordinatedEventIds: string[] } {
   const matched = adminEvents.filter(ev => {
-    if (ev.is_timing_unknown || !ev.scheduled_time || ev.scheduled_time === 'UNKNOWN') return false;
+    if (ev.is_timing_unknown || !ev.time || ev.time === 'UNKNOWN') return false;
     if (ev.insulin_class === 'basal' || ev.insulin_class === 'unknown') return false;
     if (ev.meal_slot_hint === slot) return true;
     if (slot === 'dinner' && ev.meal_slot_hint === 'bedtime' && ev.insulin_class === 'premixed') return true;
@@ -538,9 +538,9 @@ function synchronizeSlotTimeWithInsulin(
   }
 
   const primary = matched[0];
-  const parsed = parseTimeString(primary.scheduled_time);
+  const parsed = parseTimeString(primary.time);
   if (!parsed) {
-    return { scheduledTime: defaultTime, coordinatedEventIds: matched.map(e => e.event_id) };
+    return { scheduledTime: defaultTime, coordinatedEventIds: matched.map(e => `${e.record_id}@${e.time}`) };
   }
 
   const offsetMin =
@@ -552,7 +552,7 @@ function synchronizeSlotTimeWithInsulin(
 
   return {
     scheduledTime: formatMinutesAs12h(parsed.totalMinutes + offsetMin),
-    coordinatedEventIds: matched.map(e => e.event_id)
+    coordinatedEventIds: matched.map(e => `${e.record_id}@${e.time}`)
   };
 }
 
@@ -802,7 +802,8 @@ export function generateMealsForDay(
     const rawGrain = grainCarbRatio > 0.05
       ? Math.round(remainingForGrain / grainCarbRatio)
       : minGrainG;
-    const boundedGrain = Math.max(minGrainG, Math.min(maxGrainG, rawGrain));
+    const effectiveMaxGrainG = grainCarbRatio < 0.40 ? Math.max(maxGrainG, 460) : maxGrainG;
+    const boundedGrain = Math.max(minGrainG, Math.min(effectiveMaxGrainG, rawGrain));
     items.push(createPlanMealItem(grainFood, boundedGrain, allFoods, greenIds, redIds, yellowIds, trafficStatus));
   };
 
@@ -2148,9 +2149,9 @@ export function evaluateWeeklyPlanClinicalSafety(
     for (const ev of adminEvents) {
       if (ev.insulin_class === 'basal') continue;
 
-      if (ev.is_timing_unknown || !ev.scheduled_time || ev.scheduled_time === 'UNKNOWN' || ev.meal_slot_hint === 'unknown') {
+      if (ev.is_timing_unknown || !ev.time || ev.time === 'UNKNOWN' || !ev.meal_slot_hint || ev.meal_slot_hint === 'unspecified') {
         dayNotes.push(
-          `Day ${day.day_number}: Insulin administration event "${ev.product_name}" (${ev.dose_units ? ev.dose_units + 'U' : 'dose unspecified'}) has unknown timing or meal slot — confirm injection-to-meal synchronization.`
+          `Day ${day.day_number}: Insulin administration event "${ev.formulation_name}" (${ev.prescribed_units ? ev.prescribed_units + 'U' : 'dose unspecified'}) has unknown timing or meal slot — confirm injection-to-meal synchronization.`
         );
         continue;
       }
@@ -2162,7 +2163,7 @@ export function evaluateWeeklyPlanClinicalSafety(
       const targetMeal = mealsByType.get(targetSlotName);
 
       if (!targetMeal) {
-        const msg = `Day ${day.day_number} HARD STOP: "${ev.product_name}" (${ev.scheduled_time}) requires a coordinated ${targetSlotName} meal, which is missing from the plan.`;
+        const msg = `Day ${day.day_number} HARD STOP: "${ev.formulation_name}" (${ev.time}) requires a coordinated ${targetSlotName} meal, which is missing from the plan.`;
         dayNotes.push(msg);
         if (!unresolvedHardStops.includes(msg)) {
           unresolvedHardStops.push(msg);
@@ -2171,7 +2172,7 @@ export function evaluateWeeklyPlanClinicalSafety(
       }
 
       if ((targetMeal.meal_carbs_g || 0) < 15) {
-        const msg = `Day ${day.day_number} HARD STOP: ${targetSlotName} provides only ${targetMeal.meal_carbs_g || 0}g CHO (<15g minimum) under active "${ev.product_name}" prandial/premix/NPH insulin coverage.`;
+        const msg = `Day ${day.day_number} HARD STOP: ${targetSlotName} provides only ${targetMeal.meal_carbs_g || 0}g CHO (<15g minimum) under active "${ev.formulation_name}" prandial/premix/NPH insulin coverage.`;
         dayNotes.push(msg);
         if (!unresolvedHardStops.includes(msg)) {
           unresolvedHardStops.push(msg);
@@ -2179,7 +2180,7 @@ export function evaluateWeeklyPlanClinicalSafety(
       }
 
       // Check timing window alignment between injection time and meal scheduled_time
-      const injTime = parseTimeString(ev.scheduled_time);
+      const injTime = parseTimeString(ev.time);
       const mealTime = parseTimeString(targetMeal.scheduled_time || targetMeal.target_time || '');
       if (injTime && mealTime) {
         const diffMin = mealTime.totalMinutes - injTime.totalMinutes;
@@ -2189,7 +2190,7 @@ export function evaluateWeeklyPlanClinicalSafety(
           ? 60
           : 360; // NPH/intermediate covers broader daytime window
         if (diffMin < -15 || diffMin > maxGap) {
-          const msg = `Day ${day.day_number} HARD STOP: Unsafe meal timing gap (${diffMin} min) between "${ev.product_name}" at ${ev.scheduled_time} and ${targetSlotName} at ${targetMeal.scheduled_time || targetMeal.target_time}.`;
+          const msg = `Day ${day.day_number} HARD STOP: Unsafe meal timing gap (${diffMin} min) between "${ev.formulation_name}" at ${ev.time} and ${targetSlotName} at ${targetMeal.scheduled_time || targetMeal.target_time}.`;
           dayNotes.push(msg);
           if (!unresolvedHardStops.includes(msg)) {
             unresolvedHardStops.push(msg);
@@ -2250,7 +2251,7 @@ export function evaluateWeeklyPlanClinicalSafety(
       } else if ((breakfastSlot && (breakfastSlot.meal_carbs_g || 0) < 10) || (lunchSlot && (lunchSlot.meal_carbs_g || 0) < 10) || (dinnerSlot && (dinnerSlot.meal_carbs_g || 0) < 10)) {
         const msg = `Day ${day.day_number}: Main meal has very low carbohydrate content (<10g) while on hypoglycemic/insulin therapy; verify prandial dose & carb match.`;
         dayNotes.push(msg);
-        if (effectiveR5Contract.insulin_regimen?.requires_prandial_carb_consistency || effectiveR5Contract.diabetes_medications_risk?.sulfonylurea_or_glinide_present) {
+        if (effectiveR5Contract.insulin_regimen?.carbohydrate_consistency_mandate || effectiveR5Contract.diabetes_medications_risk?.sulfonylurea_or_glinide_present) {
           if (!unresolvedHardStops.includes(msg)) {
             unresolvedHardStops.push(msg);
           }

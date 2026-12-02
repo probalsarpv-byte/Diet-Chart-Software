@@ -689,6 +689,8 @@ export function previewSubstitutionImpact(options: {
   patient: Partial<PatientProfile>;
   target_item_id?: string;
   meal_id?: string;
+  meal_slot?: 'breakfast' | 'lunch' | 'evening_snack' | 'dinner';
+  meal_carb_range?: { min_g: number; max_g: number };
   current_meal_items?: R8ResolvableMealItem[];
   current_daily_items?: R8ResolvableMealItem[];
   r5_nutrition_contract?: R5NutritionAdjustmentContract;
@@ -735,11 +737,15 @@ export function previewSubstitutionImpact(options: {
   const proposed_meal_totals = aggregateMealItemsNutrients(mealProp, CORE_COMPARISON_NUTRIENTS, pool);
   const original_daily_totals = aggregateMealItemsNutrients(dailyOrig, CORE_COMPARISON_NUTRIENTS, pool);
 
+  const effectiveContract =
+    options.r5_nutrition_contract ||
+    buildR5NutritionAdjustmentContract({ patient: options.patient as PatientProfile });
+
   const constraintEval = evaluateDailyPlanConstraints({
     daily_items: dailyProp,
     baseline_daily_totals: original_daily_totals,
     patient: options.patient,
-    r5_nutrition_contract: options.r5_nutrition_contract,
+    r5_nutrition_contract: effectiveContract,
     r7_lab_summary: options.r7_lab_summary,
     foodPool: pool,
   });
@@ -747,6 +753,65 @@ export function previewSubstitutionImpact(options: {
   const evaluations = [...constraintEval.constraint_evaluations];
   const hardLimitViolations = [...constraintEval.hard_limit_violations_en];
   let complianceStatus = constraintEval.compliance_status;
+
+  // E01: Enforce meal-specific carbohydrate consistency & prescriber/clinician meal CHO range on food substitutions
+  const inferredSlot =
+    options.meal_slot ||
+    (options.meal_id?.includes('breakfast')
+      ? 'breakfast'
+      : options.meal_id?.includes('lunch')
+      ? 'lunch'
+      : options.meal_id?.includes('snack')
+      ? 'evening_snack'
+      : options.meal_id?.includes('dinner')
+      ? 'dinner'
+      : undefined);
+  const slotCarbSpec = inferredSlot ? effectiveContract?.meal_carbohydrate_targets?.[inferredSlot] : undefined;
+  const activeCarbRange =
+    options.meal_carb_range ||
+    (slotCarbSpec &&
+    slotCarbSpec.min_carbs_g !== undefined &&
+    slotCarbSpec.max_carbs_g !== undefined &&
+    (slotCarbSpec.provenance === 'clinician_approved' || slotCarbSpec.provenance === 'prescriber_documented' || slotCarbSpec.required_meal_occasion)
+      ? { min_g: slotCarbSpec.min_carbs_g, max_g: slotCarbSpec.max_carbs_g }
+      : undefined);
+  const proposedMealCarbG = proposed_meal_totals['available_carbohydrate']?.known_total ?? null;
+  const origMealCarbG = original_meal_totals['available_carbohydrate']?.known_total ?? null;
+
+  if (proposedMealCarbG !== null && activeCarbRange) {
+    if (proposedMealCarbG < activeCarbRange.min_g - 3 || proposedMealCarbG > activeCarbRange.max_g + 3) {
+      const msg = `Substitution alters ${inferredSlot || 'meal'} CHO to ${proposedMealCarbG}g, outside required range [${activeCarbRange.min_g}g–${activeCarbRange.max_g}g] under insulin/secretagogue therapy.`;
+      hardLimitViolations.push(msg);
+      complianceStatus = 'non_compliant_worsened';
+      evaluations.push({
+        parameter: 'meal_carbohydrate_range',
+        category: 'clinician_authorized_hard_limit',
+        is_incomplete: false,
+        missing_food_ids: [],
+        status: 'non_compliant_worsened',
+        message_en: msg,
+      });
+    }
+  } else if (
+    proposedMealCarbG !== null &&
+    origMealCarbG !== null &&
+    (effectiveContract?.nutrient_constraints?.carbohydrate_consistency_required || effectiveContract?.insulin_regimen?.carbohydrate_consistency_mandate)
+  ) {
+    // Even without explicit slot ID, prevent >15g carb swing or dropping <15g under prandial insulin/SU
+    if ((origMealCarbG >= 15 && proposedMealCarbG < 15) || Math.abs(proposedMealCarbG - origMealCarbG) > 15) {
+      const msg = `Substitution causes unsafe meal CHO shift (${origMealCarbG}g -> ${proposedMealCarbG}g) under prandial insulin/secretagogue therapy.`;
+      hardLimitViolations.push(msg);
+      complianceStatus = 'non_compliant_worsened';
+      evaluations.push({
+        parameter: 'meal_carbohydrate_consistency',
+        category: 'clinician_authorized_hard_limit',
+        is_incomplete: false,
+        missing_food_ids: [],
+        status: 'non_compliant_worsened',
+        message_en: msg,
+      });
+    }
+  }
 
   if (options.target_item_id && (!replacedMeal || !replacedDaily)) {
     const msg = `Target meal item "${options.target_item_id}" could not be uniquely resolved in meal/daily context.`;
@@ -925,6 +990,8 @@ export function evaluateFoodSubstitutions(
       patient: request.patient,
       target_item_id: request.target_item_id,
       meal_id: request.meal_id,
+      meal_slot: request.meal_slot,
+      meal_carb_range: request.meal_carb_range,
       current_meal_items: request.current_meal_items,
       current_daily_items: request.current_daily_items,
       r5_nutrition_contract: r5Contract,
