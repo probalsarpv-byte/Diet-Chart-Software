@@ -1,0 +1,2409 @@
+{
+  "schema_version": 1,
+  "registry_version": "v2.2.0",
+  "total_questions": 190,
+  "domain_count": 14,
+  "category_counts": {
+    "matrix_observation": 32,
+    "clinician_documentation_only": 149,
+    "safety_gate": 9
+  },
+  "questions": [
+    {
+      "question_id": "chief_complaint",
+      "domain": "clinical_history",
+      "answer_type": "text",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "optional_or_unrecorded_never_fabricated"
+    },
+    {
+      "question_id": "symptom_onset_timeline",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "trigger_event_history",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "family_chronic_history",
+      "domain": "clinical_history",
+      "answer_type": "multiselect",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "recent_infections_antibiotics",
+      "domain": "clinical_history",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "childhood_illness_history",
+      "domain": "clinical_history",
+      "answer_type": "multiselect",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "surgical_history_past",
+      "domain": "clinical_history",
+      "answer_type": "multiselect",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "symptom_progression_trend",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "environmental_mold_exposure",
+      "domain": "clinical_history",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "family_early_cardiovascular",
+      "domain": "clinical_history",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "past_hospitalizations_count",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dental_health_amalgams",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "chronic_pain_syndrome",
+      "domain": "clinical_history",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "previous_covid_infection_severity",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "patient_primary_goal",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "unintentional_weight_loss",
+      "domain": "anthropometrics",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\p2\\evidenceAggregator.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\p2\\evidenceAggregator.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "weight_loss_amount_kg",
+      "domain": "anthropometrics",
+      "answer_type": "number",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "optional_or_unrecorded_never_fabricated"
+    },
+    {
+      "question_id": "weight_trend_last_year",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "body_fat_distribution",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "highest_adult_weight_kg",
+      "domain": "anthropometrics",
+      "answer_type": "number",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "optional_or_unrecorded_never_fabricated"
+    },
+    {
+      "question_id": "lowest_adult_weight_kg",
+      "domain": "anthropometrics",
+      "answer_type": "number",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "optional_or_unrecorded_never_fabricated"
+    },
+    {
+      "question_id": "peripheral_edema_present",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "clothing_fit_recent",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "neck_circumference_bracket",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "muscle_wasting_loss_strength",
+      "domain": "anthropometrics",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "visceral_belly_firmness",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "facial_puffiness_morning",
+      "domain": "anthropometrics",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "calf_thinning_sarcopenia",
+      "domain": "anthropometrics",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "diagnosed_diabetes_prediabetes",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "postprandial_fatigue",
+      "domain": "metabolic",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\assessment\\p2HandoffAdapter.ts",
+        "src\\engine\\p2\\ayurvedicInterpretationEngine.ts",
+        "src\\engine\\p2\\clinicalRuleRegistry.ts",
+        "src\\engine\\p2\\evidenceAggregator.ts",
+        "src\\engine\\p2\\labRecommendationEngine.ts",
+        "src\\engine\\p2\\metabolicAndGutEngines.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\assessment\\p2HandoffAdapter.ts",
+        "src\\engine\\p2\\ayurvedicInterpretationEngine.ts",
+        "src\\engine\\p2\\clinicalRuleRegistry.ts",
+        "src\\engine\\p2\\evidenceAggregator.ts",
+        "src\\engine\\p2\\labRecommendationEngine.ts",
+        "src\\engine\\p2\\metabolicAndGutEngines.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "sugar_carbohydrate_cravings",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\p2\\evidenceAggregator.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\p2\\evidenceAggregator.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "shakiness_if_meal_delayed",
+      "domain": "metabolic",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts",
+        "src\\clinical-safety\\fastingSafetyEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts",
+        "src\\clinical-safety\\fastingSafetyEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "blood_pressure_history",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "nocturnal_urination_frequency",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "excessive_thirst_polydipsia",
+      "domain": "metabolic",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "acanthosis_nigricans_skin_tags",
+      "domain": "metabolic",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "reactive_hypoglycemia_timing",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "high_uric_acid_gout_history",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "triglyceride_cholesterol_history",
+      "domain": "metabolic",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "artificial_sweetener_usage",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "fasting_tolerance_hours",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cold_hands_feet_metabolic",
+      "domain": "metabolic",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "salt_sodium_craving_intensity",
+      "domain": "metabolic",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "hba1c_latest_known_value",
+      "domain": "metabolic",
+      "answer_type": "number",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "optional_or_unrecorded_never_fabricated"
+    },
+    {
+      "question_id": "bloating_frequency",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\assessment\\p2HandoffAdapter.ts",
+        "src\\engine\\p2\\evidenceAggregator.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\assessment\\p2HandoffAdapter.ts",
+        "src\\engine\\p2\\evidenceAggregator.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "bloating_trigger_foods",
+      "domain": "gastrointestinal",
+      "answer_type": "multiselect",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "acid_reflux_frequency",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\assessment\\p2HandoffAdapter.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\assessment\\p2HandoffAdapter.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "early_satiety",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "upper_abdominal_burning_timing",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "nausea_vomiting_frequency",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "incomplete_evacuation_urgency",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "belching_latency_timing",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lactose_dairy_symptom_types",
+      "domain": "gastrointestinal",
+      "answer_type": "multiselect",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "gluten_wheat_tolerance_pattern",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "stomach_cramping_location",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "laxative_use_dependency",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "postprandial_diarrhea_gastrocolic",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "sulfur_rotten_egg_burps",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "chronic_constipation_straining",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "bristol_stool_form",
+      "domain": "microbiome",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\p2\\evidenceAggregator.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\p2\\evidenceAggregator.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "bowel_movement_frequency",
+      "domain": "microbiome",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "antibiotic_history_past_year",
+      "domain": "microbiome",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "stool_floating_vs_sinking",
+      "domain": "microbiome",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "mucus_or_undigested_food",
+      "domain": "microbiome",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "stool_color_typical",
+      "domain": "microbiome",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "probiotic_ferment_tolerance",
+      "domain": "microbiome",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "flatulence_odor_characteristics",
+      "domain": "microbiome",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "candida_fungal_signs",
+      "domain": "microbiome",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "travelers_dysentery_history",
+      "domain": "microbiome",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "joint_stiffness_pain",
+      "domain": "immune_inflammatory",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\assessment\\p2HandoffAdapter.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\assessment\\p2HandoffAdapter.ts",
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "skin_reactions_eczema_acne",
+      "domain": "immune_inflammatory",
+      "answer_type": "multiselect",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "seasonal_allergic_rhinitis",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "infection_frequency_recovery",
+      "domain": "immune_inflammatory",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "oral_aphthous_ulcers",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dry_eyes_mouth_sicca",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "sunlight_skin_rash_photosensitivity",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "thyroid_condition_diagnosed",
+      "domain": "endocrine_hormonal",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "thyroid_medication_timing",
+      "domain": "endocrine_hormonal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cold_intolerance_sluggishness",
+      "domain": "endocrine_hormonal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "menstrual_regularity",
+      "domain": "endocrine_hormonal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "hair_thinning_eyebrow_loss",
+      "domain": "endocrine_hormonal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "hirsutism_facial_hair_pcos",
+      "domain": "endocrine_hormonal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "evening_wired_tired_cortisol",
+      "domain": "endocrine_hormonal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "fatty_liver_diagnosis",
+      "domain": "hepatic_biotransformation",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "caffeine_and_chemical_tolerance",
+      "domain": "hepatic_biotransformation",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "right_upper_quadrant_fullness",
+      "domain": "hepatic_biotransformation",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "bitter_taste_morning_mouth",
+      "domain": "hepatic_biotransformation",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dark_circles_periorbital",
+      "domain": "hepatic_biotransformation",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "morning_fatigue_level",
+      "domain": "mitochondrial_energy",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "post_exertional_recovery",
+      "domain": "mitochondrial_energy",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "brain_fog_severity",
+      "domain": "mitochondrial_energy",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cellular_stamina_stairs",
+      "domain": "mitochondrial_energy",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "sleep_duration_hours",
+      "domain": "sleep_circadian",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "sleep_onset_latency_minutes",
+      "domain": "sleep_circadian",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "shift_work_schedule",
+      "domain": "sleep_circadian",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "snoring_apnea_gasping",
+      "domain": "sleep_circadian",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "perceived_stress_level",
+      "domain": "stress_neurobehavioral",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "anxiety_panic_racing_heart",
+      "domain": "stress_neurobehavioral",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "emotional_eating_coping",
+      "domain": "stress_neurobehavioral",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "meal_regularity_pattern",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "chewing_eating_speed",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "daily_drinking_water_liters",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cooking_oil_type_primary",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "late_night_eating_habit",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "confirmed_food_allergies_list",
+      "domain": "medication_supplements",
+      "answer_type": "multiselect",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "regular_ppi_antacid_use",
+      "domain": "medication_supplements",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "nsaid_painkiller_frequency",
+      "domain": "medication_supplements",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "safety_insulin_active",
+      "domain": "medication_supplements",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "stays_pending_verification_never_assumed_safe"
+    },
+    {
+      "question_id": "safety_sulfonylurea_active",
+      "domain": "medication_supplements",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "stays_pending_verification_never_assumed_safe"
+    },
+    {
+      "question_id": "safety_prescribed_fluid_limit",
+      "domain": "medication_supplements",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\engine\\p2\\p3PlanningHandoff.ts",
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\engine\\p2\\p3PlanningHandoff.ts",
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "stays_pending_verification_never_assumed_safe"
+    },
+    {
+      "question_id": "safety_hospital_feeding_route",
+      "domain": "medication_supplements",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "stays_pending_verification_never_assumed_safe"
+    },
+    {
+      "question_id": "safety_dysphagia_choking_risk",
+      "domain": "medication_supplements",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "stays_pending_verification_never_assumed_safe"
+    },
+    {
+      "question_id": "statin_myopathy_muscle_ache",
+      "domain": "medication_supplements",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "daily_sunlight_exposure",
+      "domain": "environmental_lifestyle",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "drinking_water_purification",
+      "domain": "environmental_lifestyle",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "tobacco_smoking_usage",
+      "domain": "environmental_lifestyle",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "pregnancy_gestational_week",
+      "domain": "clinical_history",
+      "answer_type": "number",
+      "is_high_value_screening": true,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\engine\\p2\\masanumasikaPregnancyAnalysis.ts",
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\engine\\p2\\masanumasikaPregnancyAnalysis.ts",
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "optional_or_unrecorded_never_fabricated"
+    },
+    {
+      "question_id": "pregnancy_blood_pressure_edema",
+      "domain": "clinical_history",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "pregnancy_nausea_vomiting_hyperemesis",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lactation_milk_supply_perception",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "pediatric_growth_percentile",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "pediatric_feeding_difficulty",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "pediatric_milk_dependence",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "oncology_treatment_phase",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "oncology_taste_metallic_dysgeusia",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "oncology_mucositis_mouth_sores",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "renal_dialysis_status",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "renal_urine_output_volume",
+      "domain": "hepatic_biotransformation",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "renal_foamy_urine_proteinuria",
+      "domain": "hepatic_biotransformation",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "geriatric_chewing_dentition",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "geriatric_falls_balance_history",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "underweight_appetite_loss_severity",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "underweight_muscle_wasting_signs",
+      "domain": "anthropometrics",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cardio_exertional_chest_tightness",
+      "domain": "clinical_history",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cardio_orthopnea_pillows",
+      "domain": "clinical_history",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cardio_palpitations_racing",
+      "domain": "metabolic",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cardio_prescribed_sodium_cap",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\engine\\p2\\p3PlanningHandoff.ts",
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\engine\\p2\\p3PlanningHandoff.ts",
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cardio_intermittent_claudication",
+      "domain": "anthropometrics",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "renal_potassium_restriction_prescribed",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "safety_gate",
+      "downstream_files": [
+        "src\\engine\\p2\\p3PlanningHandoff.ts",
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "downstream_targets": [
+        "src\\engine\\p2\\p3PlanningHandoff.ts",
+        "src\\context\\AssessmentContext.tsx"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "renal_phosphorus_binders_timing",
+      "domain": "medication_supplements",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "renal_uremic_pruritus_itching",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "renal_metallic_breath_ammonia",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "surgical_days_post_op",
+      "domain": "clinical_history",
+      "answer_type": "number",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "optional_or_unrecorded_never_fabricated"
+    },
+    {
+      "question_id": "surgical_bowel_sounds_flatus",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "surgical_parenteral_nutrition_tpn",
+      "domain": "medication_supplements",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "surgical_wound_healing_drainage",
+      "domain": "immune_inflammatory",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "underweight_loss_intentionality",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "underweight_refeeding_edema_risk",
+      "domain": "metabolic",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "underweight_meal_access_finances",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "pediatric_constipation_withholding",
+      "domain": "microbiome",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "adolescent_body_image_restriction",
+      "domain": "stress_neurobehavioral",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts",
+        "src\\clinical-safety\\fastingSafetyEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts",
+        "src\\clinical-safety\\fastingSafetyEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "adolescent_energy_drink_caffeine",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "geriatric_polypharmacy_med_count",
+      "domain": "medication_supplements",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "geriatric_taste_smell_diminution",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "geriatric_thirst_blunting_dehydration",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "oncology_weight_loss_pct_6m",
+      "domain": "anthropometrics",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "oncology_neutropenia_food_safety",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lactation_infant_colic_post_dairy",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lactation_daily_hydration_liters",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_table_salt_habit",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_daily_vegetable_servings",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_daily_fruit_servings",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_sweet_tea_cups_per_day",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_fried_street_snack_frequency",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lifestyle_sedentary_sitting_hours",
+      "domain": "environmental_lifestyle",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "matrix_observation",
+      "downstream_files": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "downstream_targets": [
+        "src\\engine\\r5SystemsNetworkEngine.ts"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lifestyle_resistance_exercise_weekly",
+      "domain": "environmental_lifestyle",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lifestyle_cookware_material_primary",
+      "domain": "environmental_lifestyle",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "gi_cholecystectomy_fat_intolerance",
+      "domain": "gastrointestinal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "gi_h_pylori_tested_eradicated",
+      "domain": "gastrointestinal",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "microbiome_probiotic_supplement_brand",
+      "domain": "microbiome",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "immune_histamine_aged_cheese_ferments",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "immune_frequent_skin_boils_staph",
+      "domain": "immune_inflammatory",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "endocrine_pms_breast_tenderness",
+      "domain": "endocrine_hormonal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "endocrine_hot_flashes_perimenopause",
+      "domain": "endocrine_hormonal",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "hepatic_eye_sclera_yellowish_flush",
+      "domain": "hepatic_biotransformation",
+      "answer_type": "yesno",
+      "is_high_value_screening": true,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "mito_midday_nap_unavoidable",
+      "domain": "mitochondrial_energy",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "mito_shortness_breath_mild_exertion",
+      "domain": "mitochondrial_energy",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "sleep_wake_same_time_weekend",
+      "domain": "sleep_circadian",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "sleep_dark_room_environment",
+      "domain": "sleep_circadian",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "stress_relaxation_daily_practice",
+      "domain": "stress_neurobehavioral",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_raw_onion_garlic_intolerance",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_egg_intake_weekly",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_dal_lentil_daily_bowls",
+      "domain": "dietary_nutrition",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lifestyle_daily_steps_bracket",
+      "domain": "environmental_lifestyle",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "lifestyle_plastic_container_microwaving",
+      "domain": "environmental_lifestyle",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "cardio_lightheaded_rapid_standing",
+      "domain": "clinical_history",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "renal_edema_hands_eyelids",
+      "domain": "anthropometrics",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "pediatric_iron_rich_foods_frequency",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "history_autoimmune_diagnosis_named",
+      "domain": "immune_inflammatory",
+      "answer_type": "select",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    },
+    {
+      "question_id": "dietary_nighttime_snacking_past_10pm",
+      "domain": "dietary_nutrition",
+      "answer_type": "yesno",
+      "is_high_value_screening": false,
+      "effect_category": "clinician_documentation_only",
+      "downstream_files": [],
+      "downstream_targets": [
+        "Clinician Assessment Review & Intake Summary"
+      ],
+      "unknown_handling": "records_uncertainty_no_pathology_fabricated"
+    }
+  ]
+}

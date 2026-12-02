@@ -27,6 +27,7 @@ import {
   FFQFoodGroupId,
   DietaryHabitsSurvey,
   DietaryFrequencyAssessment,
+  SevenDayRecallDayEntry,
   PrakritiScore,
   VikritiScore,
   AgniAssessmentResult,
@@ -41,7 +42,11 @@ import {
 import { calculatePrakriti } from "../engine/assessment/prakritiEngine";
 import { calculateVikriti } from "../engine/assessment/vikritiEngine";
 import { calculateAgni } from "../engine/assessment/agniEngine";
-import { analyzeDietaryFrequency, FFQ_FOOD_DEFINITIONS } from "../engine/assessment/ffqEngine";
+import {
+  analyzeDietaryFrequency,
+  createDefaultSevenDayRecallDays,
+  FFQ_FOOD_DEFINITIONS
+} from "../engine/assessment/ffqEngine";
 import { MASANUMASIKA_MONTH_FRAMEWORKS, calculatePregnancyMonth, getTrimesterFromWeeks } from "../questionnaire/masanumasikaData";
 import { buildR7CatalogEntries } from "../engine/r7/labFoundation";
 
@@ -54,6 +59,7 @@ export interface FullAssessmentPersistedState {
   answers: Record<string, any>; // core functional questions
   ffqItems: Record<string, FFQItemResponse>;
   ffqHabits: DietaryHabitsSurvey;
+  dietaryRecallDays?: Record<number, SevenDayRecallDayEntry>;
   prakritiAnswers: Record<string, string>;
   vikritiAnswers: Record<string, 'yes' | 'no' | 'sometimes'>;
   agniAnswers: Record<string, AgniClassification>;
@@ -124,6 +130,8 @@ export interface AssessmentContextProps {
   setFFQItem: (foodGroupId: FFQFoodGroupId, response: FFQItemResponse) => void;
   ffqHabits: DietaryHabitsSurvey;
   setFFQHabits: (habits: DietaryHabitsSurvey) => void;
+  dietaryRecallDays: Record<number, SevenDayRecallDayEntry>;
+  setDietaryRecallDay: (dayOffset: 1 | 2 | 3 | 4 | 5 | 6 | 7, entry: SevenDayRecallDayEntry) => void;
   ffqAnalysis: DietaryFrequencyAssessment;
 
   prakritiAnswers: Record<string, string>;
@@ -173,6 +181,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
   const [functionalAnswers, setFunctionalAnswers] = useState<Record<string, any>>({});
   const [ffqItems, setFfqItems] = useState<Record<string, FFQItemResponse>>({});
   const [ffqHabits, setFfqHabits] = useState<DietaryHabitsSurvey>(defaultHabits);
+  const [dietaryRecallDays, setDietaryRecallDays] = useState<Record<number, SevenDayRecallDayEntry>>(createDefaultSevenDayRecallDays);
   const [prakritiAnswers, setPrakritiAnswers] = useState<Record<string, string>>({});
   const [vikritiAnswers, setVikritiAnswers] = useState<Record<string, 'yes' | 'no' | 'sometimes'>>({});
   const [agniAnswers, setAgniAnswers] = useState<Record<string, AgniClassification>>({});
@@ -211,6 +220,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
           setFunctionalAnswers(parsed.answers || {});
           setFfqItems(parsed.ffqItems || {});
           setFfqHabits(parsed.ffqHabits || defaultHabits);
+          setDietaryRecallDays(parsed.dietaryRecallDays || createDefaultSevenDayRecallDays());
           setPrakritiAnswers(parsed.prakritiAnswers || {});
           setVikritiAnswers(parsed.vikritiAnswers || {});
           setAgniAnswers(parsed.agniAnswers || {});
@@ -233,6 +243,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     setFunctionalAnswers({});
     setFfqItems({});
     setFfqHabits(defaultHabits);
+    setDietaryRecallDays(createDefaultSevenDayRecallDays());
     setPrakritiAnswers({});
     setVikritiAnswers({});
     setAgniAnswers({});
@@ -265,6 +276,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
           answers: functionalAnswers,
           ffqItems,
           ffqHabits,
+          dietaryRecallDays,
           prakritiAnswers,
           vikritiAnswers,
           agniAnswers,
@@ -289,6 +301,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     functionalAnswers,
     ffqItems,
     ffqHabits,
+    dietaryRecallDays,
     prakritiAnswers,
     vikritiAnswers,
     agniAnswers,
@@ -312,6 +325,14 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
   const setFFQHabits = useCallback((habits: DietaryHabitsSurvey) => {
     setFfqHabits(habits);
     invalidateP2Approval('FFQ dietary habits updated');
+  }, [invalidateP2Approval]);
+
+  const setDietaryRecallDay = useCallback((dayOffset: 1 | 2 | 3 | 4 | 5 | 6 | 7, entry: SevenDayRecallDayEntry) => {
+    setDietaryRecallDays(prev => ({
+      ...prev,
+      [dayOffset]: { ...entry, day_offset: dayOffset }
+    }));
+    invalidateP2Approval(`Retrospective 7-day dietary recall day -${dayOffset} updated`);
   }, [invalidateP2Approval]);
 
   const setPrakritiAnswer = useCallback((id: string, value: string) => {
@@ -358,6 +379,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
         answers: functionalAnswers,
         ffqItems,
         ffqHabits,
+        dietaryRecallDays,
         prakritiAnswers,
         vikritiAnswers,
         agniAnswers,
@@ -377,6 +399,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     functionalAnswers,
     ffqItems,
     ffqHabits,
+    dietaryRecallDays,
     prakritiAnswers,
     vikritiAnswers,
     agniAnswers,
@@ -390,6 +413,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     setFunctionalAnswers({});
     setFfqItems({});
     setFfqHabits(defaultHabits);
+    setDietaryRecallDays(createDefaultSevenDayRecallDays());
     setPrakritiAnswers({});
     setVikritiAnswers({});
     setAgniAnswers({});
@@ -422,8 +446,8 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
   }, [agniAnswers]);
 
   const ffqAnalysis = useMemo(() => {
-    return analyzeDietaryFrequency(ffqItems, ffqHabits);
-  }, [ffqItems, ffqHabits]);
+    return analyzeDietaryFrequency(ffqItems, ffqHabits, dietaryRecallDays);
+  }, [ffqItems, ffqHabits, dietaryRecallDays]);
 
   // Pregnancy / Masanumasika Model
   const masanumasikaAssessment: MasanumasikaPregnancyAssessment | null = useMemo(() => {
@@ -552,11 +576,19 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     const medSummary = patient?.medication_reconciliation;
     const unreconciledMedElements: string[] = [];
 
-    // Insulin & sulfonylurea screening required
-    if (functionalAnswers['safety_insulin_active'] === undefined) {
+    // Insulin & sulfonylurea screening required (unknown/not_sure stays unverified)
+    if (
+      functionalAnswers['safety_insulin_active'] === undefined ||
+      functionalAnswers['safety_insulin_active'] === 'not_sure' ||
+      functionalAnswers['safety_insulin_active'] === 'unknown'
+    ) {
       unreconciledMedElements.push('safety_insulin_active');
     }
-    if (functionalAnswers['safety_sulfonylurea_active'] === undefined) {
+    if (
+      functionalAnswers['safety_sulfonylurea_active'] === undefined ||
+      functionalAnswers['safety_sulfonylurea_active'] === 'not_sure' ||
+      functionalAnswers['safety_sulfonylurea_active'] === 'unknown'
+    ) {
       unreconciledMedElements.push('safety_sulfonylurea_active');
     }
 
@@ -594,10 +626,14 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     const medicationReconciliationCompleted =
       unreconciledMedElements.length === 0 && activeMedsReconciled;
 
-    // 3. Feeding Route & Swallowing Safety
+    // 3. Feeding Route & Swallowing Safety ('unknown' never silently counts as verified)
+    const effectiveFeedingRoute = functionalAnswers['safety_hospital_feeding_route'] || patient?.feeding_status?.route;
     const feedingRouteVerified =
-      Boolean(patient?.feeding_status?.route || functionalAnswers['safety_hospital_feeding_route']) &&
-      functionalAnswers['safety_dysphagia_choking_risk'] !== undefined;
+      Boolean(effectiveFeedingRoute) &&
+      effectiveFeedingRoute !== 'unknown' &&
+      functionalAnswers['safety_dysphagia_choking_risk'] !== undefined &&
+      functionalAnswers['safety_dysphagia_choking_risk'] !== 'not_sure' &&
+      functionalAnswers['safety_dysphagia_choking_risk'] !== 'unknown';
 
     // 4. Population-Specific Risks Resolved
     let populationRisksResolved = true;
@@ -801,6 +837,8 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
         setFFQItem,
         ffqHabits,
         setFFQHabits,
+        dietaryRecallDays,
+        setDietaryRecallDay,
         ffqAnalysis,
 
         prakritiAnswers,

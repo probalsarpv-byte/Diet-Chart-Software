@@ -163,7 +163,7 @@ export const StepHistorySafety: React.FC = () => {
             <label className="text-xs font-bold text-foreground block">
               {bn ? 'রোগী কি ইনসুলিন নিচ্ছেন?' : 'Active Insulin Therapy?'}
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setAnswer('safety_insulin_active', 'yes')}
@@ -187,7 +187,24 @@ export const StepHistorySafety: React.FC = () => {
               >
                 {bn ? 'না' : 'No'}
               </button>
+              <button
+                type="button"
+                data-testid="safety-insulin-unknown"
+                onClick={() => setAnswer('safety_insulin_active', 'not_sure')}
+                className={`py-1.5 px-2 text-xs font-semibold rounded-lg border transition-all ${
+                  functionalAnswers['safety_insulin_active'] === 'not_sure'
+                    ? 'border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200 font-bold'
+                    : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                }`}
+              >
+                {bn ? 'অজানা' : 'Not Sure'}
+              </button>
             </div>
+            {functionalAnswers['safety_insulin_active'] === 'not_sure' && (
+              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                {bn ? 'অজানা অবস্থায় নিরাপদ উপবাস/ডায়েট যাচাই বাকি থাকবে।' : 'Safety gate stays pending verification until insulin status is confirmed.'}
+              </p>
+            )}
             {functionalAnswers['safety_insulin_active'] === 'yes' && (
               <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
                 {bn ? 'সতর্কতা: দীর্ঘ সময় উপবাস বা খাবার বাদ দেওয়া নিষিদ্ধ।' : 'Safety rule: Prolonged fasting >12h is strictly contraindicated.'}
@@ -200,7 +217,7 @@ export const StepHistorySafety: React.FC = () => {
             <label className="text-xs font-bold text-foreground block">
               {bn ? 'সালফোনাইলইউরিয়া ওষুধ খাচ্ছেন? (Glimepiride/Gliclazide)' : 'Active Sulfonylurea Therapy?'}
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setAnswer('safety_sulfonylurea_active', 'yes')}
@@ -224,6 +241,18 @@ export const StepHistorySafety: React.FC = () => {
               >
                 {bn ? 'না' : 'No'}
               </button>
+              <button
+                type="button"
+                data-testid="safety-sulfonylurea-unknown"
+                onClick={() => setAnswer('safety_sulfonylurea_active', 'not_sure')}
+                className={`py-1.5 px-2 text-xs font-semibold rounded-lg border transition-all ${
+                  functionalAnswers['safety_sulfonylurea_active'] === 'not_sure'
+                    ? 'border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200 font-bold'
+                    : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                }`}
+              >
+                {bn ? 'অজানা' : 'Not Sure'}
+              </button>
             </div>
           </div>
 
@@ -241,13 +270,14 @@ export const StepHistorySafety: React.FC = () => {
                 updatePatient({
                   feeding_status: {
                     route,
-                    oral_intake_permitted: route === 'oral_standard' || route === 'modified_texture_soft',
-                    requires_specialist_support: route.includes('tube') || route.includes('tpn') || route.includes('npo')
+                    oral_intake_permitted: route === 'oral_standard' || route === 'modified_texture_soft' || route === 'modified_texture_pureed' || route === 'oral_nutritional_supplements',
+                    requires_specialist_support: route === 'unknown' || route.includes('tube') || route.includes('tpn') || route.includes('ppn') || route.includes('npo')
                   }
                 });
               }}
               className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
             >
+              <option value="unknown">{bn ? 'অজানা / যাচাই বাকি (Unknown / Pending Verification)' : 'Unknown / Pending Verification'}</option>
               <option value="oral_standard">Oral Standard (Normal oral diet)</option>
               <option value="modified_texture_soft">Oral Modified Texture (Soft / Pureed)</option>
               <option value="npo_nil_per_os">NPO Strict (Nothing by mouth)</option>
@@ -261,7 +291,7 @@ export const StepHistorySafety: React.FC = () => {
             <label className="text-xs font-bold text-foreground block">
               {bn ? 'খাবার গিলতে কষ্ট বা বিষম খাওয়ার সমস্যা (Dysphagia)?' : 'Dysphagia / Choking Risk?'}
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setAnswer('safety_dysphagia_choking_risk', 'yes')}
@@ -284,6 +314,18 @@ export const StepHistorySafety: React.FC = () => {
                 }`}
               >
                 {bn ? 'না (স্বাভাবিক)' : 'No'}
+              </button>
+              <button
+                type="button"
+                data-testid="safety-dysphagia-unknown"
+                onClick={() => setAnswer('safety_dysphagia_choking_risk', 'not_sure')}
+                className={`py-1.5 px-2 text-xs font-semibold rounded-lg border transition-all ${
+                  functionalAnswers['safety_dysphagia_choking_risk'] === 'not_sure'
+                    ? 'border-amber-600 bg-amber-500/20 text-amber-800 dark:text-amber-200 font-bold'
+                    : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                }`}
+              >
+                {bn ? 'অজানা' : 'Not Sure'}
               </button>
             </div>
           </div>

@@ -51,12 +51,14 @@ export const StepFoodFrequency: React.FC = () => {
     setFFQItem,
     ffqHabits,
     setFFQHabits,
+    dietaryRecallDays,
+    setDietaryRecallDay,
     ffqAnalysis,
     mode,
     setCurrentStep
   } = useAssessment();
 
-  const [activeTab, setActiveTab] = useState<'survey' | 'habits'>('survey');
+  const [activeTab, setActiveTab] = useState<'survey' | 'recall' | 'habits'>('survey');
   const [filterCategory, setFilterCategory] = useState<string>('all');
 
   const visibleFoods = FFQ_FOOD_DEFINITIONS.filter(f => {
@@ -169,10 +171,36 @@ export const StepFoodFrequency: React.FC = () => {
         </div>
       </div>
 
-      {/* Mode Sub-Tabs: FFQ Survey vs General Dietary Habits */}
-      <div className="flex items-center gap-2 border-b pb-2">
+      {/* E08 Explicit Method Distinction Banner: Habitual FFQ vs Retrospective Recall vs Prospective Diet Chart */}
+      <div
+        data-testid="ffq-recall-separation-banner"
+        className="p-3 rounded-xl border border-blue-500/20 bg-blue-500/5 text-[11px] text-foreground grid grid-cols-1 md:grid-cols-3 gap-2"
+      >
+        <div>
+          <strong className="text-blue-600 dark:text-blue-400">
+            {bn ? '১. অভ্যাসগত FFQ:' : '1. Habitual FFQ:'}
+          </strong>{' '}
+          {bn ? 'সাধারণ সাপ্তাহিক খাদ্যাভ্যাস ও বৈচিত্র্য সমীক্ষা।' : 'Usual weekly frequency pattern & plant diversity.'}
+        </div>
+        <div>
+          <strong className="text-emerald-600 dark:text-emerald-400">
+            {bn ? '২. বিগত ৭ দিনের রিকল:' : '2. Retrospective 7-Day Recall:'}
+          </strong>{' '}
+          {bn ? 'গত ১–৭ দিনে বাস্তবে কী খেয়েছেন (আংশিক বা বাদ পড়া দিন অনুমান করা হয় না)।' : 'Actual intake remembered for past 1–7 days (partial/skipped days stay blank).'}
+        </div>
+        <div>
+          <strong className="text-amber-600 dark:text-amber-400">
+            {bn ? '৩. আসন্ন ৭ দিনের ডায়েট চার্ট:' : '3. Prospective 7-Day Diet Chart:'}
+          </strong>{' '}
+          {bn ? 'ডায়েট প্ল্যানার ট্যাবে প্রস্তুতকৃত চিকিৎসক-অনুমোদিত প্রেসক্রিপশন।' : 'Prescribed future 7-day plan created separately in Diet Chart Tab.'}
+        </div>
+      </div>
+
+      {/* Mode Sub-Tabs: FFQ Survey vs Retrospective 7-Day Recall vs General Dietary Habits */}
+      <div className="flex flex-wrap items-center gap-2 border-b pb-2">
         <button
           type="button"
+          data-testid="tab-ffq-survey"
           onClick={() => setActiveTab('survey')}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
             activeTab === 'survey'
@@ -180,11 +208,25 @@ export const StepFoodFrequency: React.FC = () => {
               : 'text-muted-foreground hover:bg-muted'
           }`}
         >
-          {bn ? 'খাদ্য ফ্রিকোয়েন্সি সমীক্ষা (খাবারভিত্তিক)' : 'Food Group Frequencies (Survey)'}
+          {bn ? 'অভ্যাসগত FFQ সমীক্ষা (খাবারভিত্তিক)' : 'Habitual FFQ (Food Groups)'}
         </button>
 
         <button
           type="button"
+          data-testid="tab-ffq-recall"
+          onClick={() => setActiveTab('recall')}
+          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            activeTab === 'recall'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'text-muted-foreground hover:bg-muted'
+          }`}
+        >
+          {bn ? 'বিগত ৭ দিনের রিকল (আংশিক অনুমোদিত)' : 'Retrospective 7-Day Recall (Optional)'}
+        </button>
+
+        <button
+          type="button"
+          data-testid="tab-ffq-habits"
           onClick={() => setActiveTab('habits')}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
             activeTab === 'habits'
@@ -300,7 +342,119 @@ export const StepFoodFrequency: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: Dietary Habits & Meal Patterns */}
+      {/* TAB 2: Retrospective 7-Day Dietary Recall (Distinct from Habitual FFQ & Prospective Diet Chart) */}
+      {activeTab === 'recall' && (
+        <div data-testid="retrospective-recall-panel" className="bg-card border rounded-2xl p-4 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
+                {bn ? 'বিগত ৭ দিনের প্রকৃত খাদ্য গ্রহণ রিকল (Retrospective Recall)' : 'Retrospective 7-Day Actual Intake Recall'}
+              </h4>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {bn
+                  ? 'যতটুকু দিন মনে আছে শুধু সেই দিনগুলো লিখুন; খালি বা বাদ দেওয়া দিনগুলোর জন্য কোনো কাল্পনিক ডেটা তৈরি করা হবে না।'
+                  : 'Record only days actually recalled (1–7 days). Partial recall is supported cleanly and unrecorded/skipped days are never fabricated.'}
+              </p>
+            </div>
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+              {ffqAnalysis.retrospective_7_day_recall?.recorded_days_count ?? 0} / 7 {bn ? 'দিন লিপিবদ্ধ' : 'days recorded'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {([1, 2, 3, 4, 5, 6, 7] as const).map(offset => {
+              const entry = dietaryRecallDays[offset] || { day_offset: offset, status: 'not_recorded' as const };
+              const isSkipped = entry.status === 'skipped';
+              const dayTitle =
+                offset === 1
+                  ? (bn ? 'গতকাল (দিন -১)' : 'Yesterday (Day -1)')
+                  : (bn ? `দিন -${offset} আগে` : `${offset} Days Ago (Day -${offset})`);
+              return (
+                <div
+                  key={offset}
+                  data-testid={`recall-day-${offset}`}
+                  className="p-3 rounded-xl border bg-muted/20 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-foreground">{dayTitle}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid={`recall-skip-day-${offset}`}
+                        onClick={() =>
+                          setDietaryRecallDay(offset, {
+                            ...entry,
+                            status: isSkipped ? 'not_recorded' : 'skipped',
+                            skipped_reason: isSkipped ? undefined : 'patient_could_not_recall'
+                          })
+                        }
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition ${
+                          isSkipped
+                            ? 'bg-amber-500/20 border-amber-500 text-amber-800 dark:text-amber-200'
+                            : 'bg-card border-border text-muted-foreground hover:bg-muted'
+                        }`}
+                      >
+                        {isSkipped ? (bn ? 'স্কিপড / অজানা' : 'Skipped / Unknown') : (bn ? 'মনে নেই / বাদ দিন' : 'Mark Skipped')}
+                      </button>
+                    </div>
+                  </div>
+                  {!isSkipped && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        placeholder={bn ? 'সকাল (যেমন: রুটি/ডিম)' : 'Breakfast recall'}
+                        value={entry.breakfast_note || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const hasAny = Boolean(val.trim() || entry.lunch_note?.trim() || entry.dinner_note?.trim());
+                          setDietaryRecallDay(offset, {
+                            ...entry,
+                            breakfast_note: val,
+                            status: hasAny ? 'recorded' : 'not_recorded'
+                          });
+                        }}
+                        className="px-2.5 py-1.5 text-[11px] rounded-lg border bg-background text-foreground outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <input
+                        type="text"
+                        placeholder={bn ? 'দুপুর (যেমন: ভাত/মাছ)' : 'Lunch recall'}
+                        value={entry.lunch_note || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const hasAny = Boolean(entry.breakfast_note?.trim() || val.trim() || entry.dinner_note?.trim());
+                          setDietaryRecallDay(offset, {
+                            ...entry,
+                            lunch_note: val,
+                            status: hasAny ? 'recorded' : 'not_recorded'
+                          });
+                        }}
+                        className="px-2.5 py-1.5 text-[11px] rounded-lg border bg-background text-foreground outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <input
+                        type="text"
+                        placeholder={bn ? 'রাত (যেমন: সবজি/ডাল)' : 'Dinner recall'}
+                        value={entry.dinner_note || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const hasAny = Boolean(entry.breakfast_note?.trim() || entry.lunch_note?.trim() || val.trim());
+                          setDietaryRecallDay(offset, {
+                            ...entry,
+                            dinner_note: val,
+                            status: hasAny ? 'recorded' : 'not_recorded'
+                          });
+                        }}
+                        className="px-2.5 py-1.5 text-[11px] rounded-lg border bg-background text-foreground outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: Dietary Habits & Meal Patterns */}
       {activeTab === 'habits' && (
         <div className="bg-card border rounded-2xl p-4 shadow-sm space-y-4">
           <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">

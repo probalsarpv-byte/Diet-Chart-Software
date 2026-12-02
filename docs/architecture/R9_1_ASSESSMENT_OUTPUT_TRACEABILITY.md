@@ -44,5 +44,16 @@ Every captured field in the 14-domain assessment is classified explicitly by its
 
 ## 3. Audit Outcomes
 - Eliminated zero-effect blind spots in **all previously unwired domains** (`endocrine_hormonal`, `hepatic_biotransformation`, `sleep_circadian`, `stress_neurobehavioral`, `environmental_lifestyle`) plus hypoglycemia symptom and medication adverse-effect questions.
-- Verified with `BENIGN_OR_NEGATIVE_ANSWER_TOKENS` and explicit risk-token matching that selecting normal/negative answers never fabricates pathological findings.
+- Verified with `BENIGN_OR_NEGATIVE_ANSWER_TOKENS` (including `not_sure`, `unknown`, `uncertain`, `not_recorded`, `not_applicable`, `i_dont_know`) and explicit risk-token matching that selecting normal or unknown/not-sure answers never fabricates pathological findings.
 - Documented non-rule history questions transparently as clinician documentation/context rather than overstating automated rules.
+
+---
+
+## 4. Question-Level Registry, Feeding Route `unknown`, & FFQ vs 7-Day Recall Separation (`E08`)
+
+1. **Machine-Verified Question-Level Traceability Registry:** [`src/data/r91/assessmentQuestionTraceability.json`](../../src/data/r91/assessmentQuestionTraceability.json) catalogs every one of the **190 `coreQuestions`** in `src/questionnaire/registry.ts` with its exact domain, `answer_type`, downstream code files (`safety_gate`, `matrix_observation`, `nutrition_contract`, or `clinician_documentation_only`), and explicit `unknown_handling` policy.
+2. **Feeding Route Uncertainty (`unknown`) Gate:** `FeedingRouteType` and `StepHistorySafety` (`safety-feeding-route`) explicitly support `'unknown'` ("Unknown / Pending Verification"). Selecting `'unknown'` or marking insulin/sulfonylurea/dysphagia `'not_sure'` keeps clinical safety reconciliation unverified in `AssessmentContext` and triggers `FEEDING_ROUTE_UNKNOWN_STOP` (`HARD_STOP`) in `feedingRouteSafetyEngine.ts` so oral meals are never silently assumed safe.
+3. **Explicit Three-Way Dietary Method Separation:**
+   - **Habitual FFQ (`StepFoodFrequency` — Habitual FFQ tab):** Usual 7-day consumption frequency & plant diversity survey (`DietaryFrequencyAssessment`).
+   - **Retrospective 7-Day Dietary Recall (`StepFoodFrequency` — `tab-ffq-recall`):** Optional day-by-day past 7-day actual food intake recall (`SevenDayDietaryRecall`), supporting partial entry (1–7 days) and skipped/unknown days with `fabricated_missing_days: false` (never guessing unrecorded days).
+   - **Prospective 7-Day Diet Chart (`DietChartTab` — `WeeklyDietPlan`):** Prescriptive therapeutic meal plan authored and approved by the clinician.

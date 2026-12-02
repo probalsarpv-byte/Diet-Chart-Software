@@ -3128,12 +3128,14 @@ function createTypedPlanningContextFallback(
       visitId: targetVisitId,
     });
 
+    const resolvedPlanIdForScope = container.workspaces[activeMode]?.prescription_id || weeklyDietPlan.plan_id;
     const planWithAuthorizedAlts: WeeklyDietPlan = {
       ...weeklyDietPlan,
+      plan_id: resolvedPlanIdForScope,
       days: weeklyDietPlan.days.map(day =>
         authorizeDayAlternativesWithScope({
           day,
-          planId: weeklyDietPlan.plan_id,
+          planId: resolvedPlanIdForScope,
           nextPlanVersion: nextApprovedVersion,
           patient,
           visitId: targetVisitId,
@@ -3180,6 +3182,8 @@ function createTypedPlanningContextFallback(
       return false;
     }
 
+    const persistedApprovedPlan = wsSave.record.plan;
+
     // 2b. Persist rebound/staled recipe history atomically with rollback if history write/verify fails
     if (reconciledRecipes.reboundCount > 0 || reconciledRecipes.staledCount > 0) {
       const histSaved = safeStorage.setItem(RECIPE_HISTORY_STORAGE_KEY, reconciledRecipes.updatedRecords);
@@ -3215,8 +3219,8 @@ function createTypedPlanningContextFallback(
           ...existingPatientRecord.patient,
           is_diet_plan_dirty: false,
         },
-        weekly_diet_plan: approvedPlan,
-        updated_at: approvedPlan.updated_at
+        weekly_diet_plan: persistedApprovedPlan,
+        updated_at: persistedApprovedPlan.updated_at
       };
       const tx = savePatientTransaction({
         currentRecord: updatedRecord,
@@ -3230,16 +3234,16 @@ function createTypedPlanningContextFallback(
     }
 
     // 4. ONLY commit in-memory React state after verified persistence
-    setWeeklyDietPlan(approvedPlan);
+    setWeeklyDietPlan(persistedApprovedPlan);
     setPatient(prev => ({
       ...prev,
       is_diet_plan_dirty: false,
     }));
     setWeeklyPlanApprovalError(null);
     sealFinalSnapshotRef.current?.({
-      clinicianId: approvedPlan.approved_by || 'Clinician',
+      clinicianId: persistedApprovedPlan.approved_by || 'Clinician',
       notes,
-      nextWeeklyPlan: approvedPlan
+      nextWeeklyPlan: persistedApprovedPlan
     });
 
     // 5. Emit authoritative clinical audit event
@@ -5961,7 +5965,7 @@ function createTypedPlanningContextFallback(
     setProgressReports([]);
     setSavedPatients(updatedList);
     setDietChart(demoDietChart);
-    setWeeklyDietPlan(demoWeeklyPlan);
+    setWeeklyDietPlan(demoSave.record?.plan || demoWeeklyPlan);
     setActiveDayNumber(1);
     setR5Medications((seedPatient.medication_records || []).map(normalizeMedicationRecord));
     setR4Protocol(demoR4Protocol);

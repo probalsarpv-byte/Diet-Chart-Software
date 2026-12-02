@@ -20,6 +20,28 @@ export function evaluateFeedingRouteSafety(
     return results; // Defaults to standard oral if unspecified
   }
 
+  // 0. Unknown / Pending Verification - Fail Closed before allowing oral prescription release
+  if (status.route === 'unknown') {
+    results.push({
+      rule_id: 'FEEDING_ROUTE_UNKNOWN_STOP',
+      rule_version: '1.0.0',
+      patient_id: patient.id,
+      decision: 'HARD_STOP',
+      severity: 'critical',
+      title_en: 'Feeding Route Unknown / Pending Verification: Oral Diet Release Blocked',
+      title_bn: 'ফিডিং রুট অজানা / যাচাই বাকি: মুখে খাবারের প্রেসক্রিপশন বন্ধ',
+      clinical_explanation_en: 'Patient feeding route and aspiration clearance have been marked Unknown / Pending Verification. Standard oral meals cannot be safely assumed or released until the feeding route is confirmed.',
+      clinical_explanation_bn: 'রোগীর খাদ্য গ্রহণের পথ এখনো অজানা বা যাচাই বাকি। নিরাপদ রুট নিশ্চিত না হওয়া পর্যন্ত সাধারণ মুখে খাবারের তালিকা প্রকাশ করা যাবে না।',
+      required_action_en: 'Verify safe feeding route (Oral Standard, Modified Texture, Enteral, Parenteral, or NPO) and dysphagia screening before releasing a diet plan.',
+      required_action_bn: 'ডায়েট প্ল্যান প্রকাশের আগে রোগীর নিরাপদ খাদ্য গ্রহণের রুট ও গেলার সক্ষমতা নিশ্চিত করুন।',
+      triggering_observations: ['feeding_route:unknown'],
+      clinician_review_required: true,
+      provenance_reference: 'SHUDDHO E08 Feeding Route Uncertainty Governance',
+      timestamp: new Date().toISOString()
+    });
+    return results;
+  }
+
   // 1. NPO (Nil Per Os) - Absolute Oral Block
   if (status.route === 'npo_nil_per_os' || !status.oral_intake_permitted) {
     if (meals.length > 0) {

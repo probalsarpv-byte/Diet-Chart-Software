@@ -222,7 +222,14 @@ export const BENIGN_OR_NEGATIVE_ANSWER_TOKENS = new Set([
   'none_mild',
   'adequate_well_nourished',
   'none_apparent',
-  'none_autoimmune'
+  'none_autoimmune',
+  // E08 Uncertainty tokens: Unknown/Not Sure answers record uncertainty without fabricating pathology
+  'not_sure',
+  'unknown',
+  'uncertain',
+  'not_recorded',
+  'not_applicable',
+  'i_dont_know'
 ]);
 
 /**

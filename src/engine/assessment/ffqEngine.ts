@@ -14,8 +14,48 @@ import {
   FFQItemDefinition,
   FFQItemResponse,
   DietaryHabitsSurvey,
-  DietaryFrequencyAssessment
+  DietaryFrequencyAssessment,
+  SevenDayRecallDayEntry,
+  SevenDayDietaryRecall
 } from '../../types/assessment';
+
+export function createDefaultSevenDayRecallDays(): Record<number, SevenDayRecallDayEntry> {
+  const days: Record<number, SevenDayRecallDayEntry> = {};
+  for (let offset = 1 as 1 | 2 | 3 | 4 | 5 | 6 | 7; offset <= 7; offset = (offset + 1) as any) {
+    days[offset] = { day_offset: offset, status: 'not_recorded' };
+  }
+  return days;
+}
+
+export function summarizeSevenDayDietaryRecall(
+  recallDays?: Record<number, SevenDayRecallDayEntry> | SevenDayRecallDayEntry[]
+): SevenDayDietaryRecall {
+  const normalized: SevenDayRecallDayEntry[] = [];
+  const lookup = new Map<number, SevenDayRecallDayEntry>();
+  if (Array.isArray(recallDays)) {
+    for (const d of recallDays) lookup.set(d.day_offset, d);
+  } else if (recallDays) {
+    for (const d of Object.values(recallDays)) lookup.set(d.day_offset, d);
+  }
+  for (let offset = 1 as 1 | 2 | 3 | 4 | 5 | 6 | 7; offset <= 7; offset = (offset + 1) as any) {
+    const existing = lookup.get(offset);
+    normalized.push(
+      existing
+        ? { ...existing, day_offset: offset }
+        : { day_offset: offset, status: 'not_recorded' }
+    );
+  }
+  const recordedCount = normalized.filter(d => d.status === 'recorded').length;
+  const skippedCount = normalized.filter(d => d.status === 'skipped' || d.status === 'not_recorded').length;
+  return {
+    recall_type: 'retrospective_7_day_recall',
+    days: normalized,
+    recorded_days_count: recordedCount,
+    skipped_days_count: skippedCount,
+    is_partial_recall: recordedCount > 0 && recordedCount < 7,
+    fabricated_missing_days: false
+  };
+}
 
 export const FFQ_FOOD_DEFINITIONS: FFQItemDefinition[] = [
   // ── Grains ────────────────────────────────────────────────────────
@@ -328,7 +368,8 @@ export const PORTION_MULTIPLIERS: Record<FFQPortionSize, number> = {
  */
 export function analyzeDietaryFrequency(
   items: Record<string, FFQItemResponse>,
-  habits: DietaryHabitsSurvey
+  habits: DietaryHabitsSurvey,
+  recallDays?: Record<number, SevenDayRecallDayEntry> | SevenDayRecallDayEntry[]
 ): DietaryFrequencyAssessment {
   const safeItems: Record<FFQFoodGroupId, FFQItemResponse> = {} as any;
 
@@ -454,6 +495,7 @@ export function analyzeDietaryFrequency(
   return {
     items: safeItems,
     habits,
+    retrospective_7_day_recall: summarizeSevenDayDietaryRecall(recallDays),
     summary: {
       weekly_plant_diversity_score: totalPlantGroupsPresent,
       daily_fruit_veg_servings_est: dailyFruitVeg,

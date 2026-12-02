@@ -239,6 +239,32 @@ export const StepFunctionalDomains: React.FC = () => {
                         </button>
                       );
                     })}
+                    {!q.options.some(o => o.value === 'not_sure' || o.value === 'unknown') && (
+                      <button
+                        key="not_sure"
+                        type="button"
+                        data-testid={`opt-not-sure-${q.id}`}
+                        onClick={() => setAnswer(q.id, 'not_sure')}
+                        className={`p-2.5 rounded-xl border text-left text-xs font-medium transition-all flex items-center justify-between ${
+                          currentVal === 'not_sure'
+                            ? 'border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold ring-1 ring-amber-500/30 shadow-sm'
+                            : 'border-dashed border-border bg-card text-muted-foreground hover:bg-muted/40'
+                        }`}
+                      >
+                        <span className="min-w-0 pr-2">
+                          {bn ? 'নিশ্চিত নই / অজানা' : 'Not Sure / Unknown'}
+                        </span>
+                        <div
+                          className={`h-4 w-4 rounded-full flex items-center justify-center flex-shrink-0 ${
+                            currentVal === 'not_sure'
+                              ? 'bg-amber-500 text-white'
+                              : 'border border-muted-foreground/30'
+                          }`}
+                        >
+                          {currentVal === 'not_sure' && <CheckCircle2 className="h-3 w-3" />}
+                        </div>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -254,7 +280,7 @@ export const StepFunctionalDomains: React.FC = () => {
                         if (isSelected) {
                           nextArray = selectedArray.filter((v: string) => v !== opt.value);
                         } else {
-                          nextArray = [...selectedArray, opt.value];
+                          nextArray = [...selectedArray.filter((v: string) => v !== 'not_sure'), opt.value];
                         }
                         setAnswer(q.id, nextArray);
                       };

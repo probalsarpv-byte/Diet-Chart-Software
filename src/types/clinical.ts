@@ -32,6 +32,7 @@ export interface PatientPopulationProfile {
 
 // ── 2. Feeding Route & Hospital Safety ─────────────────────────────
 export type FeedingRouteType =
+  | 'unknown'
   | 'oral_standard'
   | 'oral_nutritional_supplements'
   | 'modified_texture_pureed'

@@ -284,7 +284,11 @@ export function buildP2ClinicalObservations(
 
   // 3. Functional Question Answers
   const ans = assessment.functional_answers || {};
-  if (ans['bloating_frequency'] && ans['bloating_frequency'] !== 'none') {
+  const isUncertainOrNone = (v: unknown) => {
+    const s = String(v ?? '').trim().toLowerCase();
+    return !s || s === 'none' || s === 'no' || s === 'not_sure' || s === 'unknown' || s === 'uncertain' || s === 'not_recorded';
+  };
+  if (!isUncertainOrNone(ans['bloating_frequency'])) {
     addObs(
       'bloating_reported',
       'Post-Meal Abdominal Bloating and Distension',
@@ -295,7 +299,7 @@ export function buildP2ClinicalObservations(
       'functional_answers'
     );
   }
-  if (ans['acid_reflux_frequency'] && ans['acid_reflux_frequency'] !== 'none') {
+  if (!isUncertainOrNone(ans['acid_reflux_frequency'])) {
     addObs(
       'acid_reflux_reported',
       'Gastroesophageal Acid Regurgitation & Heartburn',

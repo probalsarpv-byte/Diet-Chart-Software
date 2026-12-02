@@ -205,9 +205,29 @@ export interface DietaryHabitsSurvey {
   unrepresentative_reason?: string; // e.g. illness, wedding, travel, religious fasting
 }
 
+export interface SevenDayRecallDayEntry {
+  day_offset: 1 | 2 | 3 | 4 | 5 | 6 | 7; // 1 = Yesterday, 7 = 7 days ago
+  status: 'recorded' | 'skipped' | 'not_recorded';
+  breakfast_note?: string;
+  lunch_note?: string;
+  dinner_note?: string;
+  snacks_note?: string;
+  skipped_reason?: string;
+}
+
+export interface SevenDayDietaryRecall {
+  recall_type: 'retrospective_7_day_recall';
+  days: SevenDayRecallDayEntry[];
+  recorded_days_count: number;
+  skipped_days_count: number;
+  is_partial_recall: boolean;
+  fabricated_missing_days: false;
+}
+
 export interface DietaryFrequencyAssessment {
   items: Record<FFQFoodGroupId, FFQItemResponse>;
   habits: DietaryHabitsSurvey;
+  retrospective_7_day_recall?: SevenDayDietaryRecall;
   summary: {
     weekly_plant_diversity_score: number; // 0-30+
     daily_fruit_veg_servings_est: number;

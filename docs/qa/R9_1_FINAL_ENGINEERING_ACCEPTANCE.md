@@ -1,68 +1,60 @@
-# SHUDDHO Phase R9.1 — Final Engineering Acceptance Report
+# SHUDDHO Phase R9.1 — Definitive Clinical Integration & Final Engineering Acceptance Report
 
-**Phase:** R9.1 — Master Clinical Workflow, Medication Intelligence & Precision Prescription Integration (`W01–W30`, `C01–C36`)  
-**Reviewed Starting Baseline:** `f077614a904ee8a78737863e91f3f70bd973a845` (`test(r9): verify final clinical safety and data integrity closure`)  
-**Sequential Commit Chain (main):** `b5cfaff` (`R9.1-A`) → `06b11fe` (`R9.1-B`) → `1973ac0` (`R9.1-C`) → `1b43762` (`R9.1-D`) → `047eafc` (`R9.1-E Part 1`) → `0befbf9` (`R9.1-E Part 2`) → `00122dc` (`C01–C36`) → Final Commit (`R9.1-F`)  
-**Final Engineering Decision:** **GO — R9.1 UNIFIED CLINICAL WORKFLOW ENGINEERING ACCEPTANCE PASSED**
+**Phase:** R9.1 — Definitive Clinical Integration, Prescription State Management & Safety Closure (`W01–W30`, `C01–C36`, `E01–E09`)  
+**Prior Reviewed Baseline:** `d4dbfec38812c09dcd33059f0dea8e0457344645`  
+**Final Engineering Decision:** **GO — R9.1 DEFINITIVE CLINICAL INTEGRATION & ENGINEERING CLOSURE PASSED**
 
 ---
 
-## 1. Completed Workstreams & Integrated Corrections (`R9.1-A` through `R9.1-F`)
+## 1. E01–E09 Closure Registry
 
-| Checkpoint / Commit | Scope & Verified Implementation Summary | Primary Files |
+| Checkpoint | Correction Scope | Primary Modules Verified |
 | --- | --- | --- |
-| **R9.1-A (`b5cfaff`)** | Single authoritative Domain 13 Medication Reconciliation (`StepHistorySafety` links cleanly via `nav-to-domain13-btn`), multi-insulin therapy classification (`basal`, `bolus_prandial`, `premixed_biphasic`, `sliding_scale`, `pump_csii`, `unspecified`) with explicit unverified/unknown-timing downgrade, DNI + CYP3A4 grapefruit + Levothyroxine 30–60 min spacing + mineral separation rules, legacy `DISEASE_RULES` `16:8` fasting cleanup, and full 14-domain clinical traceability wiring. | `src/components/assessment/StepHistorySafety.tsx`, `src/components/reconciliation/MedicationReconciliationEditor.tsx`, `src/data/rules.json`, `src/engine/chronotherapyEngine.ts` |
-| **R9.1-B (`06b11fe`)** | Clean 3-section patient-centered `Sidebar` (`13` primary nav items, zero developer phase tags `R4/R5/R8/R9/P1/P2`), live Consultation `WorkflowOrchestrator` gate computation & downstream dirty propagation, and dedicated standalone `PreInterventionReportTab` strictly separating pre-intervention clinical assessment from 7-day Diet Prescription. | `src/components/navigation/Sidebar.tsx`, `src/components/tabs/PreInterventionReportTab.tsx`, `src/context/PracticeContext.tsx` |
-| **R9.1-C (`1973ac0`)** | Orthogonal `AuthoringMode` (`automatic`, `manual_assisted`, `hybrid`) × `DeliveryMode` (`fixed`, `flexible`, `hybrid_fixed_flexible`) architecture, genuinely empty Manual Assisted blank templates (`diet-authoring-delivery-bar`) and Protocol Studio workspaces, on-demand Candidate Suggestion Drawers, `reviewed_not_indicated` clinical sign-off support, and live allergy/safety/UL feedback strips. | `src/components/tabs/DietChartTab.tsx`, `src/context/PracticeContext.tsx` |
-| **R9.1-D (`1b43762`)** | Multi-category Fasting Decision classification (`eligible_for_consideration`, `eligible_with_precautions`, `clinical_review_required`, `not_recommended`, `contraindicated`, `insufficient_information`), overnight shift-work circadian window configurator spanning midnight + per-day dynamic overrides, individualized non-28-day Menstrual Cycle & Calendar engine (never assumes 28d or Day-14 ovulation; blocks fasting on amenorrhea), Mental Health / Eating Disorder / hypoglycemia safeguards, monitoring cadence, and consciousness-aware stop criteria. | `src/engine/chronotherapyEngine.ts`, `src/components/tabs/DietChartTab.tsx` |
-| **R9.1-E Part 1 (`047eafc`)** | Closed remaining R9 targets: `W09-A` full bounded Flexible selection-space validation & unassociated/unsafe recipe blocking; `W09-B` strict `(patientId, visitId)` isolation for pending recipe transaction recovery; and `W06/W08` Cross-Protocol Final Safety Gate checking insulin-exercise hypoglycemia mismatches, approved cumulative supplement UL (`src/data/supplements.json` Magnesium Glycinate default aligned to `200 - 300 mg elemental magnesium`, `supplements` filtered strictly to `clinician_approved` / `is_current_baseline_intake`), Levothyroxine timing collisions (`buildChronotherapyTimeline` reading `administration_times[0]` before qualitative timing flags), and Fluid Limit exceedances. | `src/engine/r91/crossProtocolSafetyGate.ts`, `src/engine/reports/dualReportEngine.ts`, `src/engine/chronotherapyEngine.ts`, `src/data/supplements.json` |
-| **R9.1-E Part 2 (`0befbf9`)** | Centralized approved Final Patient Prescription Package (`U21` privacy invariant: zero exposed `kcal` / macro figures) with deterministic `context_fingerprint` governance blocking release on stale upstream clinical mutations. | `src/engine/reports/dualReportEngine.ts`, `src/components/tabs/ReportTab.tsx`, `src/components/reports/PatientDietReportView.tsx` |
-| **R9.1-F (`00122dc` + Closure)** | End-to-end verification across integrated scenarios `C01–C36`, Chromium headless browser E2E (`r91_browser_e2e.test.ts` + full Step 01–06 and R1/R3–R9 browser acceptance alignment), A4 PDF integrity audit, and final engineering acceptance sign-off. | `test/r91_clinical_scenarios_c01_c36.test.ts`, `test/r91_browser_e2e.test.ts`, `docs/qa/R9_1_FINAL_ENGINEERING_ACCEPTANCE.md` |
+| **E01** | Complete insulin & diabetes medication propagation into R5 Nutrition Contract, cooked-grain (`boiled*`) scaling, substitution safety, and workspace staleness on medication updates. | `src/engine/r5NutritionContract.ts`, `src/engine/weeklyPlanner.ts`, `src/engine/r8/substitutionEngine.ts`, `src/engine/r91/authoringEngine.ts`, `src/context/PracticeContext.tsx` |
+| **E02** | Removed `!storedFingerprint` release bypass; enforced persistent checksum-verified `FinalPrescriptionSnapshot` (`shuddho_final_approval_${patientId}_${visitId}`), historical visit snapshot immutability, canonical scoped `plan_id` binding (`resolvedPlanIdForScope`), and post-edit release revocation. | `src/engine/r91/finalPrescriptionGovernance.ts`, `src/components/reports/PatientDietReportView.tsx`, `src/components/tabs/ReportTab.tsx`, `src/context/PracticeContext.tsx` |
+| **E03** | Eliminated fabricated fallback target macros (`1800 / 75 / 200 / 60`); missing patient calorie/macro targets fail closed cleanly with provenance diagnostics on candidate items. | `src/engine/r91/authoringEngine.ts`, `src/components/tabs/DietChartTab.tsx` |
+| **E04** | Synchronized `structured` / `flexible` / `hybrid` delivery modes with per-mode release rules and section-scoped R4 Protocol candidates. | `src/engine/reports/dualReportEngine.ts`, `src/engine/r4ProtocolStudioEngine.ts`, `src/components/tabs/DietChartTab.tsx` |
+| **E05** | Date-specific cycle nutrition via concrete `calendar_date` resolution and `getEffectiveLmpForReferenceDate`, configurable phase fasting templates, SGLT2i `<16h` medical supervision safeguards, and separation of `planned_fasting_hours` vs `overnight_fasting_hours` vs `patient_completed_fasting_hours`. | `src/engine/r91/menstrualCycleEngine.ts`, `src/clinical-safety/fastingSafetyEngine.ts`, `src/engine/weeklyPlanner.ts`, `src/components/tabs/DietChartTab.tsx` |
+| **E06** | Fixed `foods.json` oil misclassification in `mealScaler.ts`, delegated cumulative/pediatric/pregnancy/unknown-dose supplement UL to `calculateR7SupplementExposure`, checked every active Levothyroxine/PPI/mineral timestamp, honored structured Exercise safety flags, and deduplicated dietary fluids. | `src/engine/mealScaler.ts`, `src/types/r4Protocol.ts`, `src/engine/r91/crossProtocolSafetyGate.ts`, `src/engine/reports/dualReportEngine.ts` |
+| **E07** | Aggregated duplicate `food_id` recipe weights before validating `max_portion_g` / `mutually_exclusive_group` / `required_food_groups_en`, verified `recipe_version` / fingerprint / `linked_meal_id` in atomic tx commit, and preserved committed state on trailing marker cleanup. | `src/engine/r9/personalizedRecipeIntelligence.ts` |
+| **E08** | Created exhaustive 190-question traceability registry (`src/data/r91/assessmentQuestionTraceability.json`), added explicit `unknown` feeding route fail-closed stop (`FEEDING_ROUTE_UNKNOWN_STOP`), guarded `not_sure`/`unknown` answers from fabricating pathology, and separated Habitual FFQ vs Retrospective 7-Day Recall vs Prospective 7-Day Diet Chart. | `src/data/r91/assessmentQuestionTraceability.json`, `src/clinical-safety/feedingRouteSafetyEngine.ts`, `src/engine/r5SystemsNetworkEngine.ts`, `src/engine/assessment/p2HandoffAdapter.ts`, `src/engine/assessment/ffqEngine.ts`, `src/components/assessment/StepFoodFrequency.tsx`, `src/components/assessment/StepHistorySafety.tsx` |
+| **E09** | Scoped independent Automatic / Manual Assisted / Hybrid Diet & Protocol Studio workspaces (`VisitPrescriptionWorkspace`, `ProtocolSectionWorkspacesContainer`) surviving full browser reload with explicit confirmation gating. | `src/engine/r91/prescriptionWorkspaceEngine.ts`, `src/engine/r91/protocolWorkspaceEngine.ts`, `src/context/PracticeContext.tsx` |
 
 ---
 
 ## 2. Verification Matrix (Post-Final Application Code Edit)
 
-> **Scope Note:** All application `src/` code and static build artifacts (`out/`) were finalized prior to running the full verification sweep (`task-33696`); subsequent edits were confined strictly to test-harness selector/hydration alignment (`step01`, `step02`, `step04`, `r3`) cleanly re-verified in real Chromium (`task-33771`, `task-33778`, `task-33798`, `task-33802`). Zero tests were skipped or weakened.
-
-### 2.1 TypeScript, Static Production Build & Unit / Scenario Suites
+### 2.1 TypeScript, Production Build & Unit / Integration Suites (`npm test`)
 
 | Check | Command | Exact Observed Result |
 | --- | --- | --- |
 | **TypeScript Static Check** | `npx.cmd tsc --noEmit` | **PASS (exit 0)** |
-| **Production Static Build** | `npm.cmd run build` | **PASS (exit 0)** — `./out`, `7/7` static pages compiled |
-| **Core Regression (`npm test`)** | `npm.cmd test` (`21` scripts: `p0`..`r9`) | **PASS (exit 0 across all 21 suites):** `p0` **54/54**, `p1` **101/101**, `p2` **39/39**, `p2:advanced` **51/51**, `p2:gate` **126/126**, `master` **13 categories**, `step01`–`step05`, `expansion` **32/32**, `r1` (`101/101`, `44/44`, `39/39`), `r2` (`10/10`, `75/75`, `32/32`, `17/17`, `7/7`), `r3` (`27/27`, `23/23`), `r4` **82 passed**, `r5` (`48 + 16 + 18`), `r6` (`23 + 25`), `r7` **23/23**, `r8` **33/33**, `r9` **18/18** |
-| **R9.1-A Medication & Insulin** | `npx.cmd tsx test/r91_medication_insulin_traceability.test.ts` | **7/7 PASS, 0 FAIL** |
-| **R9.1-B Workflow Orchestrator** | `npx.cmd tsx test/r91_workflow_orchestrator.test.ts` | **3/3 PASS, 0 FAIL** |
-| **R9.1-C Authoring Modes** | `npx.cmd tsx test/r91_authoring_modes.test.ts` | **3/3 PASS, 0 FAIL** |
-| **R9.1-D Fasting / Cycle / Mental Health** | `npx.cmd tsx test/r91_fasting_cycle_mental_health.test.ts` | **4/4 PASS, 0 FAIL** |
-| **R9.1-E Safety Gate & R9 Closures** | `npx.cmd tsx test/r91_cross_protocol_safety_and_r9_fixes.test.ts` | **3/3 PASS, 0 FAIL** |
-| **R9.1-E Final Rx & Fingerprint** | `npx.cmd tsx test/r91_final_prescription_governance.test.ts` | **2/2 PASS, 0 FAIL** |
-| **R9.1-F Scenarios `C01–C36`** | `npx.cmd tsx test/r91_clinical_scenarios_c01_c36.test.ts` | **6/6 suites (`C01–C36`) PASS, 0 FAIL** |
+| **Production Static Build** | `npm.cmd run build` | **PASS (exit 0)** — `./out`, `7/7` static pages compiled (`/`, `/_not-found`, `/intake`, `/login`, `/roadmap`) |
+| **Full Regression (`npm test`)** | `npm.cmd test` (`22` test scripts) | **PASS (exit 0, 0 skipped, 0 failed across all 22 suites):** `p0` **54/54**, `p1` **101/101**, `p2` **39/39**, `p2:advanced` **51/51**, `p2:gate` **126/126**, `master` **13 categories**, `step01` **23/23 & 50/50**, `step02` **94/94**, `step03` **121/121**, `step04` **102/102**, `step05` **353/353**, `expansion` **32/32**, `r1` (**101/101**, **44/44**, **39/39**), `r2` (**10/10**, **75/75**, **32/32**, **17/17**, **7/7**, auth state machine & UUID mapping), `r3` (**27/27**, **23/23**, public RPC & deploy contract), `r4` **82 passed**, `r5` (**48/48**, **16/16**, **18/18**), `r6` (**23/23**, **25/25**), `r7` **23/23**, `r8` **33/33**, `r9` **18/18**, `r91` **42/42 across 8 suites (0 failed, 0 skipped)** |
 
-### 2.2 Live Chromium Browser E2E & A4 PDF Verification
+### 2.2 Live Chromium Browser E2E, Bilingual A4 PDF & Responsive Verification
 
 | Suite | Command | Exact Observed Result |
 | --- | --- | --- |
-| **Step 01 Browser E2E** | `npx.cmd tsx test/step01_browser_e2e.test.ts` | **24/24 PASS, 0 FAIL** |
-| **Step 02 Browser E2E** | `npx.cmd tsx test/step02_browser_e2e.test.ts` | **24/24 PASS, 0 FAIL** |
-| **Step 03 Browser E2E** | `npm.cmd run test:step03:browser` | **29/29 PASS, 0 FAIL** |
-| **Step 04 Browser E2E** | `npm.cmd run test:step04:browser` | **34/34 PASS, 0 FAIL** |
-| **Step 05 Browser E2E** | `npm.cmd run test:step05:browser` | **29/29 PASS, 0 FAIL** |
-| **Step 06 Browser E2E** | `npm.cmd run test:step06:browser` | **24/24 PASS, 0 FAIL** |
-| **R1 Print Export Acceptance** | `npx.cmd tsx test/r1_print_export_acceptance.test.ts` | **39/39 PASS, 0 FAIL** |
-| **R3 Intake Portal E2E** | `npx.cmd tsx test/r3_browser_e2e.test.ts` | **13/13 PASS, 0 FAIL** |
-| **R4 Protocol Studio E2E** | `npm.cmd run test:r4:browser` | **24/24 PASS, 0 FAIL** |
-| **R5 Unified Intake E2E** | `npm.cmd run test:r5:browser` | **37/37 PASS, 0 FAIL** |
-| **R6 Prescription Composer E2E** | `npm.cmd run test:r6:browser` | **49/49 PASS, 0 FAIL** |
-| **R7 Laboratory Intelligence E2E** | `npm.cmd run test:r7:browser` | **47/47 PASS, 0 FAIL** |
-| **R8 Knowledge & Substitution E2E** | `npm.cmd run test:r8:browser` | **38/38 PASS, 0 FAIL** |
-| **R9 Affordability & Recipe E2E** | `npm.cmd run test:r9:browser` | **63/63 PASS, 0 FAIL** (`889,853 bytes`, `21 pages` Hybrid A4 PDF, `0px` mobile overflow, `0` runtime errors) |
-| **R9.1 Integrated Workflow E2E** | `npx.cmd tsx test/r91_browser_e2e.test.ts` | **16/16 PASS, 0 FAIL** (`671,147 bytes`, `14 pages` A4 PDF, `0px` desktop overflow, `0` console/page errors) |
+| **Step 01 Browser E2E** | `npx.cmd tsx test/step01_browser_e2e.test.ts` | **24/24 PASSED, 0 FAILED** |
+| **Step 02 Browser E2E** | `npx.cmd tsx test/step02_browser_e2e.test.ts` | **24/24 PASSED, 0 FAILED** |
+| **Step 03 Browser E2E** | `npx.cmd tsx test/step03_browser_e2e.test.ts` | **29/29 PASSED, 0 FAILED** |
+| **Step 04 Browser E2E** | `npx.cmd tsx test/step04_browser_e2e.test.ts` | **34/34 PASSED, 0 FAILED** |
+| **Step 05 Browser E2E** | `npx.cmd tsx test/step05_browser_e2e.test.ts` | **29/29 PASSED, 0 FAILED** |
+| **Step 06 Redesign v3 E2E** | `npx.cmd tsx test/step06_real_structural_redesign_v3.test.ts` | **24/24 Passed, 0 Failed** |
+| **R1 Print Export Acceptance** | `npx.cmd tsx test/r1_print_export_acceptance.test.ts` | **39/39 PASSED, 0 FAILED** |
+| **R3 Intake Portal E2E** | `npx.cmd tsx test/r3_browser_e2e.test.ts` | **13/13 PASSED, 0 FAILED** |
+| **R4 Protocol Studio E2E** | `npx.cmd tsx test/r4_browser_e2e.test.ts` | **24/24 PASSED, 0 FAILED** |
+| **R5 Unified Intake E2E** | `npx.cmd tsx test/r5_browser_e2e.test.ts` | **37/37 PASSED, 0 FAILED** |
+| **R6 Prescription Composer E2E** | `npx.cmd tsx test/r6_browser_e2e.test.ts` | **49/49 PASSED, 0 FAILED** |
+| **R7 Laboratory Intelligence E2E** | `npx.cmd tsx test/r7_browser_e2e.test.ts` | **47/47 PASSED, 0 FAILED** |
+| **R8 Knowledge & Substitution E2E** | `npx.cmd tsx test/r8_browser_e2e.test.ts` | **38/38 PASSED, 0 FAILED** |
+| **R9 Affordability & Recipe E2E** | `npx.cmd tsx test/r9_browser_e2e.test.ts` | **63/63 PASSED, 0 FAILED** |
+| **R9.1 Definitive Integrated E2E** | `node --import tsx test/r91_browser_e2e.test.ts` | **27/27 PASSED, 0 FAILED, 0 conditional skips** — English A4 PDF (`20 pages`, `874,417 bytes`), Bengali Print Unicode (`70,479 chars`, `0` mojibake, `0` macro leakage) + Bengali A4 PDF (`35 pages`, `5,118,266 bytes`, `884` FlateDecode streams), `1440px` desktop & `390x844` mobile zero horizontal overflow, `0` runtime console errors |
 
 ---
 
-## 3. Known Non-Blocking Boundaries & Clinical Governance Disclosures
+## 3. Non-Blocking Governance Boundaries
 
-1. **Client-Side Persistence Only (Pre-Backend Phase):** Patient records, R9 configurations, approved R9.1 prescription packages, and `context_fingerprint` release seals continue to persist locally (`localStorage` via `safeStorage`) until post-R15 production backend migration; no live database migrations or Supabase RLS rules were altered in R9.1.
-2. **Engineering vs. Clinical Sign-Off:** Engineering acceptance confirms software determinism, UI navigation, safety gate enforcement, and zero-AI computational reproducibility (`GO — R9.1 ENGINEERING ACCEPTANCE PASSED`). Live clinical efficacy remains governed by qualified clinician verification at patient sign-off.
+1. **Client-Side Local Persistence (Pre-Backend Migration):** Patient records, R9 configurations, multi-mode R9.1 workspaces, and checksum-verified `FinalPrescriptionSnapshot` artifacts persist locally via `safeStorage` (`localStorage`); no live Supabase DDL or RLS policies were modified in R9.1.
+2. **Engineering Verification vs. Clinical Efficacy:** Passed checks establish software determinism, fail-closed safety gating, data isolation, and bilingual PDF rendering under automated Playwright and `node:test` verification; clinical judgment and sign-off remain the responsibility of the treating licensed nutritionist/clinician.

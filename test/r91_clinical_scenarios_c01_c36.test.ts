@@ -30,7 +30,8 @@ import { evaluateCrossProtocolSafetyGate } from '../src/engine/r91/crossProtocol
 import {
   assembleFinalPatientPrescriptionPackage,
   computeFinalPrescriptionFingerprint,
-  evaluatePrescriptionReleaseFingerprint
+  evaluatePrescriptionReleaseFingerprint,
+  recordFinalPrescriptionApprovalSnapshot
 } from '../src/engine/r91/finalPrescriptionGovernance';
 import {
   PENDING_RECIPE_TX_KEY,
@@ -331,12 +332,38 @@ describe('R9.1-F — Integrated Clinical Scenarios C01–C36 Verification Suite'
     };
     assert.equal(validatePatientRecipeAuthorization({ mode: 'report_projection', record: orphanRec, patient: pt31, visitId: pt31.current_visit_id! }).ok, false);
 
-    // C34: Approved Diet + Approved Protocol Studio -> Final Patient Prescription Ready & Fingerprint Bound
+    // C34: Approved Diet + Approved Protocol Studio -> Requires Persistent Final Approval Seal (E02) -> Ready & Fingerprint Bound
     const tl34 = resolveConflicts(ALL_FOODS, [], [], []);
     const approvedPlan34 = approveWeeklyDietPlan(generateWeeklyDietPlan(pt31, ALL_FOODS, tl34), 'Dr. Amin BMDC-9921', 'Approved');
     const r4_34 = markProtocolReviewedNotIndicated(generateAutomaticProtocolDraft(pt31), 'Dr. Amin BMDC-9921');
     const rel34 = validateReportReleaseEligibility({ patient: pt31, plan: approvedPlan34.days[0].meals, weeklyDietPlan: approvedPlan34, r4Protocol: r4_34, expectedVisitId: pt31.current_visit_id });
-    const pkg34 = assembleFinalPatientPrescriptionPackage({ patient: pt31, visitId: pt31.current_visit_id!, weeklyDietPlan: approvedPlan34, r4Protocol: r4_34, releaseEligibility: rel34 });
+    const unsealed34 = assembleFinalPatientPrescriptionPackage({ patient: pt31, visitId: pt31.current_visit_id!, weeklyDietPlan: approvedPlan34, r4Protocol: r4_34, releaseEligibility: rel34 });
+    assert.equal(unsealed34.is_ready_for_patient_release, false);
+
+    const rec34 = recordFinalPrescriptionApprovalSnapshot({
+      storage,
+      patient: pt31,
+      visitId: pt31.current_visit_id!,
+      approvingClinician: { id: 'doc_c34', name: 'Dr. Amin BMDC-9921' },
+      weeklyDietPlan: approvedPlan34,
+      r4Protocol: r4_34,
+      releaseEligibility: rel34
+    });
+    assert.equal(rec34.ok, true);
+    if (!rec34.ok) return;
+
+    const pkg34 = assembleFinalPatientPrescriptionPackage({
+      patient: pt31,
+      visitId: pt31.current_visit_id!,
+      weeklyDietPlan: approvedPlan34,
+      r4Protocol: r4_34,
+      storedApprovalFingerprint: rec34.snapshot.approval_fingerprint,
+      storedPatientId: rec34.snapshot.patient_id,
+      storedVisitId: rec34.snapshot.visit_id,
+      approvedByName: rec34.snapshot.approved_by_name,
+      approvedAt: rec34.snapshot.approved_at,
+      releaseEligibility: rel34
+    });
     assert.equal(pkg34.is_ready_for_patient_release, true);
 
     // C35: Context Fingerprint invalidates when medication is added post-approval

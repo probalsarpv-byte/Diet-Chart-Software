@@ -10,11 +10,15 @@
 
 ---
 
-## 1. Dual Independent Axes (`W11`)
+## 1. Dual Independent Axes & Workspace Isolation (`W11`, `E03`, `E04`, `E09`)
 
 Authoring Mode and Delivery Mode are strictly decoupled:
-- **Authoring Mode (`automatic` | `manual_assisted` | `hybrid`):** Governs how clinical content is created.
-- **Delivery Mode (`structured` | `flexible` | `hybrid`):** Governs patient presentation format without silently overwriting a Manual Assisted plan with automatic content.
+- **Authoring Mode (`automatic` | `manual_assisted` | `hybrid`):** Governs how clinical content is created inside scoped per-mode workspaces (`VisitPrescriptionWorkspaceContainer` & `ProtocolSectionWorkspacesContainer`, `E09`). Automatic, Manual Assisted, and Hybrid drafts persist side-by-side without silently overwriting one another; Manual Assisted uses non-destructive blank initialization and explicit `Copy from Automatic` requires confirmation while copying only content (never copying clinician approval metadata).
+- **Delivery Mode (`structured` | `flexible` | `hybrid`):** Synchronized cleanly across Diet Chart, `R9Config`, Flexible Prescription builder, `validateReportReleaseEligibility`, and Report Hub (`E04`):
+  - `structured`: requires approved 7-day plan.
+  - `flexible`: standalone Flexible Prescription authorized directly with validated meal selection space.
+  - `hybrid`: requires clinician sign-off on BOTH the Structured 7-day plan and Flexible Prescription.
+- **No Fabricated Targets (`E03`):** Incomplete patient calorie/macro targets never fall back to synthetic `1800 / 75 / 200 / 60` baselines; generation/approval fail explicitly with missing field diagnostics, and candidate cards surface explicit provenance (`target_macros` source, suitability, and cost/sodium warnings).
 
 ## 2. True Empty Manual Assisted Workspaces (`W12`, `W13`, `W14`)
 
