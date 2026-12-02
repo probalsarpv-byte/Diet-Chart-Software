@@ -206,6 +206,15 @@ import { evaluateMedicationNutritionInteractions } from '@/engine/r5MedicationNu
 import { adaptR5ContextToR4 } from '@/engine/r5ToR4Adapter';
 import { evaluateR7LaboratoryIntelligence } from '@/engine/r7/biomarkerIntelligence';
 import {
+  buildPatientReportProjection,
+  validateReportReleaseEligibility
+} from '@/engine/reports/dualReportEngine';
+import {
+  FinalPrescriptionSnapshot,
+  loadPersistedFinalPrescriptionSnapshot,
+  recordFinalPrescriptionApprovalSnapshot
+} from '@/engine/r91/finalPrescriptionGovernance';
+import {
   evaluateClinicalWorkflowOrchestrator,
   ClinicalWorkflowOrchestratorState
 } from '@/engine/r91/workflowOrchestrator';
@@ -476,6 +485,8 @@ export interface PracticeContextType {
   setReportStudioMode: (mode: 'clinician' | 'patient') => void;
   reportReleaseGate: { isEligible: boolean; blockingReasons: string[]; blockingReasons_bn: string[] };
   setReportReleaseGate: (gate: { isEligible: boolean; blockingReasons: string[]; blockingReasons_bn: string[] }) => void;
+  finalApprovalSnapshot: FinalPrescriptionSnapshot | null;
+  approveFinalPatientPrescription: (clinicianId?: string, notes?: string) => { ok: boolean; error?: string; snapshot?: FinalPrescriptionSnapshot };
 }
 
 const PracticeContext = createContext<PracticeContextType | undefined>(undefined);
@@ -693,6 +704,15 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     blockingReasons: string[];
     blockingReasons_bn: string[];
   }>({ isEligible: false, blockingReasons: [], blockingReasons_bn: [] });
+  const [finalApprovalSnapshot, setFinalApprovalSnapshot] = useState<FinalPrescriptionSnapshot | null>(null);
+  const sealFinalSnapshotRef = useRef<((opts?: {
+    clinicianId?: string;
+    notes?: string;
+    nextWeeklyPlan?: WeeklyDietPlan | null;
+    nextFlexibleRx?: R9FlexiblePrescriptionSnapshot | null;
+    nextR4Protocol?: R4ProtocolStudioData | null;
+    nextP2Approved?: boolean;
+  }) => { ok: boolean; error?: string; snapshot?: FinalPrescriptionSnapshot }) | null>(null);
 
   const [patient, setPatient] = useState<PatientProfile>(createInitialSeedPatient);
 
@@ -1419,6 +1439,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Active consultation p2AnalysisResult remains strictly untouched
     } else {
       setP2AnalysisResult(updatedResult);
+      sealFinalSnapshotRef.current?.({ clinicianId: trimmedId, notes, nextP2Approved: true });
     }
     return true;
   }, [patient, p2AnalysisResult, previewP2AnalysisResult, currentClinicalAssessment, clinicalVisits, currentVisit, selectedReportVisitId]);
@@ -3215,6 +3236,11 @@ function createTypedPlanningContextFallback(
       is_diet_plan_dirty: false,
     }));
     setWeeklyPlanApprovalError(null);
+    sealFinalSnapshotRef.current?.({
+      clinicianId: approvedPlan.approved_by || 'Clinician',
+      notes,
+      nextWeeklyPlan: approvedPlan
+    });
 
     // 5. Emit authoritative clinical audit event
     try {
@@ -3400,6 +3426,11 @@ function createTypedPlanningContextFallback(
     const approved = await getPracticeRepository().approveLifestylePlan(r4Protocol, activeClinician, notes);
     setR4Protocol(approved);
     setIsR4ProtocolDirty(false);
+    sealFinalSnapshotRef.current?.({
+      clinicianId: activeClinician.name || activeClinician.id,
+      notes,
+      nextR4Protocol: approved
+    });
     return approved;
   }, [r4Protocol, currentClinician]);
 
@@ -3834,6 +3865,10 @@ function createTypedPlanningContextFallback(
       return { ok: false, code: 'validation_failed', reason: 'Local persistence verification failed while saving Flexible Prescription.' };
     }
     setFlexibleRxMap(nextMap);
+    sealFinalSnapshotRef.current?.({
+      clinicianId: effectiveClinician,
+      nextFlexibleRx: res.approved
+    });
     return res;
   }, [currentClinician, activeFlexibleRx, generateFlexibleRxDraft, patient, currentVisit, getStoredAssessmentLabsForVisit, r5NutritionContract, weeklyDietPlan, allFoods, flexibleRxMap, activeR9ConfigKey]);
 
@@ -5991,6 +6026,153 @@ function createTypedPlanningContextFallback(
     progressReports.length
   ]);
 
+  useEffect(() => {
+    const targetVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';
+    if (!patient?.id || !targetVisitId) {
+      setFinalApprovalSnapshot(null);
+      return;
+    }
+    const loaded = loadPersistedFinalPrescriptionSnapshot(safeStorage, patient.id, targetVisitId);
+    setFinalApprovalSnapshot(loaded.integrityValid ? loaded.snapshot : null);
+  }, [patient?.id, currentVisit?.visit_id, currentVisit?.id, patient?.current_visit_id]);
+
+  const executeApproveFinalPatientPrescription = useCallback((opts?: {
+    clinicianId?: string;
+    notes?: string;
+    nextWeeklyPlan?: WeeklyDietPlan | null;
+    nextFlexibleRx?: R9FlexiblePrescriptionSnapshot | null;
+    nextR4Protocol?: R4ProtocolStudioData | null;
+    nextP2Approved?: boolean;
+  }): { ok: boolean; error?: string; snapshot?: FinalPrescriptionSnapshot } => {
+    const targetVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';
+    if (!patient?.id || !targetVisitId) {
+      return { ok: false, error: 'Active patient and consultation visit are required before final approval.' };
+    }
+    const effectivePatient: PatientProfile = opts?.nextWeeklyPlan
+      ? { ...patient, is_diet_plan_dirty: false }
+      : patient;
+    const effectiveDietDirty = opts?.nextWeeklyPlan ? false : isDietPlanDirty;
+    const effectiveProtoDirty = opts?.nextR4Protocol ? false : isR4ProtocolDirty;
+    const effectiveWeekly = opts?.nextWeeklyPlan !== undefined ? opts.nextWeeklyPlan : selectedClinicalWeeklyPlan;
+    const effectiveFlex = opts?.nextFlexibleRx !== undefined ? opts.nextFlexibleRx : activeFlexibleRx;
+    const effectiveProto = opts?.nextR4Protocol !== undefined ? opts.nextR4Protocol : r4Protocol;
+
+    const relElig = validateReportReleaseEligibility({
+      patient: effectivePatient,
+      plan: effectiveWeekly?.days?.[0]?.meals || dietChart,
+      weeklyDietPlan: effectiveWeekly,
+      visit: currentVisit,
+      expectedVisitId: targetVisitId,
+      safetyEvaluation: clinicalSafetyEvaluation,
+      isDietPlanDirty: effectiveDietDirty,
+      r5NutritionContract,
+      medications: r5Medications,
+      r4Protocol: effectiveProto,
+      supplements: candidateSupplements,
+      isR4ProtocolDirty: effectiveProtoDirty,
+      r9Config: activeR9Config,
+      flexiblePrescription: effectiveFlex,
+      patientRecipeHistory,
+      recipeRecoveryRequired
+    });
+
+    if (!relElig.isEligible) {
+      return {
+        ok: false,
+        error: relElig.blockingReasons[0] || 'Final prescription release eligibility checks failed.'
+      };
+    }
+
+    const compiledProjection = buildPatientReportProjection({
+      patient: effectivePatient,
+      dietChart: effectiveWeekly?.days?.[0]?.meals || dietChart,
+      weeklyDietPlan: effectiveWeekly,
+      dniResult,
+      trafficLight,
+      visit: currentVisit,
+      includeAllDays: true,
+      isDietPlanDirty: effectiveDietDirty,
+      releaseEligibility: relElig,
+      r5NutritionContract,
+      medications: r5Medications,
+      r4Protocol: effectiveProto,
+      candidateSupplements,
+      r9Config: activeR9Config,
+      r9PriceSnapshot,
+      flexiblePrescription: effectiveFlex,
+      r9Household: activeHousehold,
+      patientRecipeHistory,
+      recipeRecoveryRequired
+    });
+
+    const clinicianName =
+      opts?.clinicianId?.trim() ||
+      currentClinician?.name ||
+      currentClinician?.id ||
+      effectiveWeekly?.approved_by ||
+      effectiveFlex?.approved_by ||
+      'Clinician';
+
+    const recorded = recordFinalPrescriptionApprovalSnapshot({
+      storage: safeStorage,
+      patient: effectivePatient,
+      visitId: targetVisitId,
+      approvingClinician: {
+        id: currentClinician?.id || clinicianName,
+        name: clinicianName,
+        role: currentClinician?.role,
+        license_number: currentClinician?.license_number
+      },
+      notes: opts?.notes,
+      weeklyDietPlan: effectiveWeekly,
+      flexiblePrescription: effectiveFlex,
+      r4Protocol: effectiveProto,
+      medications: r5Medications,
+      r5Contract: r5NutritionContract,
+      r9Config: activeR9Config,
+      patientRecipeHistory,
+      releaseEligibility: relElig,
+      compiledPatientProjection: compiledProjection
+    });
+
+    if (!recorded.ok) {
+      return { ok: false, error: recorded.error };
+    }
+    setFinalApprovalSnapshot(recorded.snapshot);
+    return { ok: true, snapshot: recorded.snapshot };
+  }, [
+    patient,
+    currentVisit,
+    isDietPlanDirty,
+    isR4ProtocolDirty,
+    selectedClinicalWeeklyPlan,
+    activeFlexibleRx,
+    r4Protocol,
+    dietChart,
+    clinicalSafetyEvaluation,
+    r5NutritionContract,
+    r5Medications,
+    candidateSupplements,
+    activeR9Config,
+    patientRecipeHistory,
+    recipeRecoveryRequired,
+    dniResult,
+    trafficLight,
+    r9PriceSnapshot,
+    activeHousehold,
+    currentClinician
+  ]);
+
+  useEffect(() => {
+    sealFinalSnapshotRef.current = executeApproveFinalPatientPrescription;
+  }, [executeApproveFinalPatientPrescription]);
+
+  const approveFinalPatientPrescription = useCallback(
+    (clinicianId?: string, notes?: string) =>
+      executeApproveFinalPatientPrescription({ clinicianId, notes }),
+    [executeApproveFinalPatientPrescription]
+  );
+
   return (
     <PracticeContext.Provider
       value={{
@@ -6176,7 +6358,9 @@ function createTypedPlanningContextFallback(
         reportStudioMode,
         setReportStudioMode,
         reportReleaseGate,
-        setReportReleaseGate
+        setReportReleaseGate,
+        finalApprovalSnapshot,
+        approveFinalPatientPrescription
       }}
     >
       {children}

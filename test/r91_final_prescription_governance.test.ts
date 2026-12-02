@@ -5,13 +5,36 @@ import { PatientProfile, FoodItem } from '../src/types';
 import {
   assembleFinalPatientPrescriptionPackage,
   computeFinalPrescriptionFingerprint,
-  evaluatePrescriptionReleaseFingerprint
+  evaluatePrescriptionReleaseFingerprint,
+  FinalApprovalStorageAdapter,
+  getFinalApprovalSnapshotKey,
+  loadPersistedFinalPrescriptionSnapshot,
+  recordFinalPrescriptionApprovalSnapshot
 } from '../src/engine/r91/finalPrescriptionGovernance';
+import { buildPatientReportProjection } from '../src/engine/reports/dualReportEngine';
 import { approveWeeklyDietPlan, generateWeeklyDietPlan } from '../src/engine/weeklyPlanner';
 import { resolveConflicts } from '../src/engine/conflictResolver';
 import { generateAutomaticProtocolDraft, markProtocolReviewedNotIndicated } from '../src/engine/r4ProtocolStudioEngine';
 import { validateReportReleaseEligibility } from '../src/engine/reports/dualReportEngine';
 import foodsData from '../src/data/foods.json';
+
+function createMemoryStorage(): FinalApprovalStorageAdapter & { store: Map<string, string> } {
+  const store = new Map<string, string>();
+  return {
+    store,
+    getItem<T>(key: string): T | null {
+      const raw = store.get(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    },
+    setItem<T>(key: string, value: T): boolean {
+      store.set(key, JSON.stringify(value));
+      return true;
+    },
+    removeItem(key: string): void {
+      store.delete(key);
+    }
+  };
+}
 
 const ALL_FOODS = foodsData as FoodItem[];
 
@@ -100,11 +123,49 @@ describe('R9.1-E Part 2 — Centralized Final Patient Prescription & Context Fin
       expectedVisitId: pt.current_visit_id
     });
 
+    const unsealedPkg = assembleFinalPatientPrescriptionPackage({
+      patient: pt,
+      visitId: pt.current_visit_id!,
+      weeklyDietPlan: approvedPlan,
+      r4Protocol: r4Draft,
+      releaseEligibility
+    });
+    // E02 fail-closed: missing stored approval snapshot MUST block release (no !storedFingerprint bypass)
+    assert.equal(unsealedPkg.is_ready_for_patient_release, false);
+    assert.ok(unsealedPkg.blocking_reasons_en.some(r => /No persisted final clinician approval snapshot/i.test(r)));
+
+    const memStorage = createMemoryStorage();
+    const compiledProjection = buildPatientReportProjection({
+      patient: pt,
+      dietChart: approvedPlan.days[0].meals,
+      weeklyDietPlan: approvedPlan,
+      r4Protocol: r4Draft,
+      includeAllDays: true
+    });
+    const recorded = recordFinalPrescriptionApprovalSnapshot({
+      storage: memStorage,
+      patient: pt,
+      visitId: pt.current_visit_id!,
+      approvingClinician: { id: 'doc_1', name: 'Dr. Rahman BMDC-4411', license_number: 'BMDC-4411' },
+      notes: 'Verified final patient chart',
+      weeklyDietPlan: approvedPlan,
+      r4Protocol: r4Draft,
+      releaseEligibility,
+      compiledPatientProjection: compiledProjection
+    });
+    assert.equal(recorded.ok, true);
+    if (!recorded.ok) return;
+
     const pkg = assembleFinalPatientPrescriptionPackage({
       patient: pt,
       visitId: pt.current_visit_id!,
       weeklyDietPlan: approvedPlan,
       r4Protocol: r4Draft,
+      storedApprovalFingerprint: recorded.snapshot.approval_fingerprint,
+      storedPatientId: recorded.snapshot.patient_id,
+      storedVisitId: recorded.snapshot.visit_id,
+      approvedByName: recorded.snapshot.approved_by_name,
+      approvedAt: recorded.snapshot.approved_at,
       releaseEligibility
     });
 
@@ -150,9 +211,77 @@ describe('R9.1-E Part 2 — Centralized Final Patient Prescription & Context Fin
       patient: modifiedPatient,
       visitId: 'vis_final_rx_1',
       weeklyDietPlan: approvedPlan,
-      storedApprovalFingerprint: baselineFp
+      storedApprovalFingerprint: baselineFp,
+      storedPatientId: pt.id,
+      storedVisitId: 'vis_final_rx_1'
     });
     assert.equal(stalePkg.is_ready_for_patient_release, false);
     assert.equal(stalePkg.clinician_attestation.is_fingerprint_current, false);
+  });
+
+  it('3. E02: Preserves immutable approved snapshot across later edits and rejects checksum tampering', () => {
+    const pt = makePatient();
+    const tl = resolveConflicts(ALL_FOODS, pt.selected_conditions, [], pt.confirmed_allergies);
+    const draftPlan = generateWeeklyDietPlan(pt, ALL_FOODS, tl);
+    const approvedPlan = approveWeeklyDietPlan(draftPlan, 'Dr. Rahman BMDC-4411', 'Initial approval');
+    const r4Draft = markProtocolReviewedNotIndicated(generateAutomaticProtocolDraft(pt), 'Dr. Rahman BMDC-4411');
+    const releaseEligibility = validateReportReleaseEligibility({
+      patient: pt,
+      plan: approvedPlan.days[0].meals,
+      weeklyDietPlan: approvedPlan,
+      r4Protocol: r4Draft,
+      expectedVisitId: pt.current_visit_id
+    });
+    const memStorage = createMemoryStorage();
+    const recorded = recordFinalPrescriptionApprovalSnapshot({
+      storage: memStorage,
+      patient: pt,
+      visitId: pt.current_visit_id!,
+      approvingClinician: { id: 'doc_1', name: 'Dr. Rahman BMDC-4411' },
+      weeklyDietPlan: approvedPlan,
+      r4Protocol: r4Draft,
+      releaseEligibility,
+      compiledPatientProjection: buildPatientReportProjection({
+        patient: pt,
+        dietChart: approvedPlan.days[0].meals,
+        weeklyDietPlan: approvedPlan,
+        r4Protocol: r4Draft,
+        includeAllDays: true
+      })
+    });
+    assert.equal(recorded.ok, true);
+    if (!recorded.ok) return;
+
+    // Later medication/lab/supplement drift blocks live release until re-approved, while persisted snapshot stays intact
+    const mutatedPatient = makePatient({
+      active_medications: ['glimepiride'],
+      labs: { lab_flags: [], fasting_glucose: 165 }
+    });
+    const liveAfterDrift = assembleFinalPatientPrescriptionPackage({
+      patient: mutatedPatient,
+      visitId: pt.current_visit_id!,
+      weeklyDietPlan: approvedPlan,
+      r4Protocol: r4Draft,
+      storedApprovalFingerprint: recorded.snapshot.approval_fingerprint,
+      storedPatientId: recorded.snapshot.patient_id,
+      storedVisitId: recorded.snapshot.visit_id
+    });
+    assert.equal(liveAfterDrift.is_ready_for_patient_release, false);
+
+    const loaded = loadPersistedFinalPrescriptionSnapshot(memStorage, pt.id, pt.current_visit_id!);
+    assert.equal(loaded.integrityValid, true);
+    assert.equal(loaded.corruptionDetected, false);
+    assert.equal(loaded.snapshot?.approved_by_name, 'Dr. Rahman BMDC-4411');
+    assert.equal(loaded.snapshot?.medications.length, 0);
+
+    // Checksum tamper detection
+    const key = getFinalApprovalSnapshotKey(pt.id, pt.current_visit_id!);
+    const raw = JSON.parse(memStorage.store.get(key)!);
+    raw.approved_by_name = 'Tampered User';
+    memStorage.store.set(key, JSON.stringify(raw));
+    const tampered = loadPersistedFinalPrescriptionSnapshot(memStorage, pt.id, pt.current_visit_id!);
+    assert.equal(tampered.integrityValid, false);
+    assert.equal(tampered.corruptionDetected, true);
+    assert.equal(tampered.snapshot, null);
   });
 });

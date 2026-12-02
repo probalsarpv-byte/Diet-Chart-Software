@@ -51,6 +51,14 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
     disclaimers
   } = payload;
 
+  const effectiveIsReleased = finalPackage ? finalPackage.is_ready_for_patient_release : is_released;
+  const effectiveBlockingEn = finalPackage
+    ? (finalPackage.blocking_reasons_en.length > 0 ? finalPackage.blocking_reasons_en : release_eligibility.blocking_reasons_en)
+    : release_eligibility.blocking_reasons_en;
+  const effectiveBlockingBn = finalPackage
+    ? (finalPackage.blocking_reasons_bn.length > 0 ? finalPackage.blocking_reasons_bn : release_eligibility.blocking_reasons_bn)
+    : release_eligibility.blocking_reasons_bn;
+
   const currentDay = days[activeDayIndex] || days[0];
 
   return (
@@ -88,14 +96,14 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
               <button
                 type="button"
                 data-testid="btn-print-patient-report"
-                disabled={!is_released}
+                disabled={!effectiveIsReleased}
                 onClick={() => {
-                  if (!is_released) return;
+                  if (!effectiveIsReleased) return;
                   onPrint();
                 }}
-                title={!is_released ? (bn ? 'অনুমোদনহীন খসড়া প্রিন্ট বা বিতরণ করা যাবে না' : 'Unapproved draft cannot be released') : ''}
+                title={!effectiveIsReleased ? (bn ? 'অনুমোদনহীন খসড়া প্রিন্ট বা বিতরণ করা যাবে না' : 'Unapproved draft cannot be released') : ''}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-subtle transition ${
-                  is_released
+                  effectiveIsReleased
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer hover:scale-[1.02] active:scale-[0.98]'
                     : 'bg-muted text-muted-foreground cursor-not-allowed opacity-60'
                 }`}
@@ -108,7 +116,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
         </div>
 
         {/* Release Status Feedback Banner */}
-        {!is_released ? (
+        {!effectiveIsReleased ? (
           <div data-testid="patient-release-blocked-alert" className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
             <div className="space-y-1">
@@ -116,7 +124,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                 {bn ? 'রোগীর নিকট বিতরণের অনুমোদন স্থগিত (খসড়া প্রাক-দর্শন):' : 'Final Dispensation Gate Active (Draft Preview Only):'}
               </span>
               <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-amber-700 dark:text-amber-400">
-                {(bn ? release_eligibility.blocking_reasons_bn : release_eligibility.blocking_reasons_en).map((reason, idx) => (
+                {(bn ? effectiveBlockingBn : effectiveBlockingEn).map((reason, idx) => (
                   <li key={idx}>{reason}</li>
                 ))}
               </ul>
@@ -144,7 +152,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
       <div className="print-container relative bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 border border-border/80 rounded-3xl p-6 sm:p-12 max-w-4xl mx-auto shadow-xl space-y-7 print:p-0 print:border-none print:shadow-none print:bg-white print:text-black">
         
         {/* Prominent Watermark if Unapproved Draft (also visible in print) */}
-        {!is_released && (
+        {!effectiveIsReleased && (
           <div data-testid="draft-watermark" className="absolute inset-0 flex items-center justify-center pointer-events-none select-none overflow-hidden z-0 opacity-10 print:opacity-25">
             <span className="text-6xl sm:text-7xl font-black uppercase text-amber-600 -rotate-45 tracking-widest border-8 border-dashed border-amber-600 p-8 rounded-3xl">
               {bn ? 'খসড়া প্রাক-দর্শন' : 'PROVISIONAL DRAFT'}
@@ -153,7 +161,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
         )}
 
         {/* Print-Visible Unreleased Block Banner (Never hidden in print) */}
-        {!is_released && (
+        {!effectiveIsReleased && (
           <div data-testid="printable-draft-block-banner" className="relative z-10 p-3.5 rounded-2xl border-2 border-amber-500 bg-amber-50/95 text-amber-950 text-xs space-y-1 avoid-break">
             <div className="font-extrabold uppercase tracking-wide flex items-center gap-1.5">
               <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
@@ -163,9 +171,9 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                   : 'PROVISIONAL UNRELEASED DRAFT — NOT APPROVED FOR PATIENT DISPENSATION'}
               </span>
             </div>
-            {(bn ? release_eligibility.blocking_reasons_bn : release_eligibility.blocking_reasons_en).length > 0 && (
+            {(bn ? effectiveBlockingBn : effectiveBlockingEn).length > 0 && (
               <ul className="list-disc pl-5 text-[11px] space-y-0.5 text-amber-900">
-                {(bn ? release_eligibility.blocking_reasons_bn : release_eligibility.blocking_reasons_en).map((r, i) => (
+                {(bn ? effectiveBlockingBn : effectiveBlockingEn).map((r, i) => (
                   <li key={i}>{r}</li>
                 ))}
               </ul>
@@ -1028,7 +1036,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
 
           <div className="text-right shrink-0">
             <div className={`border-b pb-1 w-56 ml-auto text-center font-bold text-xs ${
-              is_released 
+              effectiveIsReleased 
                 ? 'border-slate-400 text-slate-900 dark:text-white print:text-black' 
                 : 'border-dashed border-amber-500 text-amber-600'
             }`}>

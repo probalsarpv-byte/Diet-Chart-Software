@@ -15,6 +15,7 @@
 import { PatientProfile, WeeklyDietPlan } from '../../types';
 import { R4ProtocolStudioData } from '../../types/r4Protocol';
 import { R5MedicationRecord, R5NutritionAdjustmentContract } from '../../types/r5Systems';
+import { R7LabIntelligenceSummary } from '../../types/r7Laboratory';
 import { R9FlexiblePrescriptionSnapshot, R9PatientVisitConfig } from '../../types/r9Affordability';
 import { R9PatientRecipeRecord } from '../../types/r9RecipeIntelligence';
 import { computeDietChartSignature } from '../r9/personalizedRecipeIntelligence';
@@ -23,6 +24,41 @@ import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconcil
 import { evaluateCrossProtocolSafetyGate, CrossProtocolSafetyGateResult } from './crossProtocolSafetyGate';
 import { evaluateMenstrualCycleNutritionContext } from './menstrualCycleEngine';
 import { evaluateFastingEligibility } from '../../clinical-safety/fastingSafetyEngine';
+
+export interface FinalApprovalStorageAdapter {
+  getItem<T = any>(key: string): T | null;
+  setItem(key: string, value: any): boolean;
+  removeItem(key: string): boolean | void;
+}
+
+export const FINAL_APPROVAL_STORAGE_PREFIX = 'shuddho_final_approval_';
+
+export function getFinalApprovalSnapshotKey(patientId: string, visitId: string): string {
+  return `${FINAL_APPROVAL_STORAGE_PREFIX}${patientId}_${visitId || 'default_visit'}`;
+}
+
+export interface FinalPrescriptionSnapshot {
+  snapshot_id: string;
+  schema_version: 1;
+  patient_id: string;
+  visit_id: string;
+  prescription_mode: 'structured' | 'flexible' | 'hybrid';
+  approved_by: string;
+  approved_by_name: string;
+  approved_by_role?: string;
+  approved_by_license?: string;
+  approved_at: string;
+  approval_notes?: string;
+  approval_fingerprint: string;
+  integrity_checksum: string;
+  weekly_diet_plan: WeeklyDietPlan | null;
+  flexible_prescription: R9FlexiblePrescriptionSnapshot | null;
+  r4_protocol: R4ProtocolStudioData | null;
+  medications: R5MedicationRecord[];
+  approved_recipes: R9PatientRecipeRecord[];
+  patient_projection: any | null;
+  final_package: FinalPatientPrescriptionPackage;
+}
 
 export interface FinalPrescriptionArtifactVersions {
   patient_id: string;
@@ -92,6 +128,8 @@ export function computeFinalPrescriptionFingerprint(options: {
   medications?: R5MedicationRecord[];
   r5Contract?: R5NutritionAdjustmentContract | null;
   r9Config?: R9PatientVisitConfig | null;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  patientRecipeHistory?: R9PatientRecipeRecord[] | null;
 }): string {
   const {
     patient,
@@ -101,7 +139,9 @@ export function computeFinalPrescriptionFingerprint(options: {
     r4Protocol,
     medications,
     r5Contract,
-    r9Config
+    r9Config,
+    r7LabSummary,
+    patientRecipeHistory = []
   } = options;
 
   const unified = resolveUnifiedPatientMedications({
@@ -109,25 +149,54 @@ export function computeFinalPrescriptionFingerprint(options: {
     medication_records: (medications as any) ?? patient.medication_records
   });
 
+  const approvedRecipesSig = (patientRecipeHistory || [])
+    .filter(r => r.patient_id === patient.id && r.visit_id === visitId && r.status === 'approved' && r.is_approved)
+    .map(r => `${r.history_id}:${r.recipe_version}:${r.authorized_recipe_fingerprint || ''}`)
+    .sort();
+
   const payload = {
     patient_id: patient.id,
     visit_id: visitId,
     allergies: [...(patient.confirmed_allergies || [])].sort(),
     conditions: [...(patient.selected_conditions || [])].sort(),
-    med_sig: unified.active_records.map(r => `${r.generic_name}|${(r.administration_times || []).join(',')}|${r.prescribed_dose || ''}`).sort(),
+    clinician_meal_carb_targets: patient.clinician_meal_carb_targets || null,
+    med_sig: unified.active_records.map(r => `${r.generic_name}|${r.route || ''}|${(r.administration_times || []).join(',')}|${r.prescribed_dose || ''}`).sort(),
     r5_constraints: r5Contract?.nutrient_constraints || {},
+    r5_meal_carb_targets: r5Contract?.meal_carbohydrate_targets || null,
+    labs_sig: {
+      egfr: r7LabSummary?.observations?.reported_egfr?.normalized_value ?? patient.labs?.egfr ?? null,
+      potassium: r7LabSummary?.observations?.serum_potassium?.normalized_value ?? (patient.labs as any)?.potassium ?? null,
+      hba1c: r7LabSummary?.observations?.hba1c?.normalized_value ?? patient.labs?.hba1c ?? null,
+      fasting_glucose: patient.labs?.fasting_glucose ?? null,
+      flags: [...(patient.labs?.lab_flags || [])].sort()
+    },
     mode: r9Config?.prescription_mode || 'structured',
     diet_id: weeklyDietPlan?.plan_id || null,
     diet_ver: weeklyDietPlan?.version || null,
+    diet_status: weeklyDietPlan?.status || null,
+    diet_macros: weeklyDietPlan?.target_macros || null,
+    diet_dates: (weeklyDietPlan?.days || []).map(d => `${d.day_number}:${d.calendar_date || ''}:${d.fasting_schedule?.decision_status || ''}:${d.fasting_schedule?.planned_fasting_hours || 0}`),
     diet_sig: weeklyDietPlan ? computeDietChartSignature(weeklyDietPlan) : null,
     flex_id: flexiblePrescription?.prescription_id || null,
     flex_ver: flexiblePrescription?.version || null,
+    flex_status: flexiblePrescription?.status || null,
     flex_fp: flexiblePrescription ? computeFlexibleSnapshotContentFingerprint(flexiblePrescription) : null,
     r4_ver: r4Protocol?.version || null,
     r4_status: r4Protocol?.status || null,
     r4_not_indicated: Boolean(r4Protocol?.reviewed_not_indicated),
+    r4_supplements: (r4Protocol?.supplements || []).map(s => `${s.id}:${s.approval_status}:${s.elemental_dose_numeric ?? s.total_compound_dose}:${s.administration_time || ''}`).sort(),
+    r4_exercise: (r4Protocol?.exercise?.items || []).map(e => `${e.id}:${e.approval_status}:${e.intensity}:${e.duration_minutes}`).sort(),
+    r4_hydration_ml: r4Protocol?.hydration?.total_scheduled_ml || null,
+    approved_recipes_sig: approvedRecipesSig,
     fasting_regimen: patient.fasting_regimen || null,
-    cycle_status: patient.menstrual_cycle_profile?.cycle_status || null
+    cycle_profile: patient.menstrual_cycle_profile
+      ? {
+          status: patient.menstrual_cycle_profile.cycle_status,
+          len: patient.menstrual_cycle_profile.cycle_length_days ?? null,
+          lmp: patient.menstrual_cycle_profile.last_period_start_date ?? null,
+          phase_prefs: patient.menstrual_cycle_profile.fasting_phase_preferences || null
+        }
+      : null
   };
 
   return stableHash(JSON.stringify(payload));
@@ -145,19 +214,28 @@ export function evaluatePrescriptionReleaseFingerprint(options: {
   medications?: R5MedicationRecord[];
   r5Contract?: R5NutritionAdjustmentContract | null;
   r9Config?: R9PatientVisitConfig | null;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  patientRecipeHistory?: R9PatientRecipeRecord[] | null;
 }): {
   liveFingerprint: string;
   isCurrent: boolean;
+  hasStoredApproval: boolean;
   mismatchReason?: string;
 } {
   const liveFingerprint = computeFinalPrescriptionFingerprint(options);
   if (!options.storedFingerprint) {
-    return { liveFingerprint, isCurrent: true };
+    return {
+      liveFingerprint,
+      isCurrent: false,
+      hasStoredApproval: false,
+      mismatchReason: 'No persisted final clinician approval snapshot exists for this visit.'
+    };
   }
   if (options.storedPatientId && options.storedPatientId !== options.patient.id) {
     return {
       liveFingerprint,
       isCurrent: false,
+      hasStoredApproval: true,
       mismatchReason: 'Patient profile switched since prior release fingerprint.'
     };
   }
@@ -165,6 +243,7 @@ export function evaluatePrescriptionReleaseFingerprint(options: {
     return {
       liveFingerprint,
       isCurrent: false,
+      hasStoredApproval: true,
       mismatchReason: 'Visit context changed since prior release fingerprint.'
     };
   }
@@ -172,10 +251,11 @@ export function evaluatePrescriptionReleaseFingerprint(options: {
     return {
       liveFingerprint,
       isCurrent: false,
+      hasStoredApproval: true,
       mismatchReason: 'Clinical context, diet plan, protocol studio, or medication state modified after prior approval.'
     };
   }
-  return { liveFingerprint, isCurrent: true };
+  return { liveFingerprint, isCurrent: true, hasStoredApproval: true };
 }
 
 export function assembleFinalPatientPrescriptionPackage(options: {
@@ -187,8 +267,13 @@ export function assembleFinalPatientPrescriptionPackage(options: {
   medications?: R5MedicationRecord[];
   r5Contract?: R5NutritionAdjustmentContract | null;
   r9Config?: R9PatientVisitConfig | null;
+  r7LabSummary?: R7LabIntelligenceSummary;
   patientRecipeHistory?: R9PatientRecipeRecord[] | null;
   storedApprovalFingerprint?: string | null;
+  storedPatientId?: string | null;
+  storedVisitId?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
   releaseEligibility?: { isEligible: boolean; blockingReasons: string[]; blockingReasons_bn: string[] };
 }): FinalPatientPrescriptionPackage {
   const {
@@ -200,8 +285,13 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     medications,
     r5Contract,
     r9Config,
+    r7LabSummary,
     patientRecipeHistory = [],
     storedApprovalFingerprint,
+    storedPatientId,
+    storedVisitId,
+    approvedByName,
+    approvedAt,
     releaseEligibility
   } = options;
 
@@ -220,7 +310,8 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     weeklyDietPlan,
     r4Protocol,
     medications: unifiedMeds.active_records,
-    r5NutritionContract: r5Contract
+    r5NutritionContract: r5Contract,
+    r7LabSummary
   });
 
   const liveFingerprint = computeFinalPrescriptionFingerprint({
@@ -231,11 +322,15 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     r4Protocol,
     medications: unifiedMeds.active_records,
     r5Contract,
-    r9Config
+    r9Config,
+    r7LabSummary,
+    patientRecipeHistory
   });
 
   const fpCheck = evaluatePrescriptionReleaseFingerprint({
     storedFingerprint: storedApprovalFingerprint,
+    storedPatientId,
+    storedVisitId,
     patient,
     visitId,
     weeklyDietPlan,
@@ -243,14 +338,20 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     r4Protocol,
     medications: unifiedMeds.active_records,
     r5Contract,
-    r9Config
+    r9Config,
+    r7LabSummary,
+    patientRecipeHistory
   });
 
   const blockingEn = [...(releaseEligibility?.blockingReasons || []), ...crossGate.blocking_reasons_en];
   const blockingBn = [...(releaseEligibility?.blockingReasons_bn || []), ...crossGate.blocking_reasons_bn];
-  if (storedApprovalFingerprint && !fpCheck.isCurrent && fpCheck.mismatchReason) {
+  if (!fpCheck.isCurrent && fpCheck.mismatchReason) {
     blockingEn.push(fpCheck.mismatchReason);
-    blockingBn.push('পূর্ববর্তী অনুমোদনের পর ক্লিনিক্যাল তথ্য বা পরিকল্পনা পরিবর্তিত হয়েছে; পুনরায় অনুমোদন প্রয়োজন।');
+    blockingBn.push(
+      fpCheck.hasStoredApproval
+        ? 'পূর্ববর্তী অনুমোদনের পর ক্লিনিক্যাল তথ্য বা পরিকল্পনা পরিবর্তিত হয়েছে; পুনরায় অনুমোদন প্রয়োজন।'
+        : 'এই ভিজিটের জন্য চূড়ান্ত চিকিৎসক অনুমোদন স্ন্যাপশট এখনো সংরক্ষিত হয়নি; রোগীর কাছে বিতরণের পূর্বে অনুমোদন সম্পন্ন করুন।'
+    );
   }
 
   const dedupEn = Array.from(new Set(blockingEn));
@@ -304,7 +405,11 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     visit_id: visitId,
     prescription_mode: rxMode,
     context_fingerprint: liveFingerprint,
-    is_ready_for_patient_release: dedupEn.length === 0 && (releaseEligibility ? releaseEligibility.isEligible : true) && !crossGate.blocks_release,
+    is_ready_for_patient_release:
+      dedupEn.length === 0 &&
+      (releaseEligibility ? releaseEligibility.isEligible : true) &&
+      !crossGate.blocks_release &&
+      fpCheck.isCurrent,
     blocking_reasons_en: dedupEn,
     blocking_reasons_bn: dedupBn,
     artifact_versions: {
@@ -336,12 +441,190 @@ export function assembleFinalPatientPrescriptionPackage(options: {
       cycle_uncertainty_state: cycleEval.uncertainty_state
     },
     clinician_attestation: {
-      approved_by: weeklyDietPlan?.approved_by || flexiblePrescription?.approved_by,
-      approved_at: weeklyDietPlan?.approved_at,
-      approval_fingerprint: storedApprovalFingerprint || liveFingerprint,
+      approved_by: fpCheck.isCurrent ? (approvedByName || weeklyDietPlan?.approved_by || flexiblePrescription?.approved_by) : undefined,
+      approved_at: fpCheck.isCurrent ? (approvedAt || weeklyDietPlan?.approved_at) : undefined,
+      approval_fingerprint: fpCheck.isCurrent ? (storedApprovalFingerprint || undefined) : undefined,
       is_fingerprint_current: fpCheck.isCurrent
     },
     patient_safe_summary_lines_en: summaryEn,
     patient_safe_summary_lines_bn: summaryBn
   };
+}
+
+function computeSnapshotIntegrityChecksum(snapshot: Omit<FinalPrescriptionSnapshot, 'integrity_checksum'>): string {
+  const normalized = JSON.parse(JSON.stringify(snapshot));
+  return stableHash(JSON.stringify(normalized));
+}
+
+export function recordFinalPrescriptionApprovalSnapshot(options: {
+  storage: FinalApprovalStorageAdapter;
+  patient: PatientProfile;
+  visitId: string;
+  approvingClinician: { id: string; name: string; role?: string; license_number?: string };
+  notes?: string;
+  weeklyDietPlan?: WeeklyDietPlan | null;
+  flexiblePrescription?: R9FlexiblePrescriptionSnapshot | null;
+  r4Protocol?: R4ProtocolStudioData | null;
+  medications?: R5MedicationRecord[];
+  r5Contract?: R5NutritionAdjustmentContract | null;
+  r9Config?: R9PatientVisitConfig | null;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  patientRecipeHistory?: R9PatientRecipeRecord[] | null;
+  releaseEligibility?: { isEligible: boolean; blockingReasons: string[]; blockingReasons_bn: string[] };
+  compiledPatientProjection?: any | null;
+}): { ok: true; snapshot: FinalPrescriptionSnapshot } | { ok: false; error: string } {
+  const {
+    storage,
+    patient,
+    visitId,
+    approvingClinician,
+    notes,
+    weeklyDietPlan,
+    flexiblePrescription,
+    r4Protocol,
+    medications = [],
+    r5Contract,
+    r9Config,
+    r7LabSummary,
+    patientRecipeHistory = [],
+    releaseEligibility,
+    compiledPatientProjection = null
+  } = options;
+
+  if (!patient?.id || !visitId || !approvingClinician?.name?.trim()) {
+    return { ok: false, error: 'Patient, visit, and licensed clinician identity are required to freeze final approval.' };
+  }
+
+  if (releaseEligibility && !releaseEligibility.isEligible) {
+    return {
+      ok: false,
+      error: releaseEligibility.blockingReasons[0] || 'Release eligibility checks failed; cannot freeze final prescription.'
+    };
+  }
+
+  const unifiedMeds = resolveUnifiedPatientMedications({
+    ...patient,
+    medication_records: (medications as any) ?? patient.medication_records
+  });
+
+  const approvalFingerprint = computeFinalPrescriptionFingerprint({
+    patient,
+    visitId,
+    weeklyDietPlan,
+    flexiblePrescription,
+    r4Protocol,
+    medications: unifiedMeds.active_records,
+    r5Contract,
+    r9Config,
+    r7LabSummary,
+    patientRecipeHistory
+  });
+
+  const nowIso = new Date().toISOString();
+  const basePackage = assembleFinalPatientPrescriptionPackage({
+    patient,
+    visitId,
+    weeklyDietPlan,
+    flexiblePrescription,
+    r4Protocol,
+    medications: unifiedMeds.active_records,
+    r5Contract,
+    r9Config,
+    r7LabSummary,
+    patientRecipeHistory,
+    storedApprovalFingerprint: approvalFingerprint,
+    storedPatientId: patient.id,
+    storedVisitId: visitId,
+    approvedByName: approvingClinician.name,
+    approvedAt: nowIso,
+    releaseEligibility
+  });
+
+  if (!basePackage.is_ready_for_patient_release) {
+    return {
+      ok: false,
+      error: basePackage.blocking_reasons_en[0] || 'Cross-protocol safety or prerequisite approval gates failed.'
+    };
+  }
+
+  const approvedRecipes = (patientRecipeHistory || []).filter(
+    r => r.patient_id === patient.id && r.visit_id === visitId && r.status === 'approved' && r.is_approved && r.include_in_patient_report
+  );
+
+  const unsignedSnapshot: Omit<FinalPrescriptionSnapshot, 'integrity_checksum'> = {
+    snapshot_id: `final_snap_${patient.id}_${visitId}_${Date.now()}`,
+    schema_version: 1,
+    patient_id: patient.id,
+    visit_id: visitId,
+    prescription_mode: (r9Config?.prescription_mode || 'structured') as 'structured' | 'flexible' | 'hybrid',
+    approved_by: approvingClinician.id || approvingClinician.name,
+    approved_by_name: approvingClinician.name,
+    approved_by_role: approvingClinician.role,
+    approved_by_license: approvingClinician.license_number,
+    approved_at: nowIso,
+    approval_notes: notes?.trim() || undefined,
+    approval_fingerprint: approvalFingerprint,
+    weekly_diet_plan: weeklyDietPlan ? JSON.parse(JSON.stringify(weeklyDietPlan)) : null,
+    flexible_prescription: flexiblePrescription ? JSON.parse(JSON.stringify(flexiblePrescription)) : null,
+    r4_protocol: r4Protocol ? JSON.parse(JSON.stringify(r4Protocol)) : null,
+    medications: JSON.parse(JSON.stringify(unifiedMeds.active_records)),
+    approved_recipes: JSON.parse(JSON.stringify(approvedRecipes)),
+    patient_projection: compiledPatientProjection ? JSON.parse(JSON.stringify({
+      ...compiledPatientProjection,
+      is_approved: true,
+      is_released: true
+    })) : null,
+    final_package: JSON.parse(JSON.stringify(basePackage))
+  };
+
+  const fullSnapshot: FinalPrescriptionSnapshot = {
+    ...unsignedSnapshot,
+    integrity_checksum: computeSnapshotIntegrityChecksum(unsignedSnapshot)
+  };
+
+  const key = getFinalApprovalSnapshotKey(patient.id, visitId);
+  const wrote = storage.setItem(key, fullSnapshot);
+  const readBack = wrote ? storage.getItem<FinalPrescriptionSnapshot>(key) : null;
+  if (
+    !wrote ||
+    !readBack ||
+    readBack.snapshot_id !== fullSnapshot.snapshot_id ||
+    readBack.approval_fingerprint !== fullSnapshot.approval_fingerprint ||
+    readBack.integrity_checksum !== fullSnapshot.integrity_checksum
+  ) {
+    return {
+      ok: false,
+      error: 'Durable storage write-verify failed while persisting final approval snapshot.'
+    };
+  }
+
+  return { ok: true, snapshot: readBack };
+}
+
+export function loadPersistedFinalPrescriptionSnapshot(
+  storage: FinalApprovalStorageAdapter,
+  patientId: string,
+  visitId: string
+): {
+  snapshot: FinalPrescriptionSnapshot | null;
+  integrityValid: boolean;
+  corruptionDetected: boolean;
+} {
+  if (!patientId || !visitId) {
+    return { snapshot: null, integrityValid: false, corruptionDetected: false };
+  }
+  const key = getFinalApprovalSnapshotKey(patientId, visitId);
+  const raw = storage.getItem<FinalPrescriptionSnapshot>(key);
+  if (!raw) {
+    return { snapshot: null, integrityValid: false, corruptionDetected: false };
+  }
+  if (raw.patient_id !== patientId || raw.visit_id !== visitId || !raw.integrity_checksum) {
+    return { snapshot: null, integrityValid: false, corruptionDetected: true };
+  }
+  const { integrity_checksum, ...rest } = raw;
+  const expectedChecksum = computeSnapshotIntegrityChecksum(rest);
+  if (expectedChecksum !== integrity_checksum) {
+    return { snapshot: null, integrityValid: false, corruptionDetected: true };
+  }
+  return { snapshot: raw, integrityValid: true, corruptionDetected: false };
 }

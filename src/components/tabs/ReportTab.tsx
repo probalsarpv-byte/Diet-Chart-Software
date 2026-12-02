@@ -32,8 +32,12 @@ import {
   buildPatientReportProjection, 
   validateReportReleaseEligibility 
 } from '@/engine/reports/dualReportEngine';
-import { assembleFinalPatientPrescriptionPackage } from '@/engine/r91/finalPrescriptionGovernance';
+import {
+  assembleFinalPatientPrescriptionPackage,
+  loadPersistedFinalPrescriptionSnapshot
+} from '@/engine/r91/finalPrescriptionGovernance';
 import { getLatestVisitSnapshot } from '@/engine/snapshot/snapshotManager';
+import { safeStorage } from '@/utils/storageManager';
 import { ClinicalVisit, WeeklyDietPlan } from '@/types';
 
 type ReportStudioMode = 'clinician' | 'patient';
@@ -74,12 +78,15 @@ export const ReportTab: React.FC = () => {
     r5NutritionContract,
     r5Medications,
     r4Protocol,
+    isR4ProtocolDirty,
     activeHousehold,
     patientRecipeHistory,
     recipeRecoveryRequired,
     reportStudioMode,
     setReportStudioMode,
-    setReportReleaseGate
+    setReportReleaseGate,
+    finalApprovalSnapshot,
+    approveFinalPatientPrescription
   } = usePractice();
 
   // Primary studio mode: Clinician (U20) or Patient (U21)
@@ -116,6 +123,14 @@ export const ReportTab: React.FC = () => {
     return targetVisitId ? getLatestVisitSnapshot(visitSnapshots, targetVisitId) : undefined;
   }, [visitSnapshots, targetVisitId]);
 
+  const historicalFinalRecord = useMemo(() => {
+    if (isCurrentActiveVisit || !patient?.id || !targetVisitId) return null;
+    return loadPersistedFinalPrescriptionSnapshot(safeStorage, patient.id, targetVisitId);
+  }, [isCurrentActiveVisit, patient?.id, targetVisitId]);
+
+  const historicalImmutableSnapshot = historicalFinalRecord?.integrityValid ? historicalFinalRecord.snapshot : null;
+  const [finalApprovalMsg, setFinalApprovalMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const effectivePatientForReport = useMemo(() => {
     if (!activeReportVisit || targetVisitId === patient.current_visit_id) {
       return patient;
@@ -133,15 +148,15 @@ export const ReportTab: React.FC = () => {
 
   // Derive effective nutrition plan and diet chart:
   // For the active current consultation: use live weeklyDietPlan and dietChart.
-  // For historical visits: retrieve the snapshot recorded for that visit.
-  // If the historical snapshot has no diet plan, DO NOT leak the live current plan!
+  // For historical visits: prioritize the immutable FinalPrescriptionSnapshot if present,
+  // falling back strictly to the historical visit snapshot (never leaking live current data).
   const canonicalSelectedPlan = selectedClinicalWeeklyPlan || weeklyDietPlan;
   const effectiveWeeklyDietPlan = useMemo<WeeklyDietPlan | null>(() => {
     if (isCurrentActiveVisit) {
       return canonicalSelectedPlan;
     }
-    return (visitSnapshot as any)?.weekly_diet_plan || null;
-  }, [isCurrentActiveVisit, canonicalSelectedPlan, visitSnapshot]);
+    return historicalImmutableSnapshot?.weekly_diet_plan || (visitSnapshot as any)?.weekly_diet_plan || null;
+  }, [isCurrentActiveVisit, canonicalSelectedPlan, historicalImmutableSnapshot, visitSnapshot]);
 
   const effectiveDietChart = useMemo<any[]>(() => {
     if (isCurrentActiveVisit) {
@@ -150,7 +165,7 @@ export const ReportTab: React.FC = () => {
     return (visitSnapshot as any)?.diet_chart || (effectiveWeeklyDietPlan?.days?.[0]?.meals) || [];
   }, [isCurrentActiveVisit, canonicalSelectedPlan, dietChart, visitSnapshot, effectiveWeeklyDietPlan]);
 
-  const isHistoricalVisitWithoutPlan = !isCurrentActiveVisit && !effectiveWeeklyDietPlan && (!effectiveDietChart || effectiveDietChart.length === 0);
+  const isHistoricalVisitWithoutPlan = !isCurrentActiveVisit && !historicalImmutableSnapshot?.patient_projection && !effectiveWeeklyDietPlan && (!effectiveDietChart || effectiveDietChart.length === 0);
 
   // Subtab Single-Day vs 7-Day distinction
   const isSingleDayClinicianMode = clinicianSubTab === 'diet_prescription';
@@ -160,15 +175,15 @@ export const ReportTab: React.FC = () => {
     if (isCurrentActiveVisit) {
       return r5Medications;
     }
-    return ((visitSnapshot?.medications?.reconciled_records as any) || []);
-  }, [isCurrentActiveVisit, r5Medications, visitSnapshot]);
+    return historicalImmutableSnapshot?.medications || ((visitSnapshot?.medications?.reconciled_records as any) || []);
+  }, [isCurrentActiveVisit, r5Medications, historicalImmutableSnapshot, visitSnapshot]);
 
   const effectiveR4ProtocolForReport = useMemo(() => {
     if (isCurrentActiveVisit) {
       return r4Protocol;
     }
-    return (visitSnapshot as any)?.r4_protocol || undefined;
-  }, [isCurrentActiveVisit, r4Protocol, visitSnapshot]);
+    return historicalImmutableSnapshot?.r4_protocol || (visitSnapshot as any)?.r4_protocol || undefined;
+  }, [isCurrentActiveVisit, r4Protocol, historicalImmutableSnapshot, visitSnapshot]);
 
   // Build Authoritative Projections
   const clinicianPayload = useMemo(() => {
@@ -188,6 +203,9 @@ export const ReportTab: React.FC = () => {
   }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeDisplayP2, candidateSupplements, activeReportVisit, isSingleDayClinicianMode, effectiveR4ProtocolForReport]);
 
   const patientPayload = useMemo(() => {
+    if (!isCurrentActiveVisit && historicalImmutableSnapshot?.patient_projection) {
+      return historicalImmutableSnapshot.patient_projection;
+    }
     return buildPatientReportProjection({
       patient: effectivePatientForReport,
       dietChart: effectiveDietChart,
@@ -205,32 +223,47 @@ export const ReportTab: React.FC = () => {
       candidateSupplements: isCurrentActiveVisit ? candidateSupplements : undefined,
       r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
       r9PriceSnapshot: isCurrentActiveVisit ? r9PriceSnapshot : undefined,
-      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : undefined,
+      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
       r9Household: isCurrentActiveVisit ? activeHousehold : undefined,
-      patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : undefined,
+      patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : (historicalImmutableSnapshot?.approved_recipes || undefined),
       recipeRecoveryRequired: isCurrentActiveVisit ? recipeRecoveryRequired : false,
     });
-  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, activeR9Config, r9PriceSnapshot, activeFlexibleRx, activeHousehold, patientRecipeHistory, recipeRecoveryRequired]);
+  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, historicalImmutableSnapshot, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, activeR9Config, r9PriceSnapshot, activeFlexibleRx, activeHousehold, patientRecipeHistory, recipeRecoveryRequired]);
 
   // Authoritative Release Eligibility derived directly from Master Prescription Composer
   const releaseEligibility = useMemo(() => ({
-    isEligible: patientPayload.is_released,
-    blockingReasons: patientPayload.release_eligibility.blocking_reasons_en,
-    blockingReasons_bn: patientPayload.release_eligibility.blocking_reasons_bn
-  }), [patientPayload]);
+    isEligible: Boolean(patientPayload.is_released) && !(isCurrentActiveVisit && isR4ProtocolDirty),
+    blockingReasons: [
+      ...(patientPayload.release_eligibility?.blocking_reasons_en || []),
+      ...(isCurrentActiveVisit && isR4ProtocolDirty ? ['Protocol Studio contains unsaved/unapproved edits; re-approve before release.'] : [])
+    ],
+    blockingReasons_bn: [
+      ...(patientPayload.release_eligibility?.blocking_reasons_bn || []),
+      ...(isCurrentActiveVisit && isR4ProtocolDirty ? ['প্রোটোকল স্টুডিওতে অসংরক্ষিত পরিবর্তন রয়েছে; বিতরণের আগে পুনরায় অনুমোদন করুন।'] : [])
+    ]
+  }), [patientPayload, isCurrentActiveVisit, isR4ProtocolDirty]);
 
   // R9.1-E Centralized Final Patient Prescription Package & Context Fingerprint Governance (W17, W18)
+  const activeSnapshotForGovernance = isCurrentActiveVisit ? finalApprovalSnapshot : historicalImmutableSnapshot;
   const finalPrescriptionPackage = useMemo(() => {
+    if (!isCurrentActiveVisit && historicalImmutableSnapshot?.final_package) {
+      return historicalImmutableSnapshot.final_package;
+    }
     return assembleFinalPatientPrescriptionPackage({
       patient: effectivePatientForReport,
       visitId: targetVisitId || 'vis_current',
       weeklyDietPlan: effectiveWeeklyDietPlan,
-      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : undefined,
+      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
       r4Protocol: effectiveR4ProtocolForReport,
       medications: effectiveMedicationsForReport,
       r5Contract: isCurrentActiveVisit ? r5NutritionContract : undefined,
       r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
-      patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : undefined,
+      patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : (historicalImmutableSnapshot?.approved_recipes || undefined),
+      storedApprovalFingerprint: activeSnapshotForGovernance?.approval_fingerprint || null,
+      storedPatientId: activeSnapshotForGovernance?.patient_id || null,
+      storedVisitId: activeSnapshotForGovernance?.visit_id || null,
+      approvedByName: activeSnapshotForGovernance?.approved_by_name || null,
+      approvedAt: activeSnapshotForGovernance?.approved_at || null,
       releaseEligibility
     });
   }, [
@@ -238,6 +271,8 @@ export const ReportTab: React.FC = () => {
     targetVisitId,
     effectiveWeeklyDietPlan,
     isCurrentActiveVisit,
+    historicalImmutableSnapshot,
+    activeSnapshotForGovernance,
     activeFlexibleRx,
     effectiveR4ProtocolForReport,
     effectiveMedicationsForReport,
@@ -246,6 +281,23 @@ export const ReportTab: React.FC = () => {
     patientRecipeHistory,
     releaseEligibility
   ]);
+
+  const handleApproveFinalPrescription = () => {
+    const res = approveFinalPatientPrescription();
+    if (res.ok) {
+      setFinalApprovalMsg({
+        ok: true,
+        text: bn
+          ? 'চূড়ান্ত রোগী প্রেসক্রিপশন অনুমোদিত ও অপরিবর্তনীয় স্ন্যাপশট সংরক্ষিত হয়েছে।'
+          : 'Final patient prescription approved & immutable snapshot sealed.'
+      });
+    } else {
+      setFinalApprovalMsg({
+        ok: false,
+        text: res.error || (bn ? 'চূড়ান্ত অনুমোদন সম্পন্ন করা যায়নি।' : 'Final approval could not be completed.')
+      });
+    }
+  };
 
   useEffect(() => {
     setReportReleaseGate({
@@ -299,10 +351,10 @@ export const ReportTab: React.FC = () => {
 
           <button
             data-testid="btn-print-report"
-            disabled={reportMode === 'patient' && !releaseEligibility.isEligible}
+            disabled={reportMode === 'patient' && !finalPrescriptionPackage.is_ready_for_patient_release}
             onClick={handlePrint}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-subtle ${
-              reportMode === 'patient' && !releaseEligibility.isEligible
+              reportMode === 'patient' && !finalPrescriptionPackage.is_ready_for_patient_release
                 ? 'bg-muted text-muted-foreground cursor-not-allowed opacity-70'
                 : 'bg-primary hover:bg-primary-hover text-primary-foreground hover:scale-[1.02] active:scale-[0.98]'
             }`}
@@ -310,8 +362,33 @@ export const ReportTab: React.FC = () => {
             <Printer className="h-4 w-4" />
             <span>{bn ? 'প্রিন্ট / PDF ডাউনলোড' : 'Print / Save as PDF'}</span>
           </button>
+
+          {isCurrentActiveVisit && reportMode === 'patient' && releaseEligibility.isEligible && !finalPrescriptionPackage.is_ready_for_patient_release && (
+            <button
+              type="button"
+              data-testid="btn-approve-final-rx"
+              onClick={handleApproveFinalPrescription}
+              className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-subtle bg-emerald-600 hover:bg-emerald-500 text-white"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span>{bn ? 'চূড়ান্ত অনুমোদন ও সিল করুন' : 'Approve & Seal Final Prescription'}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {finalApprovalMsg && (
+        <div
+          data-testid="final-approval-status-toast"
+          className={`rounded-xl px-4 py-2.5 text-xs font-semibold border no-print ${
+            finalApprovalMsg.ok
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+              : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300'
+          }`}
+        >
+          {finalApprovalMsg.text}
+        </div>
+      )}
 
       {/* ── Primary Dual Mode Switcher (Hidden in Print) ─────────────── */}
       <div data-testid="report-mode-switcher" className="bg-card border border-border rounded-2xl p-2.5 shadow-subtle no-print">
@@ -643,9 +720,23 @@ export const ReportTab: React.FC = () => {
 
       {/* ── MODE 2: PATIENT-SAFE DIET PRESCRIPTION (U21) ─────────────── */}
       {reportMode === 'patient' && (
-        <div data-testid="patient-projection-view">
+        <div data-testid="patient-projection-view" className="space-y-4">
+          {!isCurrentActiveVisit && historicalFinalRecord?.corruptionDetected && (
+            <div data-testid="historical-snapshot-integrity-warning" className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 text-xs text-red-700 dark:text-red-300 font-semibold no-print">
+              {bn
+                ? 'সতর্কতা: এই অতীত ভিজিটের সংরক্ষিত প্রেসক্রিপশন স্ন্যাপশটের চেকসাম যাচাইয়ে অসঙ্গতি ধরা পড়েছে।'
+                : 'Integrity Warning: The stored approval snapshot for this historical visit failed checksum verification and cannot be trusted as immutable.'}
+            </div>
+          )}
+          {!isCurrentActiveVisit && !historicalImmutableSnapshot && !isHistoricalVisitWithoutPlan && (
+            <div data-testid="historical-legacy-unsealed-notice" className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 text-xs text-amber-800 dark:text-amber-300 font-semibold no-print">
+              {bn
+                ? 'লিগ্যাসি ভিজিট নোট: এই অতীত ভিজিটে কোনো অপরিবর্তনীয় চূড়ান্ত অনুমোদন স্ন্যাপশট সংরক্ষিত নেই (লাইভ ডায়েট বা ওষুধ ব্যবহার করা হয়নি)।'
+                : 'Legacy Visit Notice: No immutable Final Prescription Snapshot exists for this historical visit (live current diet/meds/prices are isolated and excluded).'}
+            </div>
+          )}
           {isHistoricalVisitWithoutPlan ? (
-            <div className="bg-card border border-border rounded-2xl p-10 text-center space-y-3 shadow-subtle max-w-xl mx-auto">
+            <div data-testid="historical-visit-incomplete-notice" className="bg-card border border-border rounded-2xl p-10 text-center space-y-3 shadow-subtle max-w-xl mx-auto">
               <FileText className="h-10 w-10 text-muted-foreground mx-auto" />
               <h3 className="font-bold text-base text-foreground">
                 {bn ? 'এই অতীত ভিজিটের জন্য কোনো ডায়েট প্ল্যান রেকর্ড করা নেই।' : 'No diet plan recorded for this visit.'}
