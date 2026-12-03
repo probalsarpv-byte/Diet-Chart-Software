@@ -309,9 +309,13 @@ export const ConditionsTab: React.FC = () => {
             { id: 'protein', bn: 'প্রোটিন / মাছ / মাংস / ডাল', en: 'Proteins' },
             { id: 'vegetable', bn: 'শাকসবজি', en: 'Vegetables' },
             { id: 'fruit', bn: 'ফলমূল', en: 'Fruits' },
-            { id: 'fat_oil', bn: 'চর্বি ও তেল', en: 'Fats & Oils' },
+            { id: 'fat_oil', bn: 'তেল ও ঘি (Fats)', en: 'Fats & Oils' },
             { id: 'seed_nut', bn: 'বাদাম ও বীজ', en: 'Nuts & Seeds' },
-            { id: 'dairy', bn: 'দুগ্ধজাত', en: 'Dairy' }
+            { id: 'dairy', bn: 'দুগ্ধজাত (Dairy)', en: 'Dairy' },
+            { id: 'spice_herb', bn: 'মসলা ও ভেষজ', en: 'Spices & Herbs' },
+            { id: 'condiment', bn: 'লবণ ও উপকরণ', en: 'Condiments' },
+            { id: 'sweetener', bn: 'মিষ্টিকারক (চিনি/গুড়)', en: 'Sweeteners' },
+            { id: 'beverage', bn: 'পানীয়', en: 'Beverages' }
           ].map(c => (
             <button
               key={c.id}
@@ -381,6 +385,21 @@ export const ConditionsTab: React.FC = () => {
                   <span className={`px-1.5 py-0.5 rounded font-medium ${food.pral_score < 0 ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'}`}>
                     PRAL: {food.pral_score}
                   </span>
+                  {food.secondary_categories?.length ? (
+                    <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold">
+                      +{food.secondary_categories.join('/')}
+                    </span>
+                  ) : null}
+                  {typeof food.micronutrients?.vitamin_k_mcg === 'number' && food.micronutrients.vitamin_k_mcg >= 50 && (
+                    <span className="px-1.5 py-0.5 rounded bg-teal-500/10 text-teal-600 dark:text-teal-400 font-medium">
+                      Vit K: {food.micronutrients.vitamin_k_mcg}mcg
+                    </span>
+                  )}
+                  {food.nutrient_provenance?.supplemented_source && (
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-medium" title={food.nutrient_provenance.supplemented_source}>
+                      USDA/IFCT
+                    </span>
+                  )}
                 </div>
 
                 {/* Preparation Note */}

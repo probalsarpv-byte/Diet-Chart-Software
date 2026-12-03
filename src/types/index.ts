@@ -297,7 +297,9 @@ export interface FunctionalLabs {
   ldl?: number;
   serum_creatinine?: number;
   egfr?: number;
+  reported_egfr?: number;
   potassium?: number;
+  phosphorus?: number;
   sodium?: number;
   hemoglobin?: number;
   hs_crp?: number;

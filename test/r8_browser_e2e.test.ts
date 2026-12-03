@@ -375,7 +375,7 @@ async function runR8BrowserE2E() {
     await page.waitForTimeout(350);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert(overflow <= 2, `I13: Zero horizontal overflow on 390px mobile viewport (overflow=${overflow}px)`);
-    assert(pageErrors.length === 0, `I13: Zero uncaught runtime page errors (got ${pageErrors.length})`);
+    assert(pageErrors.length === 0, `I13: Zero uncaught runtime page errors (got ${pageErrors.length}${pageErrors.length ? ': ' + pageErrors.slice(0, 3).join(' | ') : ''})`);
   } finally {
     if (browser) await browser.close();
     server.close();

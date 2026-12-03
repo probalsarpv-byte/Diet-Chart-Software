@@ -3,12 +3,14 @@
 import React from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import { useAssessment } from '@/context/AssessmentContext';
-import { PopulationGroup } from '@/types/index';
+import { PopulationGroup, ClinicalConditionId } from '@/types/index';
 import { PathwaySelector } from '@/components/r5/PathwaySelector';
+import { DISEASE_RULES } from '@/engine/diseaseRules';
 import {
   Users,
   Activity,
-  CheckCircle2
+  CheckCircle2,
+  Stethoscope
 } from 'lucide-react';
 
 interface PopulationOption {
@@ -80,11 +82,12 @@ const PRIMARY_POPULATIONS: PopulationOption[] = [
 ];
 
 export const StepCategoryPathways: React.FC = () => {
-  const { patient, updatePatient, language, r5Pathways, updateR5Pathways } = usePractice();
+  const { patient, updatePatient, toggleCondition, language, r5Pathways, updateR5Pathways } = usePractice();
   const { setCurrentStep } = useAssessment();
   const bn = language === 'bn';
 
   const selectedPrimary = patient.population_group || 'adult_standard';
+  const confirmedDiagnosisIds = (patient.selected_conditions || []) as ClinicalConditionId[];
 
   const handleSelectPrimary = (group: PopulationGroup) => {
     updatePatient({ population_group: group });
@@ -175,6 +178,53 @@ export const StepCategoryPathways: React.FC = () => {
           isExplicitlyNoPathways={r5Pathways.status === 'NO_KNOWN_PATHWAY'}
           onChange={updateR5Pathways}
         />
+      </div>
+
+      {/* 3. Authoritative Confirmed Clinical Diagnoses (21 Disease Rule Protocols) */}
+      <div className="pt-4 border-t space-y-3" data-testid="confirmed-clinical-diagnoses-selector">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
+            <Stethoscope className="h-4 w-4 text-primary" />
+            {bn ? '৩. নিশ্চিত ক্লিনিক্যাল রোগ নির্ণয় (ডায়েট সেফটি রুলস সক্রিয়কারী)' : '3. Confirmed Clinical Diagnoses (Activates Disease Food Rules)'}
+          </label>
+          <span className="text-[11px] font-semibold text-primary">
+            {confirmedDiagnosisIds.length} {bn ? 'টি নিশ্চিত' : 'confirmed'}
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {bn
+            ? 'চিকিৎসক কর্তৃক নিশ্চিতকৃত রোগসমূহ নির্বাচন করুন (পাথওয়ে থেকে স্বয়ংক্রিয়ভাবে কোনো রোগ চাপিয়ে দেওয়া হয় না)।'
+            : 'Explicitly toggle confirmed diagnoses for this patient. Broad pathways do not silently auto-presume disease labels.'}
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {(Object.values(DISEASE_RULES) as Array<typeof DISEASE_RULES[ClinicalConditionId]>).map((rule) => {
+            const isChecked = confirmedDiagnosisIds.includes(rule.id);
+            return (
+              <button
+                key={rule.id}
+                type="button"
+                data-testid={`diagnosis-toggle-${rule.id}`}
+                onClick={() => toggleCondition(rule.id)}
+                className={`p-2.5 rounded-xl border text-left transition flex items-start justify-between gap-2 ${
+                  isChecked
+                    ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/30'
+                    : 'border-border bg-card hover:bg-muted/40 text-muted-foreground'
+                }`}
+              >
+                <span className="text-xs font-semibold leading-snug">
+                  {bn ? rule.name_bn : rule.name_en}
+                </span>
+                <span
+                  className={`h-4 w-4 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                    isChecked ? 'bg-primary text-primary-foreground' : 'border border-muted-foreground/40'
+                  }`}
+                >
+                  {isChecked && <CheckCircle2 className="h-3 w-3" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Navigation Controls */}

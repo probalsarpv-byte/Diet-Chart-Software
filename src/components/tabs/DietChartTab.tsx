@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { FoodExchangeItem, FoodItem } from '@/types';
 import { evaluateFoodSubstitutions } from '@/engine/r8/substitutionEngine';
+import { foodBelongsToCategory } from '@/engine/r8/foodFoundation';
 import { R8SubstitutionMode } from '@/types/r8FoodKnowledge';
 import {
   evaluateRealTimeDietFeedback,
@@ -394,11 +395,12 @@ export const DietChartTab: React.FC = () => {
     ? 'border-sky-500/30 bg-sky-500/5 text-sky-700 dark:text-sky-300'
     : 'border-muted bg-muted/40 text-muted-foreground';
 
-  // Available food categories for Add Food Modal
+  // Available food categories for Add Food Modal (including cross-listed secondary categories like Cow Ghee in Dairy)
   const availableCategories = useMemo(() => {
     const cats = new Set<string>();
     allFoods.forEach(f => {
       if (f.category) cats.add(f.category);
+      (f.secondary_categories || []).forEach(sc => cats.add(sc));
     });
     return Array.from(cats).sort();
   }, [allFoods]);
@@ -409,7 +411,7 @@ export const DietChartTab: React.FC = () => {
       const isRed = redIds.has(f.id);
       if (foodSafetyFilter === 'green' && !greenIds.has(f.id)) return false;
       if (foodSafetyFilter === 'yellow' && !yellowIds.has(f.id)) return false;
-      if (foodCategoryFilter !== 'all' && f.category !== foodCategoryFilter) return false;
+      if (foodCategoryFilter !== 'all' && !foodBelongsToCategory(f, foodCategoryFilter)) return false;
 
       if (foodSearchQuery.trim()) {
         const q = foodSearchQuery.toLowerCase().trim();
@@ -846,6 +848,45 @@ export const DietChartTab: React.FC = () => {
                       {bn ? d.bn : d.en}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Functional Cooking Oil & Fat Preference Selector */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
+                    {bn ? 'রান্নার তেল / ফ্যাট:' : 'Cooking Oil / Fat:'}
+                  </span>
+                  {([
+                    { id: 'mustard', en: 'Mustard Oil', bn: 'খাঁটি সরিষার তেল' },
+                    { id: 'desi_ghee', en: 'Desi Cow Ghee', bn: 'দেশি গরুর ঘি' },
+                    { id: 'olive', en: 'Olive / Soybean', bn: 'অলিভ / সয়াবিন তেল' }
+                  ] as const).map(oilOpt => {
+                    const currentOil = patient.dietary_preferences?.preferred_oil || 'mustard';
+                    const isSelected = currentOil === oilOpt.id;
+                    return (
+                      <button
+                        key={oilOpt.id}
+                        type="button"
+                        data-testid={`btn-preferred-oil-${oilOpt.id}`}
+                        onClick={() =>
+                          updatePatient({
+                            dietary_preferences: {
+                              ...patient.dietary_preferences,
+                              preferred_oil: oilOpt.id as any
+                            }
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                          isSelected
+                            ? 'bg-amber-600 text-white border-amber-700 shadow-2xs'
+                            : 'bg-secondary/50 text-muted-foreground hover:text-foreground border-border'
+                        }`}
+                      >
+                        {bn ? oilOpt.bn : oilOpt.en}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

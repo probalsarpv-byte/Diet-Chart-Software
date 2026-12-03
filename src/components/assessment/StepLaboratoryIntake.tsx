@@ -58,8 +58,10 @@ const LEGACY_TO_PATIENT_LAB_KEY: Record<string, string> = {
   ldl: 'ldl',
   serum_creatinine: 'serum_creatinine',
   creatinine: 'serum_creatinine',
-  reported_egfr: 'egfr',
+  reported_egfr: 'reported_egfr',
   egfr: 'egfr',
+  serum_phosphorus: 'phosphorus',
+  phosphorus: 'phosphorus',
   serum_potassium: 'serum_potassium',
   potassium: 'serum_potassium',
   sodium: 'sodium',
@@ -193,6 +195,11 @@ export const StepLaboratoryIntake: React.FC = () => {
     const patch: Record<string, any> = { [labKey]: projectedValue };
     if (cid === 'potassium') {
       patch.potassium = projectedValue;
+    } else if (cid === 'reported_egfr') {
+      patch.reported_egfr = projectedValue;
+      patch.egfr = projectedValue;
+    } else if (cid === 'phosphorus') {
+      patch.phosphorus = projectedValue;
     }
     updateLabs(patch as any);
   };
