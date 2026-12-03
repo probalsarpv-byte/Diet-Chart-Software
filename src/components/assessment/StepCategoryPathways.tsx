@@ -203,6 +203,7 @@ export const StepCategoryPathways: React.FC = () => {
               <button
                 key={rule.id}
                 type="button"
+                aria-pressed={isChecked}
                 data-testid={`diagnosis-toggle-${rule.id}`}
                 onClick={() => toggleCondition(rule.id)}
                 className={`p-2.5 rounded-xl border text-left transition flex items-start justify-between gap-2 ${

@@ -1595,7 +1595,10 @@ export function convertLabUnitValue(
     ((fromNorm === 'µiu/ml' || fromNorm === 'miu/l') && (targetNorm === 'µiu/ml' || targetNorm === 'miu/l')) ||
     ((fromNorm === 'iu/ml' || fromNorm === 'u/ml') && (targetNorm === 'iu/ml' || targetNorm === 'u/ml')) ||
     ((fromNorm === '10^9/l' || fromNorm === '10^3/µl' || fromNorm === 'k/µl') &&
-      (targetNorm === '10^9/l' || targetNorm === '10^3/µl' || targetNorm === 'k/µl'))
+      (targetNorm === '10^9/l' || targetNorm === '10^3/µl' || targetNorm === 'k/µl')) ||
+    ((fromNorm === 'ml/min/1.73m²' || fromNorm === 'ml/min/1.73m2' || fromNorm === 'ml/min/1.73m^2' || fromNorm === 'ml/min') &&
+      (targetNorm === 'ml/min/1.73m²' || targetNorm === 'ml/min/1.73m2' || targetNorm === 'ml/min/1.73m^2' || targetNorm === 'ml/min') &&
+      canonicalMarkerId === 'reported_egfr')
   ) {
     return { ok: true, value, unit: targetUnit, converted: false };
   }
@@ -2451,6 +2454,7 @@ export const R7_CANONICAL_TO_LEGACY_LAB_KEY: Record<string, keyof FunctionalLabs
   creatinine: 'serum_creatinine',
   reported_egfr: 'egfr',
   potassium: 'potassium',
+  phosphorus: 'phosphorus',
   sodium: 'sodium',
   alt: 'alt',
   ast: 'ast',

@@ -868,6 +868,7 @@ export const DietChartTab: React.FC = () => {
                       <button
                         key={oilOpt.id}
                         type="button"
+                        aria-pressed={isSelected}
                         data-testid={`btn-preferred-oil-${oilOpt.id}`}
                         onClick={() =>
                           updatePatient({

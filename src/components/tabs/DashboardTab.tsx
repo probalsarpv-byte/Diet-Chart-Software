@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import { calculatePracticeKPIs, getDhakaTodayDateString } from '@/utils/dhakaDate';
 import {
@@ -46,13 +46,21 @@ export const DashboardTab: React.FC = () => {
   } = usePractice();
 
   const bn = language === 'bn';
-  const today = getDhakaTodayDateString();
+  // Defer reading wall-clock Dhaka date until after mount so static HTML exports
+  // built on an earlier calendar day never hit React hydration error #425.
+  const [today, setToday] = useState('');
 
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState('');
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showRescheduleModal, setShowRescheduleModal] = useState<FollowUpAppointment | null>(null);
-  const [rescheduleDate, setRescheduleDate] = useState(today);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+
+  useEffect(() => {
+    const currentToday = getDhakaTodayDateString();
+    setToday(currentToday);
+    setRescheduleDate(prev => prev || currentToday);
+  }, []);
   const [rescheduleTime, setRescheduleTime] = useState('11:00 AM');
   const [rescheduleReason, setRescheduleReason] = useState('');
 
