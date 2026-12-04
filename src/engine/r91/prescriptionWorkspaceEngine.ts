@@ -222,16 +222,29 @@ export function recoverInterruptedWorkspaceWrite(
   patientId: string,
   visitId: string,
   storage: WorkspaceStorageLike = safeStorage
-): { recovered: boolean; discardedIncomplete: boolean } {
+): { recovered: boolean; discardedIncomplete: boolean; unresolved: boolean } {
   const effectiveVisitId = visitId || 'default_visit';
   const journalKey = getWorkspaceJournalKey(patientId, effectiveVisitId);
   const journal = storage.getItem<WorkspaceTxJournal>(journalKey);
   if (!journal || journal.patient_id !== patientId || journal.visit_id !== effectiveVisitId) {
-    return { recovered: false, discardedIncomplete: false };
+    return { recovered: false, discardedIncomplete: false, unresolved: false };
   }
 
   const containerKey = getVisitWorkspaceContainerKey(patientId, effectiveVisitId);
   const markerKey = getWorkspaceCommitMarkerKey(patientId, effectiveVisitId);
+
+  // A recovery journal is only authoritative when every key it references is strictly
+  // scoped to the same (patient, visit, workspace) triple. A journal that violates those
+  // boundaries is an unresolved threat to verified data and must never be processed or deleted.
+  const expectedWorkspaceId = getWorkspaceIdForMode(patientId, effectiveVisitId, journal.mode);
+  const expectedPlanKey = getScopedWeeklyPlanKey(patientId, effectiveVisitId, journal.workspace_id);
+  const scopeValid = journal.workspace_id === expectedWorkspaceId
+    && journal.plan_key === expectedPlanKey
+    && (journal.container_key === undefined || journal.container_key === containerKey)
+    && (journal.marker_key === undefined || journal.marker_key === markerKey);
+  if (!scopeValid) {
+    return { recovered: false, discardedIncomplete: false, unresolved: true };
+  }
 
   if (journal.phase === 'committed') {
     const marker = storage.getItem<WorkspaceCommitMarker>(markerKey);
@@ -244,7 +257,7 @@ export function recoverInterruptedWorkspaceWrite(
       || marker.container_key !== containerKey
       || marker.plan_fingerprint !== canonicalFingerprint(journal.plan)
       || marker.container_fingerprint !== canonicalFingerprint(journal.container)) {
-      return { recovered: false, discardedIncomplete: false };
+      return { recovered: false, discardedIncomplete: false, unresolved: true };
     }
 
     const planOk = storage.setItem(journal.plan_key, journal.plan);
@@ -261,11 +274,12 @@ export function recoverInterruptedWorkspaceWrite(
     if (planVerified && contVerified) {
       storage.removeItem?.(journalKey);
       storage.removeItem?.(markerKey);
-      const journalClean = storage.getItem(journalKey) === null;
-      const markerClean = storage.getItem(markerKey) === null;
-      return { recovered: true, discardedIncomplete: !journalClean || !markerClean };
+      // The committed transaction has been fully re-applied and read-back verified.
+      // Any trailing cleanup residue is recoverable on the next pass and never threatens
+      // the now-verified container/plan, so this is a clean, resolved recovery.
+      return { recovered: true, discardedIncomplete: false, unresolved: false };
     }
-    return { recovered: false, discardedIncomplete: false };
+    return { recovered: false, discardedIncomplete: false, unresolved: true };
   }
 
   // Interrupted before commit ('preparing'): do not hydrate the journal plan. Keep the last durable state.
@@ -273,7 +287,10 @@ export function recoverInterruptedWorkspaceWrite(
   storage.removeItem?.(markerKey);
   const journalClean = storage.getItem(journalKey) === null;
   const markerClean = storage.getItem(markerKey) === null;
-  return { recovered: false, discardedIncomplete: !journalClean || !markerClean };
+  // 'discardedIncomplete' is true only when the incomplete (preparing) journal was
+  // actually discarded. If cleanup failed the journal survives as an unresolved threat.
+  const discardedIncomplete = journalClean && markerClean;
+  return { recovered: false, discardedIncomplete, unresolved: !discardedIncomplete };
 }
 
 /**
@@ -434,7 +451,17 @@ export function saveWorkspaceRecordDurably(
     return { success: false, container, error: 'Prescription plan identity does not match the target workspace scope.' };
   }
 
-  recoverInterruptedWorkspaceWrite(patientId, visitId, storage);
+  const recovery = recoverInterruptedWorkspaceWrite(patientId, visitId, storage);
+  if (recovery.unresolved) {
+    // An unresolved recovery (a committed journal that cannot be verified, or an
+    // incomplete journal that could not be discarded) threatens verified data.
+    // Block every write until the threat is cleared instead of overwriting over it.
+    return {
+      success: false,
+      container,
+      error: 'Unresolved prescription workspace recovery threatens verified data; all writes are blocked until recovery resolves.'
+    };
+  }
 
   const workspaceId = getWorkspaceIdForMode(patientId, visitId, mode);
   const existingRec = container.workspaces[mode];

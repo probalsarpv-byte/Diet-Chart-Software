@@ -527,6 +527,71 @@ describe('R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09
     assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.hybrid!.plan), snapshotPlanContent(container.workspaces.hybrid!.plan));
   });
 
+  it('F01-08: Unresolved recovery blocks all writes and out-of-scope journals are never processed or deleted', () => {
+    const storage = new InMemoryTestStorage();
+    const pt = makePatient('pt_f01_block', 'vis_f01_block');
+    const traffic = resolveConflicts(allFoods, pt.selected_conditions, [], pt.confirmed_allergies);
+    let container = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01_block', null, storage);
+    const autoBase = generateWeeklyDietPlan(pt, allFoods, traffic, makeP3(pt, 'vis_f01_block'));
+    container = saveWorkspaceRecordDurably(container, 'automatic', autoBase, {}, storage).container;
+    const autoBefore = snapshotPlanContent(container.workspaces.automatic!.plan);
+    const workspaceId = container.workspaces.automatic!.workspace_id;
+
+    const journalKey = getWorkspaceJournalKey(pt.id, 'vis_f01_block');
+    const markerKey = getWorkspaceCommitMarkerKey(pt.id, 'vis_f01_block');
+    const scopedKey = getScopedWeeklyPlanKey(pt.id, 'vis_f01_block', workspaceId);
+
+    // F01-08a: A committed journal whose commit marker cannot be verified is an unresolved threat.
+    storage.setItem(journalKey, {
+      tx_id: 'tx_unresolved',
+      phase: 'committed',
+      patient_id: pt.id,
+      visit_id: 'vis_f01_block',
+      mode: 'automatic',
+      workspace_id: workspaceId,
+      plan_key: scopedKey,
+      container_key: getVisitWorkspaceContainerKey(pt.id, 'vis_f01_block'),
+      marker_key: markerKey,
+      marker_fingerprint: 'broken',
+      plan: autoBase,
+      container,
+      started_at: new Date().toISOString(),
+      committed_at: new Date().toISOString()
+    });
+    const unresolved = recoverInterruptedWorkspaceWrite(pt.id, 'vis_f01_block', storage);
+    assert.strictEqual(unresolved.unresolved, true);
+    assert.strictEqual(unresolved.recovered, false);
+
+    // F01-08b: Every write must be blocked while the unresolved threat persists.
+    const blocked = saveWorkspaceRecordDurably(container, 'automatic', autoBase, {}, storage);
+    assert.strictEqual(blocked.success, false, 'Writes are blocked during unresolved recovery');
+    assert.ok(blocked.error && /recovery/i.test(blocked.error), 'Block cites unresolved recovery');
+
+    // F01-08c: Verified content is untouched by the blocked write.
+    const reloaded = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01_block', null, storage);
+    assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.automatic!.plan), autoBefore);
+
+    // F01-08d: A journal that violates workspace scope is an unresolved threat and is never deleted.
+    storage.removeItem(journalKey);
+    storage.setItem(journalKey, {
+      tx_id: 'tx_wrong_scope',
+      phase: 'preparing',
+      patient_id: pt.id,
+      visit_id: 'vis_f01_block',
+      mode: 'automatic',
+      workspace_id: 'ws_automatic_other_patient_other_visit',
+      plan_key: scopedKey,
+      plan: autoBase,
+      container,
+      started_at: new Date().toISOString()
+    });
+    const wrongScope = recoverInterruptedWorkspaceWrite(pt.id, 'vis_f01_block', storage);
+    assert.strictEqual(wrongScope.unresolved, true, 'Out-of-scope journal is an unresolved threat');
+    assert.strictEqual(wrongScope.discardedIncomplete, false);
+    assert.ok(storage.getItem(journalKey), 'Out-of-scope journal must not be deleted');
+    storage.removeItem(journalKey);
+  });
+
   it('E09-22 & E09-23: Switching Protocol Studio Supplements mode preserves Exercise & Automatic Supplements across reload', () => {
     const storage = new InMemoryTestStorage();
     const basePt = makePatient('pt_proto', 'vis_proto');
