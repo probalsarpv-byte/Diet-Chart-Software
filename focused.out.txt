@@ -1,0 +1,152 @@
+▶ R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09-01 .. E09-23)
+  ✖ E09-01 .. E09-08: Three workspaces preserve exact food IDs, weights, times, fasting, locks across all 6 transitions and reload (4368.0795ms)
+  ✖ E09-09 & E09-10: Independent workspaces survive across patient switching and visit switching (7261.0903ms)
+  ✖ E09-11 & E09-12 & E09-13: Auto regeneration & Manual reset stay isolated, and Hybrid strips approvals without mutating source (3802.3543ms)
+  ✔ E09-14 & E09-15: Recipe storage keys & flexible/delivery mappings remain scoped to workspace identity (7147.7668ms)
+  ✖ E09-16 & E09-17: Failed persistence aborts mode switch cleanly and interrupted journal recovers verified data (3121.4124ms)
+  ✔ E09-18 .. E09-21: Legacy single-plan migration, stale marking without data loss, selection & released report isolation (3169.9304ms)
+  ✖ F01-01..F01-06: Journal, marker, corrupted content, interrupted write, scope mismatch and cleanup failures preserve the last valid workspace (3107.1384ms)
+  ✖ F01-07: Reload preserves verified Automatic, Manual Assisted and Hybrid workspaces independently (2957.1768ms)
+  ✔ E09-22 & E09-23: Switching Protocol Studio Supplements mode preserves Exercise & Automatic Supplements across reload (23.4891ms)
+✖ R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09-01 .. E09-23) (34964.7352ms)
+ℹ tests 9
+ℹ suites 1
+ℹ pass 3
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36732.6378
+
+✖ failing tests:
+
+test at test\r91_workspace_persistence.test.ts:2:4249
+✖ E09-01 .. E09-08: Three workspaces preserve exact food IDs, weights, times, fasting, locks across all 6 transitions and reload (4368.0795ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:185:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at node:internal/test_runner/test:1903:71
+      at node:internal/per_context/primordials:504:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:478:3)
+      at node:internal/per_context/primordials:504:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:9625
+✖ E09-09 & E09-10: Independent workspaces survive across patient switching and visit switching (7261.0903ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(rA1.workspaces.automatic && rA1.workspaces.manual_assisted)
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:273:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:11684
+✖ E09-11 & E09-12 & E09-13: Auto regeneration & Manual reset stay isolated, and Hybrid strips approvals without mutating source (3802.3543ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:313:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:16704
+✖ E09-16 & E09-17: Failed persistence aborts mode switch cleanly and interrupted journal recovers verified data (3121.4124ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:378:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:21564
+✖ F01-01..F01-06: Journal, marker, corrupted content, interrupted write, scope mismatch and cleanup failures preserve the last valid workspace (3107.1384ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:429:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:26562
+✖ F01-07: Reload preserves verified Automatic, Manual Assisted and Hybrid workspaces independently (2957.1768ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:512:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

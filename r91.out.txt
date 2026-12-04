@@ -1,0 +1,214 @@
+
+> shuddho-clinical-functional-nutrition@1.0.0 test:r91
+> node --import tsx --test test/r91_medication_insulin_traceability.test.ts test/r91_workflow_orchestrator.test.ts test/r91_authoring_modes.test.ts test/r91_fasting_cycle_mental_health.test.ts test/r91_cross_protocol_safety_and_r9_fixes.test.ts test/r91_final_prescription_governance.test.ts test/r91_assessment_traceability.test.ts test/r91_clinical_scenarios_c01_c36.test.ts test/r91_workspace_persistence.test.ts
+
+▶ R9.1 E08 — Question-Level Traceability, Unknown Uncertainty & 7-Day Recall vs FFQ Separation
+  ✔ 1. Question traceability JSON covers 100% of coreQuestions (all 190 questions across 14 domains) (7.3766ms)
+  ✔ 2. "not_sure" and "unknown" assessment answers never fabricate pathological findings (40.2136ms)
+  ✔ 3. Feeding route "unknown" fails closed with FEEDING_ROUTE_UNKNOWN_STOP rather than assuming oral_standard or NPO (1.829ms)
+  ✔ 4. Retrospective 7-Day Dietary Recall supports partial/skipped days without fabricating missing days and stays distinct from FFQ (2.6862ms)
+✔ R9.1 E08 — Question-Level Traceability, Unknown Uncertainty & 7-Day Recall vs FFQ Separation (60.2087ms)
+▶ R9.1-C — Universal Authoring Modes, Empty Manual Blank Plans & Live Feedback
+  ✔ 1. Manual Assisted diet plan starts genuinely empty (zero prefilled automatic foods) and separates delivery mode cleanly (9.815ms)
+  ✔ 2. On-demand candidate suggestions can be added individually and trigger live safety/allergen feedback immediately (455.1907ms)
+  ✔ 3. Manual Assisted Protocol Studio starts genuinely empty, supports Reviewed-Not-Indicated, and catches cumulative supplement UL in live feedback (32.7791ms)
+  ✔ 4. E03: Incomplete patient targets never fabricate 1800/75/200/60 defaults, block clinical approval, and expose candidate provenance (77.5484ms)
+  ✔ 5. E04: Strict Delivery Mode authorization (Structured / Standalone Flexible / Dual-Required Hybrid) & section-scoped protocol candidates (15740.098ms)
+✔ R9.1-C — Universal Authoring Modes, Empty Manual Blank Plans & Live Feedback (16341.4819ms)
+▶ R9.1-F — Integrated Clinical Scenarios C01–C36 Verification Suite
+  ✔ C01–C06: Vulnerable Populations, Anthropometrics & Allergy Exclusions (49.2419ms)
+  ✔ C07–C12: Medications, Multi-Insulin Classes, CYP3A4 Grapefruit & Levothyroxine Spacing (83.474ms)
+  ✔ C13–C18: Renal Limits, SGLT2i, Warfarin, Fluid Restriction & Feeding Route Safety (92.8011ms)
+  ✔ C19–C24: Fasting Regimens, Overnight Shift Work & Non-Assumptive Menstrual Cycle (33293.9484ms)
+  ✔ C25–C30: Mental Health Safeguards, Universal Authoring & Reviewed-Not-Indicated (131.1204ms)
+  ✔ C31–C36: Workflow Orchestrator, R9 Isolation, Cross-Protocol Gate & Final Prescription Governance (8759.0992ms)
+✔ R9.1-F — Integrated Clinical Scenarios C01–C36 Verification Suite (42430.032ms)
+▶ R9.1-E Part 1 — Remaining R9 Fixes (W09) & Cross-Protocol Final Safety Gate (W06, W08)
+  ✔ 1. W09-B enforces strict (patientId, visitId) isolation during pending recipe recovery without leaking to another active patient (10.9221ms)
+  ✔ 2. W09-A rejects unassociated recipes and blocks flexible-linked recipes failing combined Flexible selection envelope (123.4641ms)
+  ✔ 3. W06/W08 Cross-Protocol Final Safety Gate blocks Insulin+Exercise hypoprotection mismatch, Supplement UL, Levothyroxine spacing collision, and Fluid Limit exceedance (67.897ms)
+  ✔ 4. E06: Unknown elemental dose is never coerced to 0, pediatric UL applies, structured exercise flags & dietary fluid deduplication work cleanly (9.0969ms)
+  ✔ 5. E07: Repeated recipe ingredients respect max_portion_g sum, mutual exclusivity holds, and clean trailing tx markers do not roll back committed data (32.5118ms)
+✔ R9.1-E Part 1 — Remaining R9 Fixes (W09) & Cross-Protocol Final Safety Gate (W06, W08) (262.4606ms)
+▶ R9.1-D — Fasting, Circadian Shift-Work, Menstrual Cycle & Mental Health Intelligence
+  ✔ 1. Assigns full decision categories, monitoring cadence, and consciousness-aware stop criteria across patient risks (41.6138ms)
+  ✔ 2. Blocks fasting on Eating Disorder history, flags Not Recommended on severe anxiety/binge-restrict, and flags Delay Hypoglycemia review (3.6617ms)
+  ✔ 3. Never assumes a 28-day cycle or Day-14 ovulation, handles irregularity honestly, and blocks fasting on amenorrhea (2.9219ms)
+  ✔ 4. Generates overnight shift-work eating windows across midnight and per-day dynamic fasting overrides (15091.16ms)
+  ✔ 5. E05: Date-specific menstrual cycle transitions across 7-day plan & clinician editable phase fasting templates drive non-escalating day schedules (9907.9955ms)
+  ✔ 6. E05: SGLT2i enforces supervision even <16h, planned vs scheduled vs completed fasting stay distinct, and patient fasting view gates on approval (10167.0463ms)
+✔ R9.1-D — Fasting, Circadian Shift-Work, Menstrual Cycle & Mental Health Intelligence (35224.7931ms)
+▶ R9.1-E Part 2 — Centralized Final Patient Prescription & Context Fingerprint Governance (W16–W18)
+  ✔ 1. Assembles unified Final Patient Prescription package without exposing numeric kcal or macros (16439.0885ms)
+  ✔ 2. Detects clinical context drift via deterministic context_fingerprint and blocks stale release (9917.2259ms)
+  ✔ 3. E02: Preserves immutable approved snapshot across later edits and rejects checksum tampering (9602.1824ms)
+✔ R9.1-E Part 2 — Centralized Final Patient Prescription & Context Fingerprint Governance (W16–W18) (35987.233ms)
+▶ R9.1-A — Unified Medication Reconciliation, Multi-Insulin, DNI & Traceability
+  ✔ 1. Canonical medication reconciliation prioritizes structured R5, splits combos, excludes inactive, and flags legacy fallback (10.519ms)
+  ✔ 2. Multiple insulin regimen intelligence preserves every formulation & timestamp without inventing ICR/ISF (5.9982ms)
+  ✔ 3. Multi-class diabetes pharmacotherapy evaluates SGLT2, GLP-1/GIP, DPP-4, TZD, AGI & Meglitinide across combos (12.5461ms)
+  ✔ 4. Selective CYP3A4 grapefruit rule avoids false restriction on Rosuvastatin while catching Atorvastatin (104.8357ms)
+  ✔ 5. Unified Levothyroxine 60m food + 4h mineral buffers populate timing_buffers & diseaseRules avoid blanket IF (8.0364ms)
+  ✔ 6. W03 14-Domain Traceability: Newly wired domains generate observations for positive risks and stay clean on benign answers (7.9403ms)
+  ✔ 7. Diabetes medication-to-diet propagation prevents unsafe fasting overrides on premixed/sulfonylurea patients (15386.8017ms)
+  ✔ 8. E01: Clinician unequal meal CHO targets drive actual computed FCTB meal CHO and grain portions (10404.5617ms)
+  ✔ 9. E01: Basal-only insulin avoids forcing unnecessary snack, while Basal+Bolus coordinates every injection slot & glucose rules (17559.785ms)
+  ✔ 10. E01: Low-CHO bolus meal (<15g) or unsafe timing gap triggers HARD_STOP in planner, authoring feedback & substitution safety (7043.7513ms)
+✔ R9.1-A — Unified Medication Reconciliation, Multi-Insulin, DNI & Traceability (50553.5181ms)
+▶ R9.1-B — Clinical Workflow Orchestrator & Pre-Intervention Stage
+  ✔ 1. Derives live awaiting_verification status when allergy/medication reconciliation is incomplete (13.22ms)
+  ✔ 2. Blocks consultation and points directly to Systems Safety when critical acute escalation exists (1.4257ms)
+  ✔ 3. Transitions Pre-Intervention Report to awaiting_verification before Diet Prescription, and marks downstream dirty on edits (1.5977ms)
+✔ R9.1-B — Clinical Workflow Orchestrator & Pre-Intervention Stage (21.7843ms)
+▶ R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09-01 .. E09-23)
+  ✖ E09-01 .. E09-08: Three workspaces preserve exact food IDs, weights, times, fasting, locks across all 6 transitions and reload (16872.5083ms)
+  ✖ E09-09 & E09-10: Independent workspaces survive across patient switching and visit switching (19672.9925ms)
+  ✖ E09-11 & E09-12 & E09-13: Auto regeneration & Manual reset stay isolated, and Hybrid strips approvals without mutating source (8071.1057ms)
+  ✔ E09-14 & E09-15: Recipe storage keys & flexible/delivery mappings remain scoped to workspace identity (15428.4297ms)
+  ✖ E09-16 & E09-17: Failed persistence aborts mode switch cleanly and interrupted journal recovers verified data (9660.008ms)
+  ✔ E09-18 .. E09-21: Legacy single-plan migration, stale marking without data loss, selection & released report isolation (10528.7944ms)
+  ✖ F01-01..F01-06: Journal, marker, corrupted content, interrupted write, scope mismatch and cleanup failures preserve the last valid workspace (17606.0584ms)
+  ✖ F01-07: Reload preserves verified Automatic, Manual Assisted and Hybrid workspaces independently (23040.2256ms)
+  ✔ E09-22 & E09-23: Switching Protocol Studio Supplements mode preserves Exercise & Automatic Supplements across reload (72.913ms)
+✖ R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09-01 .. E09-23) (120969.0576ms)
+ℹ tests 51
+ℹ suites 9
+ℹ pass 45
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 125572.7924
+
+✖ failing tests:
+
+test at test\r91_workspace_persistence.test.ts:2:4249
+✖ E09-01 .. E09-08: Three workspaces preserve exact food IDs, weights, times, fasting, locks across all 6 transitions and reload (16872.5083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:185:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at node:internal/test_runner/test:1903:71
+      at node:internal/per_context/primordials:504:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:478:3)
+      at node:internal/per_context/primordials:504:9
+      at Array.map (<anonymous>) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:9625
+✖ E09-09 & E09-10: Independent workspaces survive across patient switching and visit switching (19672.9925ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(rA1.workspaces.automatic && rA1.workspaces.manual_assisted)
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:273:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:11684
+✖ E09-11 & E09-12 & E09-13: Auto regeneration & Manual reset stay isolated, and Hybrid strips approvals without mutating source (8071.1057ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:313:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:16704
+✖ E09-16 & E09-17: Failed persistence aborts mode switch cleanly and interrupted journal recovers verified data (9660.008ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:378:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:21564
+✖ F01-01..F01-06: Journal, marker, corrupted content, interrupted write, scope mismatch and cleanup failures preserve the last valid workspace (17606.0584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:429:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\r91_workspace_persistence.test.ts:2:26562
+✖ F01-07: Reload preserves verified Automatic, Manual Assisted and Hybrid workspaces independently (23040.2256ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (D:\My book\Review\New folder\test\r91_workspace_persistence.test.ts:512:12)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

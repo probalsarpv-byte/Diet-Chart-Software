@@ -18,6 +18,7 @@ import {
   getSelectedClinicalWorkspaceRecord,
   getVisitWorkspaceContainerKey,
   getWorkspaceJournalKey,
+  getWorkspaceCommitMarkerKey,
   initializeHybridWorkspace,
   initializeManualAssistedWorkspace,
   loadOrMigrateVisitWorkspace,
@@ -46,6 +47,7 @@ const allFoods = foodsData as FoodItem[];
 class InMemoryTestStorage implements WorkspaceStorageLike {
   public map = new Map<string, string>();
   public failWriteKeys = new Set<string>();
+  public failRemoveKeys = new Set<string>();
   public failAllWrites = false;
 
   getItem<T = any>(key: string): T | null {
@@ -67,6 +69,7 @@ class InMemoryTestStorage implements WorkspaceStorageLike {
   }
 
   removeItem(key: string): void {
+    if (this.failRemoveKeys.has(key)) return;
     this.map.delete(key);
   }
 }
@@ -125,6 +128,10 @@ function makeP3(patient: PatientProfile, visitId: string): P3NutritionPlanningCo
   };
 }
 
+function deepClone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value));
+}
+
 function snapshotPlanContent(plan: WeeklyDietPlan) {
   return {
     plan_id: plan.plan_id,
@@ -175,7 +182,7 @@ describe('R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09
     };
 
     const autoSaved = saveWorkspaceRecordDurably(container, 'automatic', autoRaw, { deliveryMode: 'structured' }, storage);
-    assert.strictEqual(autoSaved.success, true);
+    assert.strictEqual(autoSaved.success, true, autoSaved.error);
     container = autoSaved.container;
     const autoSnap = snapshotPlanContent(container.workspaces.automatic!.plan);
 
@@ -410,6 +417,114 @@ describe('R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09
     assert.strictEqual(badges.automatic.status, 'stale_review_required');
     assert.strictEqual(badges.automatic.is_selected_for_clinical_rx, true);
     assert.strictEqual(badges.hybrid.status, 'not_created');
+  });
+
+  it('F01-01..F01-06: Journal, marker, corrupted content, interrupted write, scope mismatch and cleanup failures preserve the last valid workspace', () => {
+    const storage = new InMemoryTestStorage();
+    const pt = makePatient('pt_f01', 'vis_f01');
+    const traffic = resolveConflicts(allFoods, pt.selected_conditions, [], pt.confirmed_allergies);
+    let container = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01', null, storage);
+    const autoBase = generateWeeklyDietPlan(pt, allFoods, traffic, makeP3(pt, 'vis_f01'));
+    const autoSaved = saveWorkspaceRecordDurably(container, 'automatic', autoBase, {}, storage);
+    assert.strictEqual(autoSaved.success, true);
+    container = autoSaved.container;
+    const autoBefore = snapshotPlanContent(container.workspaces.automatic!.plan);
+
+    const journalKey = getWorkspaceJournalKey(pt.id, 'vis_f01');
+    const markerKey = getWorkspaceCommitMarkerKey(pt.id, 'vis_f01');
+
+    // F01-01: Failed preparing journal write must leave the prior plan unchanged.
+    const attemptedJournal = deepClone(autoBase);
+    attemptedJournal.version = (attemptedJournal.version || 1) + 1;
+    attemptedJournal.days[0].meals[0].scheduled_time = '99:99';
+    storage.failWriteKeys.add(journalKey);
+    const failedJournal = saveWorkspaceRecordDurably(container, 'automatic', attemptedJournal, {}, storage);
+    assert.strictEqual(failedJournal.success, false);
+    storage.failWriteKeys.delete(journalKey);
+    let reloaded = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01', null, storage);
+    assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.automatic!.plan), autoBefore);
+
+    // F01-02: Failed commit marker write must roll back the scoped plan and container.
+    storage.failWriteKeys.add(markerKey);
+    const failedMarker = saveWorkspaceRecordDurably(container, 'automatic', attemptedJournal, {}, storage);
+    assert.strictEqual(failedMarker.success, false);
+    storage.failWriteKeys.delete(markerKey);
+    reloaded = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01', null, storage);
+    assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.automatic!.plan), autoBefore);
+
+    // F01-03: Corrupted scoped content must not replace the last container-verified prescription.
+    const scopedKey = getScopedWeeklyPlanKey(pt.id, 'vis_f01', container.workspaces.automatic!.workspace_id);
+    storage.setItem(scopedKey, { ...deepClone(autoBase), plan_id: 'corrupted-plan', days: [] });
+    reloaded = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01', null, storage);
+    assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.automatic!.plan), autoBefore);
+
+    // F01-04: Preparing/interrupted transactions must never hydrate journal plans as committed.
+    storage.setItem(journalKey, {
+      tx_id: 'tx_preparing_f01',
+      phase: 'preparing',
+      patient_id: pt.id,
+      visit_id: 'vis_f01',
+      mode: 'automatic',
+      workspace_id: container.workspaces.automatic!.workspace_id,
+      plan_key: scopedKey,
+      container_key: getVisitWorkspaceContainerKey(pt.id, 'vis_f01'),
+      marker_key: markerKey,
+      marker_fingerprint: 'uncommitted',
+      plan: attemptedJournal,
+      container,
+      started_at: new Date().toISOString()
+    });
+    const interrupted = recoverInterruptedWorkspaceWrite(pt.id, 'vis_f01', storage);
+    assert.strictEqual(interrupted.discardedIncomplete, true);
+    reloaded = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01', null, storage);
+    assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.automatic!.plan), autoBefore);
+
+    // F01-05: Wrong patient, visit or workspace scope must be rejected.
+    const wrongPatientSave = saveWorkspaceRecordDurably(container, 'automatic', { ...autoBase, patient_id: 'another_patient' }, {}, storage);
+    assert.strictEqual(wrongPatientSave.success, false);
+    const wrongVisitSave = saveWorkspaceRecordDurably(container, 'automatic', { ...autoBase, visit_id: 'another_visit' }, {}, storage);
+    assert.strictEqual(wrongVisitSave.success, false);
+    const wrongWorkspaceSave = saveWorkspaceRecordDurably(container, 'automatic', { ...attemptedJournal, authoring_mode: 'manual_assisted', workspace_id: 'wrong_workspace' }, {}, storage);
+    assert.strictEqual(wrongWorkspaceSave.success, false);
+
+    // F01-06: Failed cleanup must not falsely report a clean transaction; recovery retains the committed state.
+    storage.failRemoveKeys.add(journalKey);
+    storage.failRemoveKeys.add(markerKey);
+    const validRevision = deepClone(autoBase);
+    validRevision.version = (validRevision.version || 1) + 1;
+    validRevision.days[0].meals[0].scheduled_time = '08:05 AM';
+    const failedCleanup = saveWorkspaceRecordDurably(container, 'automatic', validRevision, {}, storage);
+    assert.strictEqual(failedCleanup.success, true, 'Verified commit remains successful when trailing cleanup cannot remove markers');
+    storage.failRemoveKeys.delete(journalKey);
+    storage.failRemoveKeys.delete(markerKey);
+    const recoveredCleanup = recoverInterruptedWorkspaceWrite(pt.id, 'vis_f01', storage);
+    assert.strictEqual(recoveredCleanup.recovered || recoveredCleanup.discardedIncomplete, true);
+  });
+
+  it('F01-07: Reload preserves verified Automatic, Manual Assisted and Hybrid workspaces independently', () => {
+    const storage = new InMemoryTestStorage();
+    const pt = makePatient('pt_f01_all', 'vis_f01_all');
+    const traffic = resolveConflicts(allFoods, pt.selected_conditions, [], pt.confirmed_allergies);
+    const p3 = makeP3(pt, 'vis_f01_all');
+    let container = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01_all', null, storage);
+
+    const auto = saveWorkspaceRecordDurably(container, 'automatic', generateWeeklyDietPlan(pt, allFoods, traffic, p3), {}, storage);
+    assert.strictEqual(auto.success, true);
+    container = auto.container;
+    const manual = initializeManualAssistedWorkspace(container, pt, p3, 'structured', {}, storage);
+    assert.strictEqual(manual.success, true);
+    container = manual.container;
+    const hybrid = initializeHybridWorkspace(container, 'copy_automatic', pt, allFoods, traffic, p3, 'hybrid', storage);
+    assert.strictEqual(hybrid.success, true);
+    container = hybrid.container;
+
+    const reloaded = loadOrMigrateVisitWorkspace(pt.id, 'vis_f01_all', null, storage);
+    assert.ok(reloaded.workspaces.automatic);
+    assert.ok(reloaded.workspaces.manual_assisted);
+    assert.ok(reloaded.workspaces.hybrid);
+    assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.automatic!.plan), snapshotPlanContent(container.workspaces.automatic!.plan));
+    assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.manual_assisted!.plan), snapshotPlanContent(container.workspaces.manual_assisted!.plan));
+    assert.deepStrictEqual(snapshotPlanContent(reloaded.workspaces.hybrid!.plan), snapshotPlanContent(container.workspaces.hybrid!.plan));
   });
 
   it('E09-22 & E09-23: Switching Protocol Studio Supplements mode preserves Exercise & Automatic Supplements across reload', () => {
