@@ -275,12 +275,14 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         )}
 
-        {/* Fasting Schedule & Hypoglycemia Safeguards Banner (Strictly gated on verified/approved release) */}
-        {payload.fasting_evaluation?.is_fasting_prescribed && (payload.is_approved || payload.nutritionist_signoff?.is_verified) && (
+        {/* Fasting Schedule, Stop Criteria & Hypoglycemia Safeguards Banner (Strictly gated on verified/approved release and non-contraindicated decision) */}
+        {payload.fasting_evaluation?.is_fasting_prescribed &&
+          payload.fasting_clinical_guard?.decision_category !== 'contraindicated' &&
+          (payload.is_approved || payload.nutritionist_signoff?.is_verified) && (
           <div data-testid="fasting-safety-banner" className={`relative z-10 p-3.5 rounded-2xl border text-xs space-y-1.5 avoid-break ${
             !payload.fasting_evaluation.is_safe_for_medication_regimen 
-              ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-300 text-rose-900 dark:text-rose-200' 
-              : 'bg-emerald-50/80 dark:bg-emerald-950/20 border-emerald-300 text-emerald-900 dark:text-emerald-200'
+              ? 'bg-rose-50/90 dark:bg-rose-950/30 print:bg-rose-50 border-rose-300 text-rose-900 dark:text-rose-200 print:text-rose-900' 
+              : 'bg-emerald-50/80 dark:bg-emerald-950/20 print:bg-emerald-50 border-emerald-300 text-emerald-900 dark:text-emerald-200 print:text-emerald-900'
           }`}>
             <div className="flex items-center gap-2 font-bold">
               <Clock className="h-4 w-4" />
@@ -291,13 +293,23 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
               </span>
             </div>
             {payload.fasting_evaluation.safety_warnings_bn.length > 0 && (
-              <div className="text-[11px] font-semibold text-rose-800 dark:text-rose-300">
+              <div className="text-[11px] font-semibold text-rose-800 dark:text-rose-300 print:text-rose-900">
                 {(bn ? payload.fasting_evaluation.safety_warnings_bn : payload.fasting_evaluation.safety_warnings_en).join(' ')}
               </div>
             )}
             {payload.fasting_evaluation.hypoglycemia_precautions_bn && (
-              <div className="text-[10px] bg-white/70 dark:bg-slate-900/60 p-2 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-medium">
+              <div className="text-[10px] bg-white/70 dark:bg-slate-900/60 print:bg-white p-2 rounded-lg border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 print:text-rose-900 font-medium">
                 {bn ? payload.fasting_evaluation.hypoglycemia_precautions_bn : payload.fasting_evaluation.hypoglycemia_precautions_en}
+              </div>
+            )}
+            {payload.fasting_clinical_guard && (payload.fasting_clinical_guard.stop_criteria_en.length > 0 || payload.fasting_clinical_guard.monitoring_cadence_en.length > 0) && (
+              <div className="text-[10px] text-slate-700 dark:text-slate-300 print:text-black space-y-0.5 pt-1 border-t border-current/15">
+                {((bn ? payload.fasting_clinical_guard.stop_criteria_bn : payload.fasting_clinical_guard.stop_criteria_en) || []).map((sc, i) => (
+                  <div key={`sc_${i}`}>• {sc}</div>
+                ))}
+                {((bn ? payload.fasting_clinical_guard.monitoring_cadence_bn : payload.fasting_clinical_guard.monitoring_cadence_en) || []).map((mc, i) => (
+                  <div key={`mc_${i}`}>• {mc}</div>
+                ))}
               </div>
             )}
           </div>
@@ -317,7 +329,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto print:overflow-visible">
               <table className="w-full text-[11px] border-collapse border border-slate-200 dark:border-slate-800 print:border-slate-300 print:text-[10px]">
                 <thead className="print:table-header-group">
                   <tr className="bg-slate-50 dark:bg-slate-800/60 print:bg-slate-100 text-left border-b border-slate-200 dark:border-slate-800 print:border-slate-300">
@@ -487,7 +499,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
             </div>
 
             {payload.medication_supplement_protocol.active_rows.length > 0 && (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto print:overflow-visible">
                 <table className="w-full text-[11px] border-collapse border border-slate-200 dark:border-slate-800 print:border-slate-300 print:text-[10px]">
                   <thead className="print:table-header-group">
                     <tr className="bg-slate-50 dark:bg-slate-800/60 print:bg-slate-100 text-left border-b border-slate-200 dark:border-slate-800 print:border-slate-300">
@@ -514,7 +526,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800 print:divide-slate-300">
                     {payload.medication_supplement_protocol.active_rows.map((row, idx) => (
                       <tr key={row.id || idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 print:break-inside-avoid">
-                        <td className="p-2 font-mono font-bold text-slate-800 dark:text-slate-200 print:text-black border-r border-slate-200 dark:border-slate-800 print:border-slate-300">
+                        <td className={`p-2 ${bn ? 'font-sans' : 'font-mono'} font-bold text-slate-800 dark:text-slate-200 print:text-black border-r border-slate-200 dark:border-slate-800 print:border-slate-300`}>
                           <span className={`px-1.5 py-0.5 rounded text-[10px] inline-block ${
                             row.sequence_time === 'UNKNOWN' 
                               ? 'bg-amber-100 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border border-amber-300' 
@@ -928,14 +940,14 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           }
 
           return (
-            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-xs avoid-break">
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 print:bg-white border border-slate-200 dark:border-slate-800 print:border-slate-300 text-xs avoid-break">
               {isOilPrescribed && (
                 <div className="space-y-1">
                   <span className="font-bold text-slate-800 dark:text-slate-200 print:text-black flex items-center gap-1.5">
                     <CookingPot className="h-4 w-4 text-amber-600" />
                     <span>{bn ? '১. রান্নার তেল ও ঘিয়ের মাপ:' : '1. Cooking Oil & Ghee:'}</span>
                   </span>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 print:text-slate-700 leading-relaxed">
                     {bn ? safety_instructions.cooking_oil_rules_bn : safety_instructions.cooking_oil_rules_en}
                   </p>
                 </div>
@@ -947,7 +959,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                     <Sparkles className="h-4 w-4 text-emerald-600" />
                     <span>{bn ? '২. রান্নার লবণের নির্দেশনা:' : '2. Cooking Salt Guidelines:'}</span>
                   </span>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 print:text-slate-700 leading-relaxed">
                     {bn ? safety_instructions.salt_guidelines_bn : safety_instructions.salt_guidelines_en}
                   </p>
                 </div>
@@ -959,7 +971,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                     <Droplets className="h-4 w-4 text-blue-600" />
                     <span>{bn ? '৩. বিশুদ্ধ পানি ও পানীয় পান:' : '3. Hydration Guidelines:'}</span>
                   </span>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 print:text-slate-700 leading-relaxed">
                     {bn ? safety_instructions.hydration_guidelines_bn : safety_instructions.hydration_guidelines_en}
                   </p>
                 </div>
@@ -967,6 +979,42 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
             </div>
           );
         })()}
+
+        {/* Medication–Food & Menstrual Cycle-Aware Patient Instructions */}
+        {((safety_instructions.medication_food_rules_en?.length || 0) > 0 || payload.menstrual_cycle_guidance?.is_applicable) && (
+          <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 print:bg-white border border-slate-200 dark:border-slate-800 print:border-slate-300 text-xs avoid-break">
+            {(safety_instructions.medication_food_rules_en?.length || 0) > 0 && (
+              <div className="space-y-1" data-testid="patient-medication-food-rules">
+                <span className="font-bold text-slate-800 dark:text-slate-200 print:text-black block">
+                  {bn ? 'ওষুধ ও খাদ্য সমন্বয় নির্দেশনা:' : 'Medication & Food Timing Precautions:'}
+                </span>
+                <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300 print:text-black">
+                  {(bn ? (safety_instructions.medication_food_rules_bn || []) : (safety_instructions.medication_food_rules_en || [])).map((r, i) => (
+                    <li key={i}>• {r}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {payload.menstrual_cycle_guidance?.is_applicable && (
+              <div className="space-y-1" data-testid="patient-menstrual-cycle-guidance">
+                <span className="font-bold text-slate-800 dark:text-slate-200 print:text-black block">
+                  {bn ? 'মাসিক চক্র-সচেতন পুষ্টি নির্দেশনা:' : 'Cycle-Aware Nutritional Guidance:'}
+                </span>
+                <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300 print:text-black">
+                  {(bn ? payload.menstrual_cycle_guidance.nutrition_focus_bn : payload.menstrual_cycle_guidance.nutrition_focus_en).map((line, i) => (
+                    <li key={i}>• {line}</li>
+                  ))}
+                  {(bn ? payload.menstrual_cycle_guidance.cycle_caveat_bn : payload.menstrual_cycle_guidance.cycle_caveat_en) && (
+                    <li className="text-[10px] text-slate-500 print:text-slate-700">
+                      {bn ? payload.menstrual_cycle_guidance.cycle_caveat_bn : payload.menstrual_cycle_guidance.cycle_caveat_en}
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Connected R4 Exercise & Circadian Support */}
         {payload.lifestyle_support && (payload.lifestyle_support.exercise?.is_prescribed || payload.lifestyle_support.sleep_circadian?.is_prescribed) && (
@@ -1015,7 +1063,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                 Fingerprint: {finalPackage.context_fingerprint} • v{finalPackage.artifact_versions.diet_plan_version || finalPackage.artifact_versions.flexible_prescription_version || 1}
               </span>
             </div>
-            <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300">
+            <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300 print:text-black">
               {(bn ? finalPackage.patient_safe_summary_lines_bn : finalPackage.patient_safe_summary_lines_en).map((line, idx) => (
                 <li key={idx}>• {line}</li>
               ))}

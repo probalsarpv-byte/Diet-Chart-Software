@@ -37,8 +37,10 @@ import {
 } from '@/types/r9Affordability';
 import { R9PatientRecipeRecord } from '@/types/r9RecipeIntelligence';
 import { BANGLA_AFFORDABILITY_LABELS } from '@/engine/r9/affordabilityClassification';
-import { R8_BASELINE_FOODS } from '@/engine/r8/foodFoundation';
+import { foodBelongsToCategory, R8_BASELINE_FOODS } from '@/engine/r8/foodFoundation';
 import { computeRecipeAnalysis } from '@/engine/r8/recipeEngine';
+import { evaluateMenstrualCycleNutritionContext } from '@/engine/r91/menstrualCycleEngine';
+import { evaluateFastingEligibility } from '@/clinical-safety/fastingSafetyEngine';
 import {
   computeDietChartSignature,
   computeRecipeClinicalContextSignature,
@@ -196,6 +198,8 @@ export interface ClinicianReportPayload {
     safety_flags: string[];
     hard_stops: string[];
     clinical_safety?: PatientProfile['clinical_safety'];
+    fluid_prescription?: PatientProfile['fluid_prescription'];
+    preferred_oil?: string;
   };
   energy_and_macro_analytics: {
     bmr_kcal: number | null;
@@ -248,6 +252,28 @@ export interface ClinicianReportPayload {
   supplement_considerations: any[];
   r7_lab_intelligence?: R7LabIntelligenceSummary;
   r7_supplement_exposure?: R7SupplementExposureSummary;
+  fasting_evaluation?: FastingSafetyEvaluation;
+  menstrual_cycle_guidance?: {
+    is_applicable: boolean;
+    cycle_status: string;
+    estimated_phase: string;
+    uncertainty_state: string;
+    nutrition_focus_en: string[];
+    nutrition_focus_bn: string[];
+    cycle_caveat_en?: string;
+    cycle_caveat_bn?: string;
+    max_recommended_fasting_hours?: number;
+  };
+  r4_protocol_summary?: {
+    is_authorized: boolean;
+    reviewed_not_indicated?: boolean;
+    hydration_limit_ml?: number;
+    hydration_target_ml?: number;
+    is_fluid_restricted?: boolean;
+    sleep_schedule?: string;
+    exercise_count: number;
+    approved_supplements_count: number;
+  };
   clinical_disclaimers: {
     en: string;
     bn: string;
@@ -343,6 +369,8 @@ export interface PatientReportPayload {
     cooking_oil_rules_en: string;
     salt_guidelines_bn: string;
     salt_guidelines_en: string;
+    medication_food_rules_bn?: string[];
+    medication_food_rules_en?: string[];
   };
   traffic_light_guide: {
     green_foods_bn: string[];
@@ -378,6 +406,22 @@ export interface PatientReportPayload {
   food_exchange_guide?: FoodExchangeRule[];
   patient_specific_exchanges?: PatientFoodExchangeItem[];
   fasting_evaluation?: FastingSafetyEvaluation;
+  fasting_clinical_guard?: {
+    decision_category: string;
+    stop_criteria_en: string[];
+    stop_criteria_bn: string[];
+    monitoring_cadence_en: string[];
+    monitoring_cadence_bn: string[];
+  };
+  menstrual_cycle_guidance?: {
+    is_applicable: boolean;
+    estimated_phase: string;
+    uncertainty_state: string;
+    nutrition_focus_en: string[];
+    nutrition_focus_bn: string[];
+    cycle_caveat_en?: string;
+    cycle_caveat_bn?: string;
+  };
   lifestyle_support?: R6PrescriptionMasterPayload['lifestyle_support'];
   disclaimers: {
     en: string;
@@ -747,7 +791,19 @@ export function validateReportReleaseEligibility(options: {
     rxMode === 'flexible'
       ? flexRx?.approved_by || weeklyDietPlan?.approved_by || weeklyDietPlan?.approval_metadata?.clinician_name
       : weeklyDietPlan?.approved_by || weeklyDietPlan?.approval_metadata?.clinician_name;
-  if (isApproved && (!clinicianName || clinicianName.trim() === '' || clinicianName === 'Unassigned Clinician' || clinicianName.toLowerCase() === 'doctor')) {
+  const blockedPlaceholderNames = new Set([
+    'unassigned clinician',
+    'pending clinician approval',
+    'doctor',
+    'clinician',
+    'admin',
+    'user',
+    'test',
+    'guest',
+    'nutritionist',
+  ]);
+  const normalizedClinician = (clinicianName || '').trim().toLowerCase();
+  if (isApproved && (!normalizedClinician || blockedPlaceholderNames.has(normalizedClinician))) {
     blockingReasons.push('Approval signature metadata is incomplete or contains placeholder clinician name.');
     blockingReasons_bn.push('অনুমোদনের স্বাক্ষর সংক্রান্ত মেটাডাটা অসম্পূর্ণ বা স্থানধারক চিকিৎসকের নাম রয়েছে।');
   }
@@ -1158,15 +1214,18 @@ export function buildClinicianReportProjection(options: {
     });
   }
 
-  // Energy & Macro analytics
+  // Energy & Macro analytics (aggregated across included days so Day 2–7 shifts reflect accurately)
   const firstDay = clinicianDays[0];
-  const plannedKcal = firstDay?.summary.calories || 0;
-  const plannedProt = firstDay?.summary.protein_g || 0;
-  const plannedCarbs = firstDay?.summary.carbs_g || 0;
-  const plannedFat = firstDay?.summary.fat_g || 0;
-  const plannedFiber = firstDay?.summary.fiber_g || 0;
-  const plannedGl = firstDay?.summary.gl || 0;
-  const plannedPral = firstDay?.summary.pral || 0;
+  const dayCount = Math.max(1, clinicianDays.length);
+  const sumOrAvg = (selector: (d: ClinicianDayPlan) => number) =>
+    Math.round((clinicianDays.reduce((s, d) => s + selector(d), 0) / dayCount) * 10) / 10;
+  const plannedKcal = dayCount === 1 ? (firstDay?.summary.calories || 0) : Math.round(sumOrAvg(d => d.summary.calories || 0));
+  const plannedProt = dayCount === 1 ? (firstDay?.summary.protein_g || 0) : sumOrAvg(d => d.summary.protein_g || 0);
+  const plannedCarbs = dayCount === 1 ? (firstDay?.summary.carbs_g || 0) : sumOrAvg(d => d.summary.carbs_g || 0);
+  const plannedFat = dayCount === 1 ? (firstDay?.summary.fat_g || 0) : sumOrAvg(d => d.summary.fat_g || 0);
+  const plannedFiber = dayCount === 1 ? (firstDay?.summary.fiber_g || 0) : sumOrAvg(d => d.summary.fiber_g || 0);
+  const plannedGl = dayCount === 1 ? (firstDay?.summary.gl || 0) : Math.round(sumOrAvg(d => d.summary.gl || 0));
+  const plannedPral = dayCount === 1 ? (firstDay?.summary.pral || 0) : sumOrAvg(d => d.summary.pral || 0);
 
   const targetKcal = weeklyDietPlan?.target_macros?.calories ?? patient.calculated?.target_calories ?? null;
   const targetProt = weeklyDietPlan?.target_macros?.protein_g ?? patient.calculated?.target_protein_g ?? null;
@@ -1226,6 +1285,48 @@ export function buildClinicianReportProjection(options: {
       unit: 'pg/mL',
       status: patient.labs?.vitamin_b12 ? (patient.labs.vitamin_b12 < 200 ? 'deficient' : patient.labs.vitamin_b12 < 350 ? 'marginal' : 'optimal') : 'not_available',
       status_label: patient.labs?.vitamin_b12 ? `${patient.labs.vitamin_b12} pg/mL (Serum B12)` : 'Not Tested / No Lab Record'
+    },
+    reported_egfr_serum: {
+      marker: 'Estimated GFR (eGFR)',
+      value: patient.labs?.reported_egfr ?? patient.labs?.egfr ?? null,
+      unit: 'mL/min/1.73m²',
+      status: (() => {
+        const v = patient.labs?.reported_egfr ?? patient.labs?.egfr;
+        if (v === undefined || v === null) return 'not_available';
+        return v < 30 ? 'deficient' : v < 60 ? 'marginal' : 'optimal';
+      })(),
+      status_label: (() => {
+        const v = patient.labs?.reported_egfr ?? patient.labs?.egfr;
+        return v !== undefined && v !== null ? `${v} mL/min/1.73m²` : 'Not Tested / No Lab Record';
+      })()
+    },
+    phosphorus_serum: {
+      marker: 'Serum Phosphorus (PO4)',
+      value: patient.labs?.phosphorus ?? null,
+      unit: 'mg/dL',
+      status: patient.labs?.phosphorus !== undefined ? (patient.labs.phosphorus > 4.5 ? 'excess' : patient.labs.phosphorus < 2.5 ? 'deficient' : 'optimal') : 'not_available',
+      status_label: patient.labs?.phosphorus !== undefined ? `${patient.labs.phosphorus} mg/dL` : 'Not Tested / No Lab Record'
+    },
+    potassium_serum: {
+      marker: 'Serum Potassium (K+)',
+      value: ((patient.labs as any)?.serum_potassium ?? patient.labs?.potassium) ?? null,
+      unit: 'mmol/L',
+      status: (() => {
+        const v = (patient.labs as any)?.serum_potassium ?? patient.labs?.potassium;
+        if (v === undefined || v === null) return 'not_available';
+        return v > 5.0 ? 'excess' : v < 3.5 ? 'deficient' : 'optimal';
+      })(),
+      status_label: (() => {
+        const v = (patient.labs as any)?.serum_potassium ?? patient.labs?.potassium;
+        return v !== undefined && v !== null ? `${v} mmol/L` : 'Not Tested / No Lab Record';
+      })()
+    },
+    sodium_serum: {
+      marker: 'Serum Sodium (Na+)',
+      value: patient.labs?.sodium ?? null,
+      unit: 'mmol/L',
+      status: patient.labs?.sodium !== undefined ? (patient.labs.sodium < 135 ? 'deficient' : patient.labs.sodium > 145 ? 'excess' : 'optimal') : 'not_available',
+      status_label: patient.labs?.sodium !== undefined ? `${patient.labs.sodium} mmol/L` : 'Not Tested / No Lab Record'
     }
   };
 
@@ -1257,7 +1358,7 @@ export function buildClinicianReportProjection(options: {
     approval_status: weeklyDietPlan?.status || 'draft',
     plan_version: weeklyDietPlan?.version || 1,
     approval_metadata: weeklyDietPlan?.approval_metadata || (weeklyDietPlan?.approved_by ? {
-      clinician_id: 'CLINICIAN_01',
+      clinician_id: weeklyDietPlan.approved_by,
       clinician_name: weeklyDietPlan.approved_by,
       approval_timestamp: weeklyDietPlan.approved_at || weeklyDietPlan.approval_date || new Date().toISOString(),
       notes: weeklyDietPlan.clinician_notes
@@ -1284,7 +1385,9 @@ export function buildClinicianReportProjection(options: {
       labs_summary: patient.labs || {},
       safety_flags: (patient.labs?.lab_flags || []).map(f => `${f.marker}: ${f.status}`),
       hard_stops: weeklyDietPlan?.unresolved_hard_stops || [],
-      clinical_safety: patient.clinical_safety
+      clinical_safety: patient.clinical_safety,
+      fluid_prescription: patient.fluid_prescription,
+      preferred_oil: patient.dietary_preferences?.preferred_oil
     },
     energy_and_macro_analytics: {
       bmr_kcal: patient.calculated?.bmr ?? null,
@@ -1325,6 +1428,51 @@ export function buildClinicianReportProjection(options: {
     supplement_considerations: candidateSupplements || [],
     r7_lab_intelligence: r7LabSummary,
     r7_supplement_exposure: r7SupplementExposure,
+    fasting_evaluation: evaluateFastingSafety(
+      weeklyDietPlan?.fasting_schedule || (dietChart[0] as any)?.fasting_schedule,
+      (patient.medication_records as any) || [],
+      Boolean(
+        ((patient.medication_records as any) || []).some((m: any) =>
+          `${m?.generic_name || ''}`.toLowerCase().includes('insulin')
+        )
+      ),
+      patient
+    ),
+    menstrual_cycle_guidance: (() => {
+      const refDate = visitDate && !isNaN(new Date(visitDate).getTime()) ? new Date(visitDate) : undefined;
+      const cycleEval = evaluateMenstrualCycleNutritionContext(patient, refDate);
+      return cycleEval.is_applicable
+        ? {
+            is_applicable: true,
+            cycle_status: cycleEval.cycle_status,
+            estimated_phase: cycleEval.estimated_phase,
+            uncertainty_state: cycleEval.uncertainty_state,
+            nutrition_focus_en: cycleEval.nutrition_focus_en,
+            nutrition_focus_bn: cycleEval.nutrition_focus_bn,
+            cycle_caveat_en: cycleEval.cycle_caveat_en,
+            cycle_caveat_bn: cycleEval.cycle_caveat_bn,
+            max_recommended_fasting_hours: cycleEval.max_recommended_fasting_hours,
+          }
+        : undefined;
+    })(),
+    r4_protocol_summary: (options as any).r4Protocol
+      ? {
+          is_authorized: validateR4ProtocolAuthorization({
+            r4Protocol: (options as any).r4Protocol,
+            patientId: patient.id,
+            visitId,
+          }).isAuthorized,
+          reviewed_not_indicated: Boolean((options as any).r4Protocol?.reviewed_not_indicated),
+          hydration_limit_ml: (options as any).r4Protocol?.hydration?.clinician_fluid_limit_ml,
+          hydration_target_ml: (options as any).r4Protocol?.hydration?.baseline_fluid_target_ml,
+          is_fluid_restricted: Boolean((options as any).r4Protocol?.hydration?.is_restricted),
+          sleep_schedule: (options as any).r4Protocol?.sleep
+            ? `${(options as any).r4Protocol.sleep.bed_time} - ${(options as any).r4Protocol.sleep.wake_time}`
+            : undefined,
+          exercise_count: ((options as any).r4Protocol?.exercise?.items || []).filter((i: any) => i.approval_status === 'approved').length,
+          approved_supplements_count: ((options as any).r4Protocol?.supplements || []).filter((s: any) => s.approval_status === 'approved').length,
+        }
+      : undefined,
     clinical_disclaimers: {
       en: 'CONFIDENTIAL CLINICAL NUTRITION DOSSIER. For licensed healthcare provider analysis only. Contains raw biochemical, Atwater, and drug-nutrient interaction calculations.',
       bn: 'গোপনীয় ক্লিনিক্যাল নিউট্রিশন ডসিয়ার। শুধুমাত্র লাইসেন্সধারী স্বাস্থ্যসেবা প্রদানকারীর মূল্যায়নের জন্য। এতে বায়োকেমিক্যাল হিসাব, অ্যাটওয়াটার রেশিও এবং ড্রাগ-নিউট্রিয়েন্ট ইন্টারঅ্যাকশন সংক্রান্ত তথ্য রয়েছে।'
@@ -1350,6 +1498,22 @@ export function mapFoodToSevenFoodGroup(food: FoodItem): SevenFoodGroupCategory 
   if (cat === 'seed_nut' || cat === 'fat_oil') return 'fats_oils';
   if (cat === 'spice_herb' || cat === 'condiment' || cat === 'sweetener' || cat === 'beverage') return 'spices_beverages';
   if (cat === 'vegetable') return 'vegetables';
+
+  // Check secondary_categories if primary was non-standard / missing
+  if (foodBelongsToCategory(food, 'grain')) return 'grains_carbs';
+  if (foodBelongsToCategory(food, 'protein')) return 'proteins';
+  if (foodBelongsToCategory(food, 'fruit')) return 'fruits';
+  if (foodBelongsToCategory(food, 'dairy')) return 'dairy_probiotics';
+  if (foodBelongsToCategory(food, 'seed_nut') || foodBelongsToCategory(food, 'fat_oil')) return 'fats_oils';
+  if (
+    foodBelongsToCategory(food, 'spice_herb') ||
+    foodBelongsToCategory(food, 'condiment') ||
+    foodBelongsToCategory(food, 'sweetener') ||
+    foodBelongsToCategory(food, 'beverage')
+  ) {
+    return 'spices_beverages';
+  }
+  if (foodBelongsToCategory(food, 'vegetable')) return 'vegetables';
 
   // Check structured exchange group next
   if (exchange === 'grain') return 'grains_carbs';
@@ -1497,6 +1661,9 @@ export function buildPatientReportProjection(options: {
   r9Household?: R9Household | null;
   patientRecipeHistory?: R9PatientRecipeRecord[] | null;
   recipeRecoveryRequired?: boolean;
+  r7LabSummary?: R7LabIntelligenceSummary;
+  structuredLabEntries?: Record<string, StructuredLabEntry>;
+  finalApprovalClinicianName?: string;
 }): PatientReportPayload & {
   r9_prescription_mode?: 'structured' | 'flexible' | 'hybrid';
   r9_report_section_flags?: R9PatientVisitConfig['report_sections'];
@@ -1638,20 +1805,36 @@ export function buildPatientReportProjection(options: {
     });
   }
 
-  // Chronological schedule for patient instructions (filtering out internal medication warnings)
+  // Chronological schedule for patient instructions (filtering unapproved candidate supplements)
+  const approvedSuppNames = new Set<string>([
+    ...((r4Protocol?.supplements || [])
+      .filter(s => s.approval_status === 'clinician_approved')
+      .map(s => `${s.brand_name || ''} ${s.generic_nutrient || ''}`.toLowerCase())),
+    ...((supplements || []).map((s: any) => `${s?.name_en || s?.name || s?.generic_nutrient || ''}`.toLowerCase()))
+  ]);
+  const hasApprovedMagnesium = Array.from(approvedSuppNames).some(n => n.includes('magnesium'));
   const patientSchedule: Array<{
     time: string;
     title_bn: string;
     title_en: string;
     instructions_bn: string;
     instructions_en: string;
-  }> = (dniResult?.timeline || []).map((item: any) => ({
-    time: item.time,
-    title_bn: item.title_bn,
-    title_en: item.title_en,
-    instructions_bn: item.instructions_bn,
-    instructions_en: item.instructions_en
-  }));
+  }> = (dniResult?.timeline || [])
+    .filter((item: any) => {
+      const title = `${item.title_en || ''} ${item.title_bn || ''}`;
+      const instr = `${item.instructions_en || ''} ${item.instructions_bn || ''}`;
+      if (item?.type === 'candidate_supplement' || item?.is_candidate) return false;
+      if (/\(Candidate\)/i.test(title) || /\(Candidate\)/i.test(instr)) return false;
+      if (/magnesium glycinate/i.test(`${title} ${instr}`) && !hasApprovedMagnesium) return false;
+      return true;
+    })
+    .map((item: any) => ({
+      time: item.time,
+      title_bn: item.title_bn,
+      title_en: item.title_en,
+      instructions_bn: item.instructions_bn,
+      instructions_en: item.instructions_en
+    }));
 
   // Traffic light food lists for patient (untruncated complete lists)
   const greenBn = (trafficLight?.green || []).map((f: FoodItem) => f.name_bn);
@@ -1666,10 +1849,11 @@ export function buildPatientReportProjection(options: {
 
   const isApproved = Boolean(weeklyDietPlan && weeklyDietPlan.status === 'approved' && weeklyDietPlan.is_approved === true);
   const clinicianName =
+    options.finalApprovalClinicianName ||
     (options.r9Config?.prescription_mode === 'flexible' ? options.flexiblePrescription?.approved_by : undefined) ||
     weeklyDietPlan?.approved_by ||
     weeklyDietPlan?.approval_metadata?.clinician_name ||
-    'Unassigned Clinician';
+    'Pending Clinician Approval';
 
   const medRecords = medications !== undefined
     ? medications
@@ -1697,10 +1881,13 @@ export function buildPatientReportProjection(options: {
 
   const rxMode = options.r9Config?.prescription_mode || 'structured';
   const flexRx = options.flexiblePrescription;
-  const r7LabForFlex = evaluateR7LaboratoryIntelligence({
-    patient,
-    visitId: visitId || 'vis_current',
-  });
+  const r7LabForFlex =
+    options.r7LabSummary ||
+    evaluateR7LaboratoryIntelligence({
+      patient,
+      visitId: visitId || 'vis_current',
+      structuredEntries: options.structuredLabEntries,
+    });
   const flexAuth =
     rxMode === 'flexible' || rxMode === 'hybrid'
       ? evaluateFlexiblePrescriptionReleaseAuth({
@@ -1994,7 +2181,9 @@ export function buildPatientReportProjection(options: {
       cooking_oil_rules_bn: masterPrescription.safety_directives.cooking_oil_rules_bn || 'ব্যক্তিগতভাবে নির্ধারিত নয়',
       cooking_oil_rules_en: masterPrescription.safety_directives.cooking_oil_rules_en || 'Not individually prescribed',
       salt_guidelines_bn: masterPrescription.safety_directives.salt_rules_bn || 'ব্যক্তিগতভাবে নির্ধারিত নয়',
-      salt_guidelines_en: masterPrescription.safety_directives.salt_rules_en || 'Not individually prescribed'
+      salt_guidelines_en: masterPrescription.safety_directives.salt_rules_en || 'Not individually prescribed',
+      medication_food_rules_bn: masterPrescription.safety_directives.medication_food_rules_bn || [],
+      medication_food_rules_en: masterPrescription.safety_directives.medication_food_rules_en || []
     },
     traffic_light_guide: {
       green_foods_bn: greenBn,
@@ -2011,6 +2200,36 @@ export function buildPatientReportProjection(options: {
     food_exchange_guide: masterPrescription.food_exchange_guide,
     patient_specific_exchanges: masterPrescription.patient_specific_exchanges,
     fasting_evaluation: masterPrescription.fasting_evaluation,
+    fasting_clinical_guard: (() => {
+      const refDate = visitDate && !isNaN(new Date(visitDate).getTime()) ? new Date(visitDate) : undefined;
+      const fe = evaluateFastingEligibility(
+        patient,
+        masterPrescription.fasting_evaluation?.fasting_hours,
+        refDate
+      );
+      return {
+        decision_category: fe.eligibility.decision_category || 'eligible_for_consideration',
+        stop_criteria_en: fe.eligibility.stop_criteria_en || [],
+        stop_criteria_bn: fe.eligibility.stop_criteria_bn || [],
+        monitoring_cadence_en: fe.eligibility.monitoring_cadence_en || [],
+        monitoring_cadence_bn: fe.eligibility.monitoring_cadence_bn || []
+      };
+    })(),
+    menstrual_cycle_guidance: (() => {
+      const refDate = visitDate && !isNaN(new Date(visitDate).getTime()) ? new Date(visitDate) : undefined;
+      const ce = evaluateMenstrualCycleNutritionContext(patient, refDate);
+      return ce.is_applicable
+        ? {
+            is_applicable: true,
+            estimated_phase: ce.estimated_phase,
+            uncertainty_state: ce.uncertainty_state,
+            nutrition_focus_en: ce.nutrition_focus_en,
+            nutrition_focus_bn: ce.nutrition_focus_bn,
+            cycle_caveat_en: ce.cycle_caveat_en,
+            cycle_caveat_bn: ce.cycle_caveat_bn
+          }
+        : undefined;
+    })(),
     lifestyle_support: masterPrescription.lifestyle_support,
     ...(r9Mode ? { r9_prescription_mode: r9Mode } : {}),
     ...(r9Sections ? { r9_report_section_flags: r9Sections } : {}),

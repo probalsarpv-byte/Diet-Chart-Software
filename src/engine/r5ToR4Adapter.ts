@@ -134,8 +134,12 @@ export function adaptR5ContextToR4(
   const fluidConflict = r5Context.multimorbidity_resolutions.find(c => c.parameter === 'fluid');
   const hasFluidRestriction = Boolean(fluidConflict);
 
-  // Holliday-Segar estimation for pediatrics or standard adult baseline; never fabricate 1500 mL quantitative fluid limit without clinician order
-  let baselineFluid = 2200;
+  // Holliday-Segar estimation for pediatrics or weight-calibrated adult baseline (never invent fixed 1500mL restriction order)
+  const snapshotWeight = (r5Context as any).weight_kg ?? (r5Context as any).patient_snapshot?.weight_kg;
+  let baselineFluid =
+    typeof snapshotWeight === 'number' && snapshotWeight > 0
+      ? Math.min(2800, Math.max(snapshotWeight < 50 ? 1400 : 1800, Math.round((snapshotWeight * 32) / 50) * 50))
+      : 2200;
   if (isPediatric) {
     const age = r5Context.population.age ?? 7;
     const estWeight = Math.max(10, age * 2 + 8); // approximate pediatric weight if unentered

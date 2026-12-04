@@ -80,19 +80,23 @@ function getEffectiveLmpForReferenceDate(profile: MenstrualCycleProfile, referen
 }
 
 export function extractPatientCycleProfile(patient: PatientProfile): MenstrualCycleProfile | null {
-  if (patient.menstrual_cycle_profile) {
-    return patient.menstrual_cycle_profile;
-  }
-
   const gender = patient.gender;
   const legacyCycle = (patient as any).menstrual_cycle || (patient.gut_profile as any)?.menstrual_history;
-  const isPregnantOrLactating = patient.population_group === 'pregnancy' || patient.population_group === 'lactation' || Boolean(patient.trimester);
+  const isPregnantOrLactating =
+    patient.population_group === 'pregnancy' ||
+    patient.population_group === 'lactation' ||
+    Boolean(patient.trimester) ||
+    (patient.selected_conditions || []).some(c => c.startsWith('pregnancy_') || c.startsWith('lactation_'));
 
   if (isPregnantOrLactating) {
     return {
       cycle_status: patient.population_group === 'lactation' ? 'lactating' : 'pregnant',
       uncertainty_state: 'not_applicable'
     };
+  }
+
+  if (patient.menstrual_cycle_profile) {
+    return patient.menstrual_cycle_profile;
   }
 
   if (gender === 'male') {

@@ -153,11 +153,30 @@ body {
     margin: 12mm 10mm 12mm 10mm;
   }
 
+  :root,
+  .dark {
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 35%;
+    --border: 214 32% 82%;
+  }
+
   body {
     background: #ffffff !important;
     color: #0f172a !important;
     font-size: 11pt !important;
     line-height: 1.4 !important;
+  }
+
+  .overflow-x-auto {
+    overflow: visible !important;
   }
 
   .no-print,

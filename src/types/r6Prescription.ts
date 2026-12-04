@@ -144,6 +144,8 @@ export interface R6PrescriptionMasterPayload {
     cooking_oil_rules_en?: string;
     salt_rules_bn?: string;
     salt_rules_en?: string;
+    medication_food_rules_bn?: string[];
+    medication_food_rules_en?: string[];
   };
   seven_food_group_guide: StructuredTrafficLightGuide;
   fasting_evaluation: FastingSafetyEvaluation;

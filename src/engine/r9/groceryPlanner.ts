@@ -17,7 +17,7 @@ import {
   R9HouseholdMealAllocation,
   R9PriceSnapshot,
 } from '../../types/r9Affordability';
-import { R8_BASELINE_FOODS } from '../r8/foodFoundation';
+import { foodBelongsToCategory, R8_BASELINE_FOODS } from '../r8/foodFoundation';
 import { getVerifiedEdibleFraction } from './priceNormalization';
 import { resolveFoodMarketPrice } from './priceResolution';
 
@@ -72,11 +72,31 @@ export function buildMealPrepSchedule(options: {
       total_as_purchased_g: Math.round((rawG / ef) * 10) / 10,
     };
     const cat = (f?.category || f?.exchange_group || '').toLowerCase();
-    if (cat.includes('cereal') || cat.includes('grain') || cat.includes('rice')) {
+    const isGrain = f ? foodBelongsToCategory(f, 'grain') || cat.includes('cereal') || cat.includes('grain') || cat.includes('rice') : false;
+    const isProteinOrDal = f
+      ? foodBelongsToCategory(f, 'protein') ||
+        foodBelongsToCategory(f, 'dairy') ||
+        cat.includes('protein') ||
+        cat.includes('legume') ||
+        cat.includes('dal') ||
+        cat.includes('fish') ||
+        cat.includes('meat') ||
+        cat.includes('egg')
+      : false;
+    const isOilOrSpice = f
+      ? foodBelongsToCategory(f, 'fat_oil') ||
+        foodBelongsToCategory(f, 'spice_herb') ||
+        foodBelongsToCategory(f, 'condiment') ||
+        foodBelongsToCategory(f, 'sweetener') ||
+        cat.includes('oil') ||
+        cat.includes('fat') ||
+        cat.includes('spice')
+      : false;
+    if (isGrain) {
       buckets.staples.push(entry);
-    } else if (cat.includes('legume') || cat.includes('dal') || cat.includes('fish') || cat.includes('meat') || cat.includes('egg')) {
+    } else if (isProteinOrDal) {
       buckets.protein_dal.push(entry);
-    } else if (cat.includes('oil') || cat.includes('fat') || cat.includes('spice')) {
+    } else if (isOilOrSpice) {
       buckets.oils_condiments.push(entry);
     } else {
       buckets.vegetables.push(entry);

@@ -157,20 +157,38 @@ export function computeFinalPrescriptionFingerprint(options: {
   const payload = {
     patient_id: patient.id,
     visit_id: visitId,
+    population_group: patient.population_group || null,
+    trimester: patient.trimester || null,
+    weight_kg: patient.weight_kg || null,
     allergies: [...(patient.confirmed_allergies || [])].sort(),
+    disallowed_foods: [...(patient.clinician_disallowed_foods || [])].sort(),
     conditions: [...(patient.selected_conditions || [])].sort(),
+    confirmed_conditions: [...(patient.confirmed_conditions || [])].sort(),
+    preferred_oil: patient.dietary_preferences?.preferred_oil || null,
+    fluid_prescription: patient.fluid_prescription || null,
+    clinical_fluid_restriction: patient.clinical_safety?.fluid_restriction || null,
+    feeding_status: patient.feeding_status || null,
+    mental_health_safety: patient.mental_health_safety || null,
     clinician_meal_carb_targets: patient.clinician_meal_carb_targets || null,
-    med_sig: unified.active_records.map(r => `${r.generic_name}|${r.route || ''}|${(r.administration_times || []).join(',')}|${r.prescribed_dose || ''}`).sort(),
+    med_sig: unified.active_records.map(r => `${r.generic_name}|${r.route || ''}|${(r.administration_times || []).join(',')}|${r.prescribed_dose || ''}|${r.dose_unit || ''}|${r.relationship_to_meals || ''}|${r.duration || ''}|${r.prescriber_instructions || ''}`).sort(),
     r5_constraints: r5Contract?.nutrient_constraints || {},
     r5_meal_carb_targets: r5Contract?.meal_carbohydrate_targets || null,
+    r5_acute_escalation: Boolean(r5Contract?.acute_escalation?.block_release || r5Contract?.acute_escalation?.required),
+    r5_timing_buffers: r5Contract?.meal_schedule_rules?.timing_buffers || [],
     labs_sig: {
-      egfr: r7LabSummary?.observations?.reported_egfr?.normalized_value ?? patient.labs?.egfr ?? null,
-      potassium: r7LabSummary?.observations?.serum_potassium?.normalized_value ?? (patient.labs as any)?.potassium ?? null,
+      egfr: r7LabSummary?.observations?.reported_egfr?.normalized_value ?? patient.labs?.reported_egfr ?? patient.labs?.egfr ?? null,
+      phosphorus: r7LabSummary?.observations?.phosphorus?.normalized_value ?? patient.labs?.phosphorus ?? (patient.labs as any)?.serum_phosphorus ?? null,
+      potassium: r7LabSummary?.observations?.potassium?.normalized_value ?? r7LabSummary?.observations?.serum_potassium?.normalized_value ?? (patient.labs as any)?.potassium ?? (patient.labs as any)?.serum_potassium ?? null,
+      sodium: r7LabSummary?.observations?.sodium?.normalized_value ?? patient.labs?.sodium ?? null,
+      uric_acid: r7LabSummary?.observations?.uric_acid?.normalized_value ?? patient.labs?.uric_acid ?? null,
+      tsh: r7LabSummary?.observations?.tsh?.normalized_value ?? patient.labs?.tsh ?? null,
       hba1c: r7LabSummary?.observations?.hba1c?.normalized_value ?? patient.labs?.hba1c ?? null,
       fasting_glucose: patient.labs?.fasting_glucose ?? null,
       flags: [...(patient.labs?.lab_flags || [])].sort()
     },
     mode: r9Config?.prescription_mode || 'structured',
+    r9_sections: r9Config?.report_sections || null,
+    r9_division: r9Config?.selected_division || null,
     diet_id: weeklyDietPlan?.plan_id || null,
     diet_ver: weeklyDietPlan?.version || null,
     diet_status: weeklyDietPlan?.status || null,
@@ -186,7 +204,20 @@ export function computeFinalPrescriptionFingerprint(options: {
     r4_not_indicated: Boolean(r4Protocol?.reviewed_not_indicated),
     r4_supplements: (r4Protocol?.supplements || []).map(s => `${s.id}:${s.approval_status}:${s.elemental_dose_numeric ?? s.total_compound_dose}:${s.administration_time || ''}`).sort(),
     r4_exercise: (r4Protocol?.exercise?.items || []).map(e => `${e.id}:${e.approval_status}:${e.intensity}:${e.duration_minutes}`).sort(),
-    r4_hydration_ml: r4Protocol?.hydration?.total_scheduled_ml || null,
+    r4_hydration: r4Protocol?.hydration
+      ? {
+          total: r4Protocol.hydration.total_scheduled_ml,
+          limit: r4Protocol.hydration.clinician_fluid_limit_ml ?? null,
+          restricted: Boolean(r4Protocol.hydration.is_restricted),
+          baseline: r4Protocol.hydration.baseline_fluid_target_ml ?? null
+        }
+      : null,
+    r4_sleep: r4Protocol?.sleep
+      ? {
+          wake: r4Protocol.sleep.wake_time,
+          sleep: r4Protocol.sleep.bed_time
+        }
+      : null,
     approved_recipes_sig: approvedRecipesSig,
     fasting_regimen: patient.fasting_regimen || null,
     cycle_profile: patient.menstrual_cycle_profile
@@ -394,8 +425,14 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     summaryEn.push('Lifestyle, Exercise, Sleep/Circadian, Hydration & Approved Supplement guidance consolidated.');
     summaryBn.push('জীবনযাপন, ব্যায়াম, ঘুম, পানি ও অনুমোদিত সাপ্লিমেন্ট নির্দেশিকা একত্রিত।');
   }
-  if (cycleEval.is_applicable && cycleEval.nutrition_focus_en.length > 0) {
-    summaryEn.push(`Cycle-Aware Guidance (${cycleEval.uncertainty_state}): ${cycleEval.nutrition_focus_en[0]}`);
+  if (cycleEval.is_applicable && (cycleEval.nutrition_focus_en.length > 0 || cycleEval.nutrition_focus_bn.length > 0)) {
+    if (cycleEval.nutrition_focus_en[0]) {
+      summaryEn.push(`Cycle-Aware Guidance (${cycleEval.uncertainty_state}): ${cycleEval.nutrition_focus_en[0]}`);
+    }
+    const cycleBnLine = cycleEval.nutrition_focus_bn[0] || cycleEval.cycle_caveat_bn;
+    if (cycleBnLine) {
+      summaryBn.push(`মাসিক চক্র-সচেতন নির্দেশনা (${cycleEval.estimated_phase}): ${cycleBnLine}`);
+    }
   }
 
   return {
@@ -618,12 +655,18 @@ export function loadPersistedFinalPrescriptionSnapshot(
   if (!raw) {
     return { snapshot: null, integrityValid: false, corruptionDetected: false };
   }
-  if (raw.patient_id !== patientId || raw.visit_id !== visitId || !raw.integrity_checksum) {
+  if (raw.patient_id !== patientId || raw.visit_id !== visitId || !raw.integrity_checksum || !raw.approval_fingerprint) {
     return { snapshot: null, integrityValid: false, corruptionDetected: true };
   }
   const { integrity_checksum, ...rest } = raw;
   const expectedChecksum = computeSnapshotIntegrityChecksum(rest);
   if (expectedChecksum !== integrity_checksum) {
+    return { snapshot: null, integrityValid: false, corruptionDetected: true };
+  }
+  if (
+    raw.final_package?.context_fingerprint &&
+    raw.final_package.context_fingerprint !== raw.approval_fingerprint
+  ) {
     return { snapshot: null, integrityValid: false, corruptionDetected: true };
   }
   return { snapshot: raw, integrityValid: true, corruptionDetected: false };

@@ -166,12 +166,20 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
       }
     );
   } else {
-    // Standard unconstrained distribution
-    events.push(
+    // Standard unconstrained distribution scaled proportionally to effectiveTargetMl
+    const rawSchedule: Array<{
+      id: string;
+      time: string;
+      baseMl: number;
+      type: HydrationEvent['type'];
+      instructions_en: string;
+      instructions_bn: string;
+      meal_relation: HydrationEvent['meal_relation'];
+    }> = [
       {
         id: 'hydro_wake',
         time: '06:45',
-        volume_ml: 350,
+        baseMl: 350,
         type: 'plain_water',
         instructions_en: 'Room-temperature water upon waking to rehydrate cellular volume after overnight fast.',
         instructions_bn: 'ঘুম থেকে উঠে ১-২ গ্লাস স্বাভাবিক তাপমাত্রার পানি পান করুন।',
@@ -180,7 +188,7 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
       {
         id: 'hydro_mid_morning',
         time: '10:30',
-        volume_ml: 400,
+        baseMl: 400,
         type: 'plain_water',
         instructions_en: 'Mid-morning hydration between meals. Enhances renal clearance.',
         instructions_bn: 'সকালের নাশতা ও দুপুরের মধ্যবর্তী সময়ে পর্যাপ্ত পানি পান করুন।',
@@ -189,7 +197,7 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
       {
         id: 'hydro_pre_lunch',
         time: '13:00',
-        volume_ml: 250,
+        baseMl: 250,
         type: 'plain_water',
         instructions_en: '20-30 minutes prior to lunch. Avoid heavy drinking during eating to preserve gastric enzyme concentration.',
         instructions_bn: 'দুপুরের খাবারের ২০-৩০ মিনিট পূর্বে ১ গ্লাস পানি। খাবারের মাঝে অতিরিক্ত পানি পান এড়িয়ে চলুন।',
@@ -198,7 +206,7 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
       {
         id: 'hydro_afternoon',
         time: '16:00',
-        volume_ml: 400,
+        baseMl: 400,
         type: 'plain_water',
         instructions_en: 'Afternoon hydration. Supports energy and prevents late-day fatigue.',
         instructions_bn: 'বিকেলের পানি পান। ক্লান্তি দূর করতে সহায়ক।',
@@ -207,7 +215,7 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
       {
         id: 'hydro_evening_walk',
         time: '18:00',
-        volume_ml: 350,
+        baseMl: 350,
         type: 'plain_water',
         instructions_en: 'Pre/post movement hydration.',
         instructions_bn: 'হাঁটাহাঁটির পর সাধারণ পানি।',
@@ -216,7 +224,7 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
       {
         id: 'hydro_pre_dinner',
         time: '19:30',
-        volume_ml: 250,
+        baseMl: 250,
         type: 'plain_water',
         instructions_en: 'Small glass before dinner.',
         instructions_bn: 'রাতের আহারের পূর্বে ১ গ্লাস পানি।',
@@ -225,13 +233,31 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
       {
         id: 'hydro_bedtime',
         time: '21:30',
-        volume_ml: 150,
+        baseMl: 150,
         type: 'plain_water',
         instructions_en: 'Small sip if thirsty. Avoid large fluid bolus within 1.5 hours of bed to prevent nocturia.',
         instructions_bn: 'শোবার আগে সামান্য কয়েক চুমুক পানি; অতিরিক্ত পানি পরিহার করুন যাতে রাতে ঘুমের মাঝে প্রস্রাবের বেগ না হয়।',
         meal_relation: 'bedtime'
       }
-    );
+    ];
+    const baseSum = rawSchedule.reduce((s, r) => s + r.baseMl, 0);
+    let allocated = 0;
+    rawSchedule.forEach((slot, idx) => {
+      const vol =
+        idx === rawSchedule.length - 1
+          ? Math.max(50, effectiveTargetMl - allocated)
+          : Math.max(50, Math.round((effectiveTargetMl * slot.baseMl) / baseSum / 10) * 10);
+      allocated += vol;
+      events.push({
+        id: slot.id,
+        time: slot.time,
+        volume_ml: vol,
+        type: slot.type,
+        instructions_en: slot.instructions_en,
+        instructions_bn: slot.instructions_bn,
+        meal_relation: slot.meal_relation
+      });
+    });
   }
 
   const totalScheduledMl = events.reduce((sum, e) => sum + e.volume_ml, 0);

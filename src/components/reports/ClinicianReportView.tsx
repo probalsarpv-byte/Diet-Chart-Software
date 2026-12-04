@@ -37,7 +37,17 @@ export const ClinicianReportView: React.FC<ClinicianReportViewProps> = ({
   const [activeDayIndex, setActiveDayIndex] = useState<number>(0);
   const [showAllDays, setShowAllDays] = useState<boolean>(true);
 
-  const { patient_context, energy_and_macro_analytics, days, micronutrient_sufficiency, drug_nutrient_interactions } = payload;
+  const {
+    patient_context,
+    energy_and_macro_analytics,
+    days,
+    micronutrient_sufficiency,
+    serum_laboratory_biomarkers,
+    drug_nutrient_interactions,
+    fasting_evaluation,
+    menstrual_cycle_guidance,
+    r4_protocol_summary
+  } = payload;
   const currentDay = days[activeDayIndex] || days[0];
 
   return (
@@ -166,22 +176,44 @@ export const ClinicianReportView: React.FC<ClinicianReportViewProps> = ({
           </div>
         </div>
 
-        {/* Clinical Fluid Restriction Alert (When Active) */}
-        {patient_context.clinical_safety?.fluid_restriction?.is_restricted && (
-          <div className="p-3.5 rounded-xl border border-rose-300 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 flex items-center gap-3">
-            <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600" />
-            <div>
-              <span className="font-bold text-xs block">
-                {bn ? 'ক্লিনিক্যাল তরল নিয়ন্ত্রণ সতর্কতা (Fluid Restriction Active)' : 'Clinical Fluid Restriction Active (তরল নিয়ন্ত্রণ)'}
-              </span>
-              <span className="text-[11px]">
-                {bn
-                  ? `দৈনিক সর্বাধিক তরল গ্রহণ সীমা: ${patient_context.clinical_safety.fluid_restriction.limit_ml || 1200} মিলি (1200 mL)। পানি, চা, ঝোল সহ সকল তরল এই সীমার অন্তর্ভুক্ত।`
-                  : `Strictly enforce maximum daily fluid limit: ${patient_context.clinical_safety.fluid_restriction.limit_ml || 1200} mL. All intake (water, soups, broths) counts toward this ceiling.`}
-              </span>
+        {/* Clinical Fluid Restriction Alert (Strict Physician Limit or Confirmation Required — Zero Fabricated 1200mL) */}
+        {(() => {
+          const isRestricted = Boolean(
+            patient_context.fluid_prescription?.is_restricted ||
+            patient_context.clinical_safety?.fluid_restriction?.is_restricted ||
+            r4_protocol_summary?.is_fluid_restricted
+          );
+          if (!isRestricted) return null;
+          const exactLimit =
+            (patient_context.fluid_prescription?.total_fluid_limit_ml && patient_context.fluid_prescription.total_fluid_limit_ml > 0
+              ? patient_context.fluid_prescription.total_fluid_limit_ml
+              : undefined) ??
+            (patient_context.clinical_safety?.fluid_restriction?.limit_ml && patient_context.clinical_safety.fluid_restriction.limit_ml > 0
+              ? patient_context.clinical_safety.fluid_restriction.limit_ml
+              : undefined) ??
+            (r4_protocol_summary?.hydration_limit_ml && r4_protocol_summary.hydration_limit_ml > 0
+              ? r4_protocol_summary.hydration_limit_ml
+              : undefined);
+          return (
+            <div className="p-3.5 rounded-xl border border-rose-300 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 print:bg-rose-50 print:text-rose-900 flex items-center gap-3">
+              <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600" />
+              <div>
+                <span className="font-bold text-xs block">
+                  {bn ? 'ক্লিনিক্যাল তরল নিয়ন্ত্রণ সতর্কতা (Fluid Restriction Active)' : 'Clinical Fluid Restriction Active (তরল নিয়ন্ত্রণ)'}
+                </span>
+                <span className="text-[11px]">
+                  {exactLimit
+                    ? bn
+                      ? `দৈনিক সর্বাধিক তরল গ্রহণ সীমা: ${exactLimit} মিলি (${exactLimit} mL)। পানি, চা, ঝোল সহ সকল তরল এই সীমার অন্তর্ভুক্ত।`
+                      : `Strictly enforce maximum daily fluid limit: ${exactLimit} mL. All intake (water, soups, broths) counts toward this ceiling.`
+                    : bn
+                      ? 'তরল সীমাবদ্ধতা সক্রিয় — সুনির্দিষ্ট পরিমাণ চিকিৎসকের নিশ্চিতকরণ প্রয়োজন।'
+                      : 'Fluid restriction active — exact quantitative limit requires explicit clinician confirmation.'}
+                </span>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Section A: Energy & Atwater Macronutrient Analytics */}
         <div className="border border-border rounded-2xl p-4 sm:p-5 space-y-4 bg-card shadow-2xs avoid-break">
@@ -371,7 +403,7 @@ export const ClinicianReportView: React.FC<ClinicianReportViewProps> = ({
             </div>
           </div>
 
-          {/* Active Lab Flags */}
+          {/* Active Lab Flags & Biomarkers / Micronutrients */}
           {patient_context.safety_flags.length > 0 && (
             <div className="p-2.5 rounded-xl bg-secondary/40 border border-border text-xs space-y-1">
               <span className="font-semibold text-muted-foreground text-[10px] uppercase tracking-wider block">
@@ -386,10 +418,74 @@ export const ClinicianReportView: React.FC<ClinicianReportViewProps> = ({
               </div>
             </div>
           )}
+
+          {/* Cross-Screen Clinical Context Summary: Serum Biomarkers, Micronutrients, Cooking Oil, Fasting, Cycle, R4 */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+            {serum_laboratory_biomarkers && (
+              <div className="p-3 rounded-xl bg-secondary/30 border border-border space-y-1">
+                <div className="font-bold text-foreground">
+                  {bn ? 'ক্লিনিক্যাল ল্যাব ও মাইক্রোনিউট্রিয়েন্ট:' : 'Serum Biomarkers & Micronutrients:'}
+                </div>
+                <div className="space-y-0.5 text-muted-foreground">
+                  {Object.values(serum_laboratory_biomarkers)
+                    .filter(b => b.value !== null)
+                    .map((b, idx) => (
+                      <div key={idx} className="flex justify-between gap-2">
+                        <span>{b.marker}</span>
+                        <span className="font-mono font-semibold text-foreground">{b.status_label}</span>
+                      </div>
+                    ))}
+                  {Object.values(serum_laboratory_biomarkers).every(b => b.value === null) && (
+                    <div>{bn ? 'ল্যাব মান রেকর্ডকৃত নেই' : 'No numeric serum biomarkers recorded'}</div>
+                  )}
+                  {micronutrient_sufficiency?.vitamin_d?.actual_amount !== null && (
+                    <div className="text-[10px]">Vit D Status: {micronutrient_sufficiency.vitamin_d.status}</div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="p-3 rounded-xl bg-secondary/30 border border-border space-y-1">
+              <div className="font-bold text-foreground">
+                {bn ? 'উপবাস, চক্র, তেল ও প্রোটোকল সমন্বয়:' : 'Fasting, Cycle, Oil & Protocol Context:'}
+              </div>
+              <div className="space-y-0.5 text-muted-foreground">
+                <div>
+                  {bn ? 'নির্ধারিত রান্নার তেল:' : 'Preferred Fat/Oil:'}{' '}
+                  <strong className="text-foreground">{patient_context.preferred_oil || (bn ? 'সরিষার তেল (ডিফল্ট)' : 'mustard (default)')}</strong>
+                </div>
+                {fasting_evaluation && (
+                  <div>
+                    {bn ? 'ফাস্টিং অবস্থা:' : 'Fasting:'}{' '}
+                    <strong className="text-foreground">
+                      {fasting_evaluation.is_fasting_prescribed
+                        ? `${fasting_evaluation.fasting_hours}h (${fasting_evaluation.eating_window_start}–${fasting_evaluation.eating_window_end})`
+                        : (bn ? 'নিয়মিত সময়সূচি (ফাস্টিং নয়)' : 'Regular Schedule (No Fasting)')}
+                    </strong>
+                  </div>
+                )}
+                {menstrual_cycle_guidance?.is_applicable && (
+                  <div>
+                    {bn ? 'মাসিক চক্র:' : 'Cycle Phase:'}{' '}
+                    <strong className="text-foreground">
+                      {menstrual_cycle_guidance.estimated_phase} ({menstrual_cycle_guidance.uncertainty_state})
+                    </strong>
+                  </div>
+                )}
+                {r4_protocol_summary && (
+                  <div>
+                    R4 Protocol: {r4_protocol_summary.reviewed_not_indicated
+                      ? 'Not Indicated'
+                      : `${r4_protocol_summary.is_authorized ? 'Approved' : 'Draft'} • Ex: ${r4_protocol_summary.exercise_count} • Supp: ${r4_protocol_summary.approved_supplements_count}`}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Section C: Detailed Meal Plans (Day-by-Day or 7-Day) */}
-        <div className="border border-border rounded-2xl p-4 sm:p-5 space-y-4 bg-card shadow-2xs avoid-break">
+        {/* Section C: Detailed Meal Plans (Day-by-Day or 7-Day — no outer avoid-break so multi-day prints split naturally) */}
+        <div className="border border-border rounded-2xl p-4 sm:p-5 space-y-4 bg-card print:bg-white shadow-2xs">
           <div className="flex items-center justify-between border-b border-border pb-2.5">
             <h2 className="font-bold text-xs uppercase tracking-wider text-foreground flex items-center gap-1.5">
               <Utensils className="h-4 w-4 text-emerald-600" />
@@ -444,7 +540,7 @@ export const ClinicianReportView: React.FC<ClinicianReportViewProps> = ({
                       </div>
 
                       {/* Items Table */}
-                      <div className="overflow-x-auto">
+                      <div className="overflow-x-auto print:overflow-visible">
                         <table className="w-full text-left text-xs">
                           <thead className="text-[10px] text-muted-foreground bg-secondary/30">
                             <tr>
@@ -599,7 +695,7 @@ export const ClinicianReportView: React.FC<ClinicianReportViewProps> = ({
 
           <div className="text-right shrink-0">
             <div className="border-b border-foreground/40 pb-1 w-56 ml-auto text-center font-mono font-bold text-xs text-foreground">
-              {payload.approval_metadata?.clinician_name || (bn ? 'অননুমোদিত' : 'Unassigned Clinician')}
+              {payload.approval_metadata?.clinician_name || (bn ? 'অনুমোদন অপেক্ষমাণ' : 'Pending Clinician Approval')}
             </div>
             <div className="text-[10px] text-muted-foreground mt-1 text-center">
               Licensed Clinical Functional Nutritionist

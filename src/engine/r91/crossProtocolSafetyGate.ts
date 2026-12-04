@@ -17,6 +17,7 @@ import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconcil
 import { analyzeCombinedDiabetesMedications, analyzeInsulinRegimen } from '../r5InsulinEngine';
 import { parseTimeString } from '../../clinical-safety/mealTimingEngine';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
+import { foodBelongsToCategory } from '../r8/foodFoundation';
 
 export interface CrossProtocolSafetyFinding {
   code: string;
@@ -334,10 +335,9 @@ export function evaluateCrossProtocolSafetyGate(options: {
       : (weeklyDietPlan?.days || []).reduce((maxDayMl, day) => {
           const dayFluidMl = (day.meals || []).flatMap(m => m.items || []).reduce((s, it) => {
             if (linkedDietItemIds.has(it.id)) return s;
-            const cat = (it.category || '').toLowerCase();
             const nm = `${it.food_name_en || ''} ${it.food_name_bn || ''}`.toLowerCase();
             const isFluidFood =
-              (cat === 'beverage' ||
+              ((it.category ? foodBelongsToCategory(it as any, 'beverage') : false) ||
                 ['milk', 'water', 'coconut water', 'broth', 'soup', 'juice', 'lassi', 'yogurt drink', 'herbal tea', 'দুধ', 'পানি', 'ডাবের', 'স্যুপ'].some(k => nm.includes(k))) &&
               !nm.includes('powder') &&
               !nm.includes('গুঁড়া');

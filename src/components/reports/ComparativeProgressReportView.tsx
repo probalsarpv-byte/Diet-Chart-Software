@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import {
   ComparativeProgressReport,
@@ -28,9 +28,16 @@ interface ComparativeProgressReportViewProps {
   onApprove?: (reportId: string, clinicianId: string, notes?: string) => boolean;
 }
 
+interface ComparativeProgressReportViewProps {
+  report: ComparativeProgressReport;
+  onApprove?: (reportId: string, clinicianId: string, notes?: string) => boolean;
+  carePhase?: number;
+}
+
 export const ComparativeProgressReportView: React.FC<ComparativeProgressReportViewProps> = ({
   report,
-  onApprove
+  onApprove,
+  carePhase
 }) => {
   const { language, patient } = usePractice();
   const bn = language === 'bn';
@@ -44,6 +51,14 @@ export const ComparativeProgressReportView: React.FC<ComparativeProgressReportVi
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [approvalSuccess, setApprovalSuccess] = useState<string | null>(null);
   const [isApproved, setIsApproved] = useState(report.is_approved);
+
+  useEffect(() => {
+    setClinicianId(report.approved_by || report.sectionL_nutritionistReview?.reviewing_nutritionist || '');
+    setSignoffNotes(report.clinician_notes || report.sectionL_nutritionistReview?.notes || '');
+    setIsApproved(report.is_approved);
+    setApprovalError(null);
+    setApprovalSuccess(null);
+  }, [report.report_id, report.is_approved, report.approved_by, report.clinician_notes, report.sectionL_nutritionistReview?.reviewing_nutritionist, report.sectionL_nutritionistReview?.notes]);
 
   const handlePrint = () => {
     window.print();
@@ -131,16 +146,7 @@ export const ComparativeProgressReportView: React.FC<ComparativeProgressReportVi
       </div>
 
       {/* ── A4 Printable Document Container ────────────────────────── */}
-      <div className="bg-card border rounded-3xl p-6 sm:p-10 shadow-sm space-y-8 text-foreground print:border-none print:shadow-none print:p-0">
-        <style dangerouslySetInnerHTML={{ __html: `
-          @media print {
-            body { font-size: 11px; color: #000 !important; background: #fff !important; }
-            .no-print { display: none !important; }
-            .print-table th, .print-table td { font-size: 9px; padding: 3px 4px; word-break: break-word; }
-            tr, .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
-            @page { margin: 12mm 15mm; size: A4 portrait; }
-          }
-        `}} />
+      <div className="bg-card border rounded-3xl p-6 sm:p-10 shadow-sm space-y-8 text-foreground print:bg-white print:text-black print:border-none print:shadow-none print:p-0">
         
         {/* ── Institutional Header ───────────────────────────────────── */}
         <div className="border-b-2 border-primary/30 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -162,7 +168,7 @@ export const ComparativeProgressReportView: React.FC<ComparativeProgressReportVi
             <div className="font-bold text-foreground">
               {bn ? 'ক্লিনিক্যাল প্রগ্রেস ইভালুয়েশন' : 'Clinical Progress Evaluation'}
             </div>
-            <div>Generated: {new Date(report.generated_at).toLocaleDateString()}</div>
+            <div>Generated: {(report.generated_at || '').split('T')[0] || report.sectionA_patientAndConsultation.comparison_date}</div>
             <div>Status: <span className="font-bold text-primary">{isApproved ? 'CLINICIAN APPROVED' : 'PROVISIONAL / DRAFT'}</span></div>
           </div>
         </div>
@@ -207,7 +213,7 @@ export const ComparativeProgressReportView: React.FC<ComparativeProgressReportVi
             </div>
             <div>
               <span className="text-muted-foreground block text-[11px]">{bn ? 'কেয়ার ফেজ' : 'Care Phase'}:</span>
-              <strong className="text-primary font-bold">Phase {patient.current_phase || 1}</strong>
+              <strong className="text-primary font-bold">Phase {carePhase ?? patient.current_phase ?? 1}</strong>
             </div>
           </div>
         </div>
@@ -544,7 +550,7 @@ export const ComparativeProgressReportView: React.FC<ComparativeProgressReportVi
               </div>
               <div>
                 <strong>{bn ? 'অনুমোদনের তারিখ:' : 'Approval Date:'}</strong>{' '}
-                {report.approval_date || new Date().toISOString().split('T')[0]}
+                {report.approval_date || (report.generated_at || '').split('T')[0] || '—'}
               </div>
               {signoffNotes && (
                 <div>
@@ -562,7 +568,11 @@ export const ComparativeProgressReportView: React.FC<ComparativeProgressReportVi
             </div>
             <div className="text-right">
               <div className="border-t border-foreground w-48 mb-1 ml-auto" />
-              <div className="font-bold text-foreground">{report.approved_by || clinicianId || 'Authorized Clinician'}</div>
+              <div className="font-bold text-foreground">
+                {isApproved && (report.approved_by || clinicianId)
+                  ? (report.approved_by || clinicianId)
+                  : (bn ? 'অনুমোদন অপেক্ষমাণ' : 'Pending Clinician Approval')}
+              </div>
               <div>Licensed Clinical Nutritionist</div>
             </div>
           </div>

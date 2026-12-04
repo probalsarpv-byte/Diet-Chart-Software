@@ -54,6 +54,7 @@ export const DietChartTab: React.FC = () => {
     currentVisit,
     p2AnalysisResult,
     r5NutritionContract,
+    r4Protocol,
     dietChart, 
     isDietPlanDirty,
     recalculateDietPlan,
@@ -108,6 +109,10 @@ export const DietChartTab: React.FC = () => {
   } = usePractice();
 
   const bn = language === 'bn';
+  const [isClientMounted, setIsClientMounted] = useState(false);
+  useEffect(() => {
+    setIsClientMounted(true);
+  }, []);
   const [selectedMealForAdd, setSelectedMealForAdd] = useState<string | null>(null);
   const [selectedFoodIdToAdd, setSelectedFoodIdToAdd] = useState<string>('');
   const [addFoodGrams, setAddFoodGrams] = useState<number>(100);
@@ -272,6 +277,30 @@ export const DietChartTab: React.FC = () => {
     patient.fasting_regimen?.planned_fasting_hours || 16
   );
 
+  // Sync fasting draft state whenever active patient, consultation visit, or clinical fasting regimen changes
+  useEffect(() => {
+    setFastRegimenDraft(
+      patient.fasting_regimen?.regimen_type ||
+        (patient.dietary_preferences?.meal_structure === 'intermittent_fasting_16_8' ? 'intermittent_fasting_16_8' : 'none')
+    );
+    setFastStartDraft(
+      patient.fasting_regimen?.eating_window_start || (patient.shift_worker ? '06:00 PM' : '12:00 PM')
+    );
+    setFastEndDraft(
+      patient.fasting_regimen?.eating_window_end || (patient.shift_worker ? '02:00 AM' : '08:00 PM')
+    );
+    setFastHoursDraft(patient.fasting_regimen?.planned_fasting_hours || 16);
+  }, [
+    patient.id,
+    patient.current_visit_id,
+    patient.fasting_regimen?.regimen_type,
+    patient.fasting_regimen?.eating_window_start,
+    patient.fasting_regimen?.eating_window_end,
+    patient.fasting_regimen?.planned_fasting_hours,
+    patient.dietary_preferences?.meal_structure,
+    patient.shift_worker
+  ]);
+
   const liveFastingEval = useMemo(
     () => evaluateFastingEligibility(patient, fastRegimenDraft === 'none' ? undefined : fastHoursDraft),
     [patient, fastRegimenDraft, fastHoursDraft]
@@ -357,19 +386,51 @@ export const DietChartTab: React.FC = () => {
   const yellowIds = useMemo(() => new Set(trafficLight.yellow.map(y => y.id)), [trafficLight.yellow]);
   const redIds = useMemo(() => new Set(trafficLight.red.map(r => r.id)), [trafficLight.red]);
 
-  // Fluid Guidance: Distinguish Prescribed Limit vs Physiological Estimate vs Ad Libitum
+  // Fluid Guidance: Align with patient.fluid_prescription, R4 Protocol Hydration & Hydration Engine bounds
   const fluidPrescription = p2AnalysisResult?.p3PlanningContext?.prescriptions?.fluid;
   const patientFluidRestriction = patient.clinical_safety?.fluid_restriction;
+  const patientOrderLimit = patient.fluid_prescription?.total_fluid_limit_ml;
+  const r4HydrationLimit = r4Protocol?.hydration?.is_restricted ? r4Protocol.hydration.clinician_fluid_limit_ml : undefined;
   const hasFluidLimit = Boolean(
+    (patient.fluid_prescription?.is_restricted && patientOrderLimit && patientOrderLimit > 0) ||
+    (r4Protocol?.hydration?.is_restricted && r4HydrationLimit && r4HydrationLimit > 0) ||
     (fluidPrescription && fluidPrescription.hasConfirmedLimit && fluidPrescription.numericalLimit) ||
     (patientFluidRestriction && patientFluidRestriction.is_restricted && patientFluidRestriction.limit_ml)
   );
-  const fluidLimitMl = (fluidPrescription?.numericalLimit) || (patientFluidRestriction?.limit_ml);
-  const fluidLimitReason = (fluidPrescription?.clinicalReason) || (patientFluidRestriction?.condition) || '';
+  const fluidLimitMl =
+    (patientOrderLimit && patientOrderLimit > 0 ? patientOrderLimit : undefined) ||
+    (r4HydrationLimit && r4HydrationLimit > 0 ? r4HydrationLimit : undefined) ||
+    fluidPrescription?.numericalLimit ||
+    patientFluidRestriction?.limit_ml;
+  const fluidLimitReason =
+    (patient.fluid_prescription as any)?.clinical_reason ||
+    (patient.fluid_prescription as any)?.restriction_reason_en ||
+    r4Protocol?.hydration?.restriction_reason_en ||
+    fluidPrescription?.clinicalReason ||
+    patientFluidRestriction?.condition ||
+    '';
 
   const hasWeight = typeof patient.weight_kg === 'number' && patient.weight_kg > 0;
-  const estimatedMinFluid = hasWeight ? Math.round(patient.weight_kg * 30) : null;
-  const estimatedMaxFluid = hasWeight ? Math.round(patient.weight_kg * 35) : null;
+  const actOffset =
+    patient.activity_level === 'very_active' ? 600 : patient.activity_level === 'moderately_active' ? 300 : 0;
+  const isPediatricPatient = (patient.age !== undefined && patient.age < 18) || patient.population_group === 'pediatric';
+  const clampedHydroTarget = (() => {
+    if (r4Protocol?.hydration?.baseline_fluid_target_ml && r4Protocol.hydration.baseline_fluid_target_ml > 0) {
+      return r4Protocol.hydration.baseline_fluid_target_ml;
+    }
+    if (!hasWeight) return null;
+    const w = patient.weight_kg;
+    if (isPediatricPatient) {
+      const ped = w <= 10 ? w * 100 : w <= 20 ? 1000 + (w - 10) * 50 : 1500 + (w - 20) * 20;
+      return Math.max(800, Math.round(ped)) + actOffset;
+    }
+    let adultBase = Math.round((w * 32) / 50) * 50;
+    adultBase = w < 50 ? Math.max(1400, adultBase) : Math.max(1800, adultBase);
+    adultBase = Math.min(2800, adultBase);
+    return adultBase + actOffset;
+  })();
+  const estimatedMinFluid = clampedHydroTarget ? Math.max(800, clampedHydroTarget - 150) : null;
+  const estimatedMaxFluid = clampedHydroTarget ? clampedHydroTarget + 150 : null;
 
   const fluidTitle = hasFluidLimit
     ? (bn ? 'ক্লিনিক্যাল তরল সীমা (নির্ধারিত):' : 'Clinical Fluid Prescription:')
@@ -901,7 +962,7 @@ export const DietChartTab: React.FC = () => {
                       <span className="font-semibold text-foreground">
                         {bn ? 'বর্তমান সম্পাদনা:' : 'Editing:'} {dietAuthoringMode.replace('_', ' ')}
                       </span>
-                      {savedRec?.last_saved_at && (
+                      {savedRec?.last_saved_at && isClientMounted && (
                         <span>
                           • {bn ? 'সর্বশেষ সংরক্ষণ:' : 'Last saved:'}{' '}
                           <span className="font-mono">{new Date(savedRec.last_saved_at).toLocaleTimeString()}</span>

@@ -55,8 +55,11 @@ export function evaluateFastingEligibility(
   const age = patient.age;
   const weight = patient.weight_kg;
 
-  // 1. Pregnancy & Lactation (Absolute Contraindication)
-  if (pop === 'pregnancy' || pop === 'lactation' || Boolean(patient.trimester)) {
+  // 1. Pregnancy & Lactation (Absolute Contraindication — check both population_group/trimester & confirmed/selected conditions)
+  const hasPregnancyOrLactationCondition = (patient.selected_conditions || []).some(
+    c => c.startsWith('pregnancy_') || c.startsWith('lactation_')
+  );
+  if (pop === 'pregnancy' || pop === 'lactation' || Boolean(patient.trimester) || hasPregnancyOrLactationCondition) {
     isEligible = false;
     maxHours = 0;
     riskLevel = 'contraindicated';
@@ -267,30 +270,40 @@ export function evaluateFastingEligibility(
     }
   }
 
-  // 4c. Chronic Kidney Disease (Stages 1–3b) & Advanced Renal Failure
-  const hasCKD = (patient.selected_conditions || []).includes('ckd_stage_1_3b') || 
-    (patient.labs?.egfr !== undefined && patient.labs.egfr < 60);
-  const isSevereCKD = patient.labs?.egfr !== undefined && patient.labs.egfr < 30;
+  // 4c. Chronic Kidney Disease (Stages 1–3b), Dialysis, Hypokalemia & Gout
+  const selectedConds = (patient.selected_conditions || []) as unknown as string[];
+  const confirmedConds = (patient.confirmed_conditions || []).map(c => c.toLowerCase());
+  const effectiveEgfr = patient.labs?.reported_egfr ?? patient.labs?.egfr;
+  const hasCKD =
+    selectedConds.includes('ckd_stage_1_3b') ||
+    selectedConds.includes('hypertension_ckd') ||
+    selectedConds.some(c => c === 'ckd_dialysis' || c === 'ckd_predialysis' || c === 'nephrotic_syndrome') ||
+    confirmedConds.some(c => c === 'dialysis' || c === 'esrd' || c === 'ckd_stage_4' || c === 'ckd_stage_5' || c.includes('ckd')) ||
+    (effectiveEgfr !== undefined && effectiveEgfr < 60);
+  const isSevereCKD =
+    (effectiveEgfr !== undefined && effectiveEgfr < 30) ||
+    selectedConds.includes('ckd_dialysis') ||
+    confirmedConds.some(c => c === 'dialysis' || c === 'esrd' || c === 'ckd_stage_4' || c === 'ckd_stage_5');
 
   if (isSevereCKD) {
     isEligible = false;
     maxHours = 0;
     riskLevel = 'contraindicated';
-    reasons_en.push('Fasting is contraindicated in severe CKD (eGFR <30 mL/min) due to risk of acute uremic catabolism, electrolyte shifts, and volume contraction.');
-    reasons_bn.push('তীব্র কিডনি অকার্যকারিতায় (ই-জিএফআর ৩০ এর কম) উপবাস সম্পূর্ণ নিষিদ্ধ।');
+    reasons_en.push('Fasting is contraindicated in severe CKD / dialysis (eGFR <30 mL/min) due to risk of acute uremic catabolism, electrolyte shifts, and volume contraction.');
+    reasons_bn.push('তীব্র কিডনি অকার্যকারিতা বা ডায়ালাইসিসে (ই-জিএফআর ৩০ এর কম) উপবাস সম্পূর্ণ নিষিদ্ধ।');
     safetyResults.push({
       rule_id: 'FASTING_CKD_STAGE4_5_STOP',
       rule_version: '1.0.0',
       patient_id: patient.id,
       decision: 'HARD_STOP',
       severity: 'critical',
-      title_en: 'Fasting Contraindicated in Advanced Renal Failure',
-      title_bn: 'উন্নত কিডনি অকার্যকারিতায় রোজা/উপবাস নিষিদ্ধ',
+      title_en: 'Fasting Contraindicated in Advanced Renal Failure / Dialysis',
+      title_bn: 'উন্নত কিডনি অকার্যকারিতা / ডায়ালাইসিসে রোজা/উপবাস নিষিদ্ধ',
       clinical_explanation_en: 'Severe renal insufficiency cannot maintain acid-base and potassium homeostasis during prolonged catabolic fasting.',
       clinical_explanation_bn: 'কিডনির গুরুতর ক্ষতিতে দীর্ঘ উপবাস এসিড-ক্ষার ও পটাশিয়াম ভারসাম্য নষ্ট করে জীবন ঝুঁকিপূর্ণ করতে পারে।',
       required_action_en: 'Maintain continuous, regulated hydration and non-fasting meal schedule.',
       required_action_bn: 'উপবাস বন্ধ রাখুন এবং নিয়মিত খাবার ও পানি নিশ্চিত করুন।',
-      triggering_observations: [`egfr:${patient.labs?.egfr}`],
+      triggering_observations: [effectiveEgfr !== undefined ? `egfr:${effectiveEgfr}` : 'renal_stage_severe'],
       clinician_review_required: true,
       provenance_reference: 'KDIGO Clinical Practice Guideline for CKD Nutrition',
       timestamp: new Date().toISOString()
@@ -323,6 +336,53 @@ export function evaluateFastingEligibility(
         });
       }
     }
+  }
+
+  // 4c-2. Hypokalemia (serum K < 3.5 mmol/L) Electrolyte Risk
+  const serumK = (patient.labs as any)?.serum_potassium ?? patient.labs?.potassium;
+  if (serumK !== undefined && serumK < 3.5 && isEligible) {
+    if (maxHours > 12) {
+      maxHours = 12;
+    }
+    reviewRequiredFlag = true;
+    riskLevel = riskLevel === 'contraindicated' || riskLevel === 'high_risk_supervised' ? riskLevel : 'moderate_risk';
+    reasons_en.push(`Hypokalemia (K+ ${serumK} mmol/L): restrict fasting to <=12h until potassium stabilizes due to arrhythmia risk.`);
+    reasons_bn.push(`হাইপোক্যালেমিয়া (পটাশিয়াম ${serumK} mmol/L): ইলেকট্রোলাইট ভারসাম্য রক্ষায় উপবাস ১২ ঘণ্টার বেশি নয়।`);
+    if (proposedFastingHours && proposedFastingHours > 12) {
+      notRecommendedFlag = true;
+      safetyResults.push({
+        rule_id: 'FASTING_HYPOKALEMIA_STOP',
+        rule_version: '1.0.0',
+        patient_id: patient.id,
+        decision: 'HARD_STOP',
+        severity: 'high',
+        title_en: 'Fasting Restricted: Hypokalemia Electrolyte Instability',
+        title_bn: 'উপবাস সীমাবদ্ধ: পটাশিয়ামের ঘাটতি (হাইপোক্যালেমিয়া)',
+        clinical_explanation_en: `Serum potassium (${serumK} mmol/L) is below 3.5 mmol/L; prolonged fasting increases intracellular shift and cardiac arrhythmia risk.`,
+        clinical_explanation_bn: 'রক্তে পটাশিয়াম কম থাকায় দীর্ঘ উপবাস হৃদস্পন্দনের জটিলতা তৈরি করতে পারে।',
+        required_action_en: 'Cap fasting at 12h and replete dietary potassium before extended fasting.',
+        required_action_bn: 'পটাশিয়াম স্বাভাবিক না হওয়া পর্যন্ত ১২ ঘণ্টার বেশি উপবাস পরিহার করুন।',
+        triggering_observations: [`potassium:${serumK}`, `proposed_hours:${proposedFastingHours}`],
+        clinician_review_required: true,
+        provenance_reference: 'KDIGO / Clinical Electrolyte Safety Standards',
+        timestamp: new Date().toISOString()
+      });
+    }
+  }
+
+  // 4c-3. Gout / Hyperuricemia Crystal Precipitation & Dehydration Risk
+  const uricVal = patient.labs?.uric_acid;
+  const hasSevereHyperuricemia = uricVal !== undefined && uricVal > 9.0;
+  const hasGoutRisk = selectedConds.includes('uric_acid_gout') || (uricVal !== undefined && uricVal > 7.0);
+  if (hasGoutRisk && isEligible) {
+    if (hasSevereHyperuricemia && maxHours > 14) {
+      maxHours = 14;
+    }
+    riskLevel = riskLevel === 'contraindicated' || riskLevel === 'high_risk_supervised' ? riskLevel : 'moderate_risk';
+    reasons_en.push('Gout / hyperuricemia precaution: fasting increases ketone competition for renal urate excretion; maintain hydration across eating window.');
+    reasons_bn.push('গাউট বা উচ্চ ইউরিক এসিডে উপবাসকালে খাবারের সময়ে পর্যাপ্ত পানি পান নিশ্চিত করুন যাতে ইউরিক এসিড ক্রিস্টাল জমা না হয়।');
+    stopCriteriaEn.push('Discontinue fasting immediately if acute joint swelling/podagra or flank discomfort occurs.');
+    stopCriteriaBn.push('গিঁটে হঠাৎ ব্যথা বা ফোলা শুরু হলে তাৎক্ষণিক উপবাস বন্ধ করুন।');
   }
 
   // 4d. HPA-Axis Dysregulation / Severe Neuro-Adrenal Burnout
@@ -475,9 +535,18 @@ export function evaluateFastingEligibility(
       reviewRequiredFlag = true;
       maxHours = 0;
       notRecommendedFlag = true;
-      riskLevel = riskLevel === 'high_risk_supervised' ? riskLevel : 'moderate_risk';
+      riskLevel = 'contraindicated';
       reasons_en.push(`Clinician cycle-phase protocol pauses fasting during ${cycleEval.estimated_phase} phase.`);
       reasons_bn.push(`চিকিৎসকের নির্ধারিত মাসিক চক্র টেমপ্লেট অনুযায়ী ${cycleEval.estimated_phase} পর্যায়ে উপবাস বিরতি নির্ধারিত।`);
+    } else if (
+      cycleEval.cycle_status === 'pregnant' ||
+      cycleEval.cycle_status === 'lactating'
+    ) {
+      isEligible = false;
+      maxHours = 0;
+      riskLevel = 'contraindicated';
+      reasons_en.push('Pregnancy/lactation status in cycle profile strictly contraindicates fasting.');
+      reasons_bn.push('গর্ভাবস্থা বা স্তন্যদানকালে উপবাস সম্পূর্ণ নিষিদ্ধ।');
     } else if (cycleEval.fasting_interaction === 'contraindicated_amenorrhea' && cycleEval.cycle_status === 'amenorrhea_absent') {
       isEligible = false;
       maxHours = 0;

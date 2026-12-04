@@ -498,7 +498,7 @@ export interface PatientProfile {
     is_vegetarian?: boolean;
     avoid_beef?: boolean;
     avoid_mutton?: boolean;
-    preferred_oil?: 'mustard_oil' | 'desi_ghee' | 'coconut_oil';
+    preferred_oil?: 'mustard' | 'mustard_oil' | 'desi_ghee' | 'olive' | 'coconut_oil';
     meal_structure?: '3_meals' | '3_meals_1_snack' | 'intermittent_fasting_16_8';
     include_morning_protocol?: boolean;
   };

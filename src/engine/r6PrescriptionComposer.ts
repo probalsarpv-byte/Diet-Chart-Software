@@ -43,6 +43,8 @@ import {
 import { CLINICAL_PHASES } from './phaseProgression';
 import foodsData from '../data/foods.json';
 import { filterAuthorizedPatientAlternatives } from './r8/substitutionEngine';
+import { foodBelongsToCategory } from './r8/foodFoundation';
+import { analyzeInsulinRegimen, analyzeCombinedDiabetesMedications } from './r5InsulinEngine';
 
 /**
  * Standard Bangladeshi Food Exchange Definitions with Local Household Measures
@@ -982,9 +984,16 @@ export function buildPatientSpecificFoodExchanges(
         return { bn: `১টি মাঝারি গোটা ফল অথবা ১/২ কাপ কাটা`, en: `1 medium whole fruit or 1/2 cup sliced` };
       case 'dairy':
         return { bn: `১ গ্লাস বা ১ ছোট বাটি (~${cookedG} মিলি/গ্রাম)`, en: `1 glass or 1 small bati (~${cookedG} ml/g)` };
+      case 'beverage':
+        return { bn: `১ কাপ বা গ্লাস (~${cookedG} মিলি)`, en: `1 cup or glass (~${cookedG} ml)` };
       case 'fats_oils':
+      case 'fat_oil':
       case 'oil':
-        return { bn: `১ চা চামচ (৫ গ্রাম/মিলি)`, en: `1 tsp (5 g/ml)` };
+        return { bn: `১ চা চামচ (${rawWeightG} গ্রাম/মিলি)`, en: `1 tsp (${rawWeightG} g/ml)` };
+      case 'spice_herb':
+      case 'condiment':
+      case 'sweetener':
+        return { bn: `১/২–১ চা চামচ / প্রয়োজনমতো (~${rawWeightG} গ্রাম)`, en: `1/2–1 tsp / as directed (~${rawWeightG}g)` };
       default:
         return { bn: `${rawWeightG} গ্রাম কাঁচা পরিমাপ`, en: `${rawWeightG}g raw portion` };
     }
@@ -1052,32 +1061,52 @@ export function buildPatientSpecificFoodExchanges(
 
       let groupLabelBn = 'সাধারণ খাদ্য';
       let groupLabelEn = 'General Food';
-      let groupKey: PatientFoodExchangeItem['exchange_group'] = 'grains';
+      let groupKey: PatientFoodExchangeItem['exchange_group'] = 'spices_beverages';
 
-      if (group.includes('grain')) {
+      if (foodBelongsToCategory(origFood, 'grain') || group.includes('grain')) {
         groupKey = 'grains';
         groupLabelBn = 'শস্য ও কার্বোহাইড্রেট';
         groupLabelEn = 'Grains & Carbohydrates';
-      } else if (group.includes('protein') || group.includes('legume') || group.includes('fish') || group.includes('meat') || group.includes('egg')) {
+      } else if (
+        foodBelongsToCategory(origFood, 'protein') ||
+        group.includes('protein') ||
+        group.includes('legume') ||
+        group.includes('fish') ||
+        group.includes('meat') ||
+        group.includes('egg')
+      ) {
         groupKey = 'proteins';
         groupLabelBn = 'প্রোটিন (মাছ, মাংস, ডিম ও ডাল)';
         groupLabelEn = 'Proteins & Legumes';
-      } else if (group.includes('vegetable')) {
+      } else if (foodBelongsToCategory(origFood, 'vegetable') || group.includes('vegetable')) {
         groupKey = 'vegetables';
         groupLabelBn = 'শাকসবজি';
         groupLabelEn = 'Vegetables';
-      } else if (group.includes('fruit')) {
+      } else if (foodBelongsToCategory(origFood, 'fruit') || group.includes('fruit')) {
         groupKey = 'fruits';
         groupLabelBn = 'ফলমূল';
         groupLabelEn = 'Fruits';
-      } else if (group.includes('dairy')) {
-        groupKey = 'dairy';
-        groupLabelBn = 'দুগ্ধজাত ও প্রোবায়োটিক';
-        groupLabelEn = 'Dairy & Probiotics';
-      } else if (group.includes('fat') || group.includes('oil')) {
+      } else if (foodBelongsToCategory(origFood, 'fat_oil') || group.includes('fat') || group.includes('oil')) {
         groupKey = 'fats_oils';
         groupLabelBn = 'স্বাস্থ্যকর ফ্যাট ও তেল';
         groupLabelEn = 'Healthy Fats & Oils';
+      } else if (foodBelongsToCategory(origFood, 'dairy') || group.includes('dairy')) {
+        groupKey = 'dairy';
+        groupLabelBn = 'দুগ্ধজাত ও প্রোবায়োটিক';
+        groupLabelEn = 'Dairy & Probiotics';
+      } else if (
+        foodBelongsToCategory(origFood, 'spice_herb') ||
+        foodBelongsToCategory(origFood, 'condiment') ||
+        foodBelongsToCategory(origFood, 'sweetener') ||
+        foodBelongsToCategory(origFood, 'beverage') ||
+        group.includes('spice') ||
+        group.includes('condiment') ||
+        group.includes('sweetener') ||
+        group.includes('beverage')
+      ) {
+        groupKey = 'spices_beverages';
+        groupLabelBn = 'মসলা, হার্ব ও পানীয়';
+        groupLabelEn = 'Spices, Herbs & Beverages';
       }
 
       result.push({
@@ -1141,11 +1170,16 @@ export function evaluateFastingSafety(
     eating_window_start?: string;
     eating_window_end?: string;
     planned_fasting_hours?: number;
+    decision_status?: string;
   } | undefined,
   medications: R5MedicationRecord[] = [],
-  insulinActive: boolean = false
+  insulinActive: boolean = false,
+  patient?: PatientProfile
 ): FastingSafetyEvaluation {
-  const isFasting = Boolean(fastingSchedule?.is_fasting);
+  const blockedDecision =
+    fastingSchedule?.decision_status === 'fasting_contraindicated' ||
+    fastingSchedule?.decision_status === 'fasting_proposed_draft';
+  const isFasting = Boolean(fastingSchedule?.is_fasting) && !blockedDecision;
   const protocol = (fastingSchedule?.fasting_schedule as any) || (isFasting ? '12_12' : 'none');
 
   let hours = 12;
@@ -1168,8 +1202,8 @@ export function evaluateFastingSafety(
   const warningsEn: string[] = [];
   let isSafe = true;
 
-  // Check for Insulin or Sulfonylurea therapy
-  const secretagogueKeywords = ['glimepiride', 'gliclazide', 'glibenclamide', 'glipizide', 'amaryl', 'comprid', 'diaboral', 'diapro'];
+  // Check for Insulin, Sulfonylurea, Meglitinide, SGLT2i, CKD, Gout, Hypokalemia & Pregnancy
+  const secretagogueKeywords = ['glimepiride', 'gliclazide', 'glibenclamide', 'glipizide', 'repaglinide', 'nateglinide', 'amaryl', 'comprid', 'diaboral', 'diapro'];
   const hasSecretagogue = medications.some(m => {
     const text = `${m.generic_name} ${m.brand_name}`.toLowerCase();
     return secretagogueKeywords.some(k => text.includes(k));
@@ -1179,6 +1213,48 @@ export function evaluateFastingSafety(
     const text = `${m.generic_name} ${m.brand_name}`.toLowerCase();
     return sglt2Keywords.some(k => text.includes(k));
   });
+
+  if (patient) {
+    const effectiveEgfr = patient.labs?.reported_egfr ?? patient.labs?.egfr;
+    const confirmedConds = (patient.confirmed_conditions || []).map(c => c.toLowerCase());
+    const selectedConds = (patient.selected_conditions || []) as string[];
+    const serumK = (patient.labs as any)?.serum_potassium ?? patient.labs?.potassium;
+    const isPregOrLact =
+      patient.population_group === 'pregnancy' ||
+      patient.population_group === 'lactation' ||
+      Boolean(patient.trimester) ||
+      selectedConds.some(c => c.startsWith('pregnancy_') || c.startsWith('lactation_'));
+    if (isPregOrLact) {
+      isSafe = false;
+      warningsBn.push('গর্ভাবস্থা বা স্তন্যদানকালে উপবাস সম্পূর্ণ নিষিদ্ধ।');
+      warningsEn.push('CONTRAINDICATED: Fasting is strictly prohibited in pregnancy and lactation.');
+    }
+    if (
+      (effectiveEgfr !== undefined && effectiveEgfr < 30) ||
+      confirmedConds.some(c => c === 'dialysis' || c === 'esrd' || c === 'ckd_stage_4' || c === 'ckd_stage_5')
+    ) {
+      isSafe = false;
+      warningsBn.push('তীব্র কিডনি অকার্যকারিতা / ডায়ালাইসিসে (eGFR <30) উপবাস সম্পূর্ণ নিষিদ্ধ।');
+      warningsEn.push('CONTRAINDICATED: Severe CKD / Dialysis (eGFR <30) prohibits fasting.');
+    } else if (
+      (selectedConds.includes('ckd_stage_1_3b') || selectedConds.includes('hypertension_ckd') || (effectiveEgfr !== undefined && effectiveEgfr < 60)) &&
+      hours > 14
+    ) {
+      isSafe = false;
+      warningsBn.push('কিডনি রোগে ১৪ ঘণ্টার বেশি উপবাসে পানিশূন্যতার ঝুঁকি থাকায় উপবাস সীমিত রাখুন।');
+      warningsEn.push('CKD CAUTION: Cap fasting at <=14h and maintain clinician-approved hydration.');
+    }
+    if (serumK !== undefined && serumK < 3.5 && hours > 12) {
+      isSafe = false;
+      warningsBn.push(`হাইপোক্যালেমিয়া (K+ ${serumK}): পটাশিয়াম স্বাভাবিক না হওয়া পর্যন্ত ১২ ঘণ্টার বেশি উপবাস ঝুঁকিপূর্ণ।`);
+      warningsEn.push(`HYPOKALEMIA CAUTION (K+ ${serumK}): Cap fasting at <=12h until potassium normalizes.`);
+    }
+    if ((selectedConds.includes('uric_acid_gout') || (patient.labs?.uric_acid ?? 0) > 7.0) && hours > 14) {
+      isSafe = false;
+      warningsBn.push('গাউট/উচ্চ ইউরিক এসিডে দীর্ঘ উপবাসে গিঁটে ব্যথা বাড়তে পারে; ১৪ ঘণ্টার বেশি নয় ও পর্যাপ্ত পানি নিশ্চিত করুন।');
+      warningsEn.push('GOUT CAUTION: Prolonged fasting (>14h) raises urate crystal risk; maintain hydration buffer.');
+    }
+  }
 
   const hasHighRiskHypoTherapy = insulinActive || hasSecretagogue;
 
@@ -1249,9 +1325,14 @@ export function evaluateR6HydrationAndFluidSafety(
   visitId?: string
 ): HydrationAndFluidSafetyResult {
   const selectedConditions = (patient?.selected_conditions || []) as unknown as string[];
+  const confirmedConditions = (patient?.confirmed_conditions || []).map(c => c.toLowerCase());
+  const effectiveEgfr = patient?.labs?.reported_egfr ?? patient?.labs?.egfr;
   const hasFluidSensitiveDiagnosis =
     selectedConditions.includes('ckd_dialysis') ||
-    selectedConditions.includes('heart_failure');
+    selectedConditions.includes('heart_failure') ||
+    selectedConditions.includes('cirrhosis_ascites') ||
+    confirmedConditions.some(c => c === 'dialysis' || c === 'esrd' || c === 'ckd_stage_4' || c === 'ckd_stage_5' || c === 'heart_failure' || c === 'ascites') ||
+    (effectiveEgfr !== undefined && effectiveEgfr < 20);
 
   const protocolAuthForHydration = validateR4ProtocolAuthorization({
     r4Protocol,
@@ -1437,13 +1518,20 @@ export function composeR6Prescription(options: {
     }
   );
 
-  // 4. Fasting Safety
-  const fastingSchedule = weeklyDietPlan?.fasting_schedule || (dietChart[0] as any)?.fasting_schedule;
+  // 4. Fasting Safety (check top-level AND per-day overrides cleanly)
+  const dayActiveFasting = (weeklyDietPlan?.days || [])
+    .map(d => (d as any).fasting_schedule)
+    .find(fs => fs && fs.is_fasting && fs.decision_status !== 'fasting_contraindicated' && fs.decision_status !== 'fasting_proposed_draft');
+  const topFasting = weeklyDietPlan?.fasting_schedule || (dietChart[0] as any)?.fasting_schedule;
+  const topFastingBlocked =
+    topFasting?.decision_status === 'fasting_contraindicated' ||
+    topFasting?.decision_status === 'fasting_proposed_draft';
+  const fastingSchedule = (!topFastingBlocked && topFasting?.is_fasting) ? topFasting : (dayActiveFasting || topFasting);
   const insulinActive = Boolean(
     r5NutritionContract?.nutrient_constraints?.carbohydrate_consistency_required ||
     medications.some(m => m.generic_name.toLowerCase().includes('insulin'))
   );
-  const fastingEvaluation = evaluateFastingSafety(fastingSchedule, medications, insulinActive);
+  const fastingEvaluation = evaluateFastingSafety(fastingSchedule, medications, insulinActive, patient);
 
   // 5. Dynamic Diet Chart Days
   const sourceDays = (weeklyDietPlan?.days && weeklyDietPlan.days.length > 0)
@@ -1458,9 +1546,25 @@ export function composeR6Prescription(options: {
       }];
 
   const formattedDays = sourceDays.map(day => {
+    const dayFs = (day as any).fasting_schedule;
     let fastingBn: string | undefined = undefined;
     let fastingEn: string | undefined = undefined;
-    if (fastingEvaluation.is_fasting_prescribed) {
+    if (dayFs) {
+      const dayBlocked =
+        dayFs.decision_status === 'fasting_contraindicated' ||
+        dayFs.decision_status === 'fasting_proposed_draft' ||
+        !dayFs.is_fasting;
+      if (!dayBlocked) {
+        const start = dayFs.eating_window_start || fastingEvaluation.eating_window_start || '12:00';
+        const end = dayFs.eating_window_end || fastingEvaluation.eating_window_end || '20:00';
+        const hrs = dayFs.planned_fasting_hours || fastingEvaluation.fasting_hours || 16;
+        fastingBn = `খাবার গ্রহণের সময়: ${start} থেকে ${end} (${hrs} ঘণ্টার ফাস্টিং)`;
+        fastingEn = `Eating Window: ${start} – ${end} (${hrs}h Fast)`;
+      } else if (dayFs.decision_status === 'fasting_contraindicated') {
+        fastingBn = 'ক্লিনিক্যাল সুরক্ষা / চক্র পর্যায় অনুযায়ী এই দিনে উপবাস স্থগিত — নিয়মিত খাবার প্রযোজ্য';
+        fastingEn = 'Fasting paused on this date per clinical/cycle safeguard — regular meals scheduled';
+      }
+    } else if (fastingEvaluation.is_fasting_prescribed) {
       fastingBn = `খাবার গ্রহণের সময়: ${fastingEvaluation.eating_window_start} থেকে ${fastingEvaluation.eating_window_end} (${fastingEvaluation.fasting_hours} ঘণ্টার ফাস্টিং)`;
       fastingEn = `Eating Window: ${fastingEvaluation.eating_window_start} – ${fastingEvaluation.eating_window_end} (${fastingEvaluation.fasting_hours}h Fast)`;
     }
@@ -1625,14 +1729,82 @@ export function composeR6Prescription(options: {
       clinical_food_exclusions_en: patient.clinician_disallowed_foods || [],
       fluid_limit_ml: fluidLimit,
       fluid_restriction_active: isFluidRestricted,
-      cooking_oil_rules_bn: isFluidRestricted ? 'পরিমিত রান্নার তেল ব্যবহার করুন।' : 'ব্যক্তিগতভাবে নির্ধারিত নয়',
-      cooking_oil_rules_en: isFluidRestricted ? 'Use measured cooking oil.' : 'Not individually prescribed',
+      cooking_oil_rules_bn: (() => {
+        const prefOil = patient.dietary_preferences?.preferred_oil;
+        if (prefOil === 'desi_ghee') {
+          return 'নির্ধারিত রান্নার ফ্যাট: পরিমিত খাঁটি দেশি গরুর ঘি (তালিকার পরিমাপ অনুযায়ী); ডুবো ভাজা ও বনস্পতি/ডালডা বর্জনীয়।';
+        }
+        if (prefOil === 'olive') {
+          return 'নির্ধারিত রান্নার তেল: অলিভ অয়েল / কোল্ড-প্রেসড ভোজ্য তেল (উচ্চ তাপের ভাজা পরিহার করুন)।';
+        }
+        if (prefOil === 'coconut_oil') {
+          return 'নির্ধারিত রান্নার তেল: পরিমিত খাঁটি নারিকেল তেল (ডুবো ভাজা বর্জনীয়)।';
+        }
+        if (prefOil === 'mustard' || prefOil === 'mustard_oil' || isFluidRestricted) {
+          return 'নির্ধারিত রান্নার তেল: পরিমিত খাঁটি সরিষার তেল; ডুবো ভাজা ও ট্রান্স-ফ্যাট/বনস্পতি সম্পূর্ণ বর্জনীয়।';
+        }
+        return 'ব্যক্তিগতভাবে নির্ধারিত নয়';
+      })(),
+      cooking_oil_rules_en: (() => {
+        const prefOil = patient.dietary_preferences?.preferred_oil;
+        if (prefOil === 'desi_ghee') {
+          return 'Prescribed cooking fat: measured pure Desi Cow Ghee per meal portion; avoid deep-frying & vanaspati.';
+        }
+        if (prefOil === 'olive') {
+          return 'Prescribed cooking oil: olive oil / cold-pressed vegetable oil (avoid high-heat deep frying).';
+        }
+        if (prefOil === 'coconut_oil') {
+          return 'Prescribed cooking oil: measured virgin coconut oil (avoid deep-frying).';
+        }
+        if (prefOil === 'mustard' || prefOil === 'mustard_oil' || isFluidRestricted) {
+          return 'Prescribed cooking oil: measured cold-pressed Mustard Oil; strictly avoid deep-frying and trans-fat/vanaspati.';
+        }
+        return 'Not individually prescribed';
+      })(),
       salt_rules_bn: selectedConditions.some(c => c.includes('hypertension') || c.includes('ckd')) 
         ? 'রান্নায় পরিমিত আয়োডিনযুক্ত লবণ; পাতে বাড়তি লবণ সম্পূর্ণ নিষিদ্ধ।' 
         : 'ব্যক্তিগতভাবে নির্ধারিত নয়',
       salt_rules_en: selectedConditions.some(c => c.includes('hypertension') || c.includes('ckd')) 
         ? 'Strict moderate cooking salt; zero raw table salt.' 
-        : 'Not individually prescribed'
+        : 'Not individually prescribed',
+      medication_food_rules_bn: (() => {
+        const rules: string[] = [];
+        const medTokens = medications.map(m => `${m.generic_name} ${m.brand_name}`.toLowerCase());
+        if (medTokens.some(t => t.includes('warfarin') || t.includes('marevan'))) {
+          rules.push('ওয়ারফারিন (Warfarin) নির্দেশনা: সবুজ শাকসবজি ও ভিটামিন-কে যুক্ত খাবার প্রতিদিন প্রায় সমান পরিমাণে গ্রহণ করুন; হঠাৎ বাড়ানো বা একেবারে বন্ধ করা যাবে না।');
+        }
+        const insulinCtx = analyzeInsulinRegimen(medications);
+        if (insulinCtx.has_insulin) {
+          rules.push(insulinCtx.regimen_context.required_action_summary_bn || 'ইনসুলিন সতর্কতা: ইনসুলিনের সময়ের সাথে খাবারের কার্বোহাইড্রেট মিলিয়ে গ্রহণ করুন এবং কোনো বেলা বাদ দেবেন না।');
+        }
+        const dmRisk = analyzeCombinedDiabetesMedications(medications);
+        if (dmRisk.active_classes.includes('sulfonylurea') || dmRisk.active_classes.includes('meglitinide')) {
+          rules.push('ডায়াবেটিস ওষুধ নির্দেশনা: গ্লিমেপিরাইড/গ্লিক্লাজাইড/মেগলিটিনাইড গ্রহণের পর নির্ধারিত সময়ে অবশ্যই খাবার গ্রহণ করুন।');
+        }
+        (r5NutritionContract?.meal_schedule_rules?.timing_buffers || []).forEach((tb: any) => {
+          if (tb.rule_bn) rules.push(tb.rule_bn);
+        });
+        return Array.from(new Set(rules));
+      })(),
+      medication_food_rules_en: (() => {
+        const rules: string[] = [];
+        const medTokens = medications.map(m => `${m.generic_name} ${m.brand_name}`.toLowerCase());
+        if (medTokens.some(t => t.includes('warfarin') || t.includes('marevan'))) {
+          rules.push('Warfarin Vitamin-K Consistency: Keep daily intake of dark leafy greens / Vitamin-K foods steady day-to-day; avoid sudden surges or complete elimination.');
+        }
+        const insulinCtx = analyzeInsulinRegimen(medications);
+        if (insulinCtx.has_insulin) {
+          rules.push(insulinCtx.regimen_context.required_action_summary_en || 'Insulin Coordination: Time prescribed carbohydrate meals closely with insulin doses and avoid skipping meals.');
+        }
+        const dmRisk = analyzeCombinedDiabetesMedications(medications);
+        if (dmRisk.active_classes.includes('sulfonylurea') || dmRisk.active_classes.includes('meglitinide')) {
+          rules.push('Secretagogue Safety: Never delay or skip scheduled meals after sulfonylurea/meglitinide doses.');
+        }
+        (r5NutritionContract?.meal_schedule_rules?.timing_buffers || []).forEach((tb: any) => {
+          if (tb.rule_en) rules.push(tb.rule_en);
+        });
+        return Array.from(new Set(rules));
+      })()
     },
     seven_food_group_guide: sevenFoodGroupGuide,
     fasting_evaluation: fastingEvaluation,

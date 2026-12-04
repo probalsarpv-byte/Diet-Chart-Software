@@ -15,9 +15,17 @@ import { FoodCategory, FoodItem } from '../../types';
  * (desi_ghee -> cow ghee; default -> cold-pressed mustard/olive/soybean oil).
  */
 export function getPreferredCookingFatKeywords(patient: { dietary_preferences?: { preferred_oil?: string } }): string[] {
-  return patient.dietary_preferences?.preferred_oil === 'desi_ghee'
-    ? ['ghee, cow', 'ghee', 'ঘি']
-    : ['mustard oil', 'mustard', 'olive', 'soybean oil', 'oil', 'তেল'];
+  const oil = patient.dietary_preferences?.preferred_oil;
+  if (oil === 'desi_ghee') {
+    return ['ghee, cow', 'ghee', 'ঘি'];
+  }
+  if (oil === 'olive') {
+    return ['olive oil', 'olive', 'জলপাই', 'অলিভ', 'soybean oil', 'oil', 'তেল'];
+  }
+  if (oil === 'coconut_oil') {
+    return ['coconut oil', 'coconut', 'নারিকেল তেল', 'oil', 'তেল'];
+  }
+  return ['mustard oil', 'mustard', 'olive', 'soybean oil', 'oil', 'তেল'];
 }
 
 /**

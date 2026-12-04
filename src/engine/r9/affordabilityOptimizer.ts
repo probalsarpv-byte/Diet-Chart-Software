@@ -679,6 +679,7 @@ export function computeFlexibleClinicalContextSignature(options: {
     allergies: [...(patient.confirmed_allergies || [])].sort(),
     disallowed: [...(patient.clinician_disallowed_foods || [])].sort(),
     conditions: [...(patient.selected_conditions || [])].sort(),
+    preferredOil: patient.dietary_preferences?.preferred_oil || null,
     meds: [...(patient.active_medications || [])].sort(),
     r5K: r5Nc?.potassium_mg_max ?? null,
     r5Na: r5Nc?.sodium_mg_max ?? null,

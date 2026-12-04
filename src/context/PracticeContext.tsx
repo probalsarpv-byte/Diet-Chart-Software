@@ -1736,9 +1736,51 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, []);
 
+  const invalidateR4OnClinicalChange = useCallback((reason: string) => {
+    setR4Protocol(prevProto => {
+      if (prevProto && (prevProto.is_approved || prevProto.status === 'active')) {
+        const invalidatedProto: R4ProtocolStudioData = {
+          ...prevProto,
+          is_approved: false,
+          status: 'draft',
+          approved_by: undefined,
+          approved_at: undefined,
+          invalidated_at: new Date().toISOString(),
+          previous_approved_version: prevProto.version,
+          approval_notes:
+            (prevProto.approval_notes ? prevProto.approval_notes + ' | ' : '') +
+            `Invalidated due to ${reason}; requires clinician re-evaluation.`,
+          approval_metadata: undefined
+        } as R4ProtocolStudioData;
+        getPracticeRepository().saveLifestylePlan(invalidatedProto).catch(() => {});
+        return invalidatedProto;
+      }
+      return prevProto;
+    });
+  }, []);
+
   // Patient Updates with Assessment Dirty State Tracking & P2 Approval Invalidation
   const updatePatient = useCallback((updates: Partial<PatientProfile>) => {
     invalidateP2Approval('Patient demographics or anthropometrics modified');
+    const r4SensitiveKeys: Array<keyof PatientProfile> = [
+      'population_group',
+      'trimester',
+      'weight_kg',
+      'height_cm',
+      'activity_level',
+      'fluid_prescription',
+      'clinical_safety',
+      'mental_health_safety',
+      'confirmed_allergies',
+      'clinician_disallowed_foods',
+      'selected_conditions',
+      'confirmed_conditions',
+      'fasting_regimen',
+      'menstrual_cycle_profile'
+    ];
+    if (updates && r4SensitiveKeys.some(k => k in updates)) {
+      invalidateR4OnClinicalChange('clinical safety or physiological parameter update');
+    }
     setPatient(prev => {
       const merged = applyCalculations({ ...prev, ...updates });
       return {
@@ -1747,7 +1789,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         assessment_last_updated_at: new Date().toISOString()
       };
     });
-  }, [applyCalculations, invalidateP2Approval]);
+  }, [applyCalculations, invalidateP2Approval, invalidateR4OnClinicalChange]);
 
   const updateLabs = useCallback((labUpdates: Partial<PatientProfile['labs']>) => {
     const sanitizedUpdates: Record<string, any> = {};
@@ -1772,27 +1814,8 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
 
     // R7-D: Safety-relevant laboratory updates invalidate prior approved R4 supplement/lifestyle protocols
-    setR4Protocol(prevProto => {
-      if (prevProto && (prevProto.is_approved || prevProto.status === 'active')) {
-        const invalidatedProto: R4ProtocolStudioData = {
-          ...prevProto,
-          is_approved: false,
-          status: 'draft',
-          approved_by: undefined,
-          approved_at: undefined,
-          invalidated_at: new Date().toISOString(),
-          previous_approved_version: prevProto.version,
-          approval_notes:
-            (prevProto.approval_notes ? prevProto.approval_notes + ' | ' : '') +
-            'Invalidated due to laboratory biomarker modification; requires clinician re-evaluation.',
-          approval_metadata: undefined
-        } as R4ProtocolStudioData;
-        getPracticeRepository().saveLifestylePlan(invalidatedProto).catch(() => {});
-        return invalidatedProto;
-      }
-      return prevProto;
-    });
-  }, [applyCalculations, invalidateP2Approval]);
+    invalidateR4OnClinicalChange('laboratory biomarker modification');
+  }, [applyCalculations, invalidateP2Approval, invalidateR4OnClinicalChange]);
 
   const updateGutProfile = useCallback((gutUpdates: Partial<PatientProfile['gut_profile']>) => {
     invalidateP2Approval('Gastrointestinal profile modified');
@@ -1806,6 +1829,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleCondition = useCallback((id: ClinicalConditionId) => {
     invalidateP2Approval(`Clinical condition toggled: ${id}`);
+    invalidateR4OnClinicalChange(`confirmed clinical diagnosis toggled (${id})`);
     setPatient(prev => {
       const exists = prev.selected_conditions.includes(id);
       const updatedConditions = exists 
@@ -1818,7 +1842,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         assessment_last_updated_at: new Date().toISOString()
       };
     });
-  }, [applyCalculations, invalidateP2Approval]);
+  }, [applyCalculations, invalidateP2Approval, invalidateR4OnClinicalChange]);
 
   const toggleMedication = useCallback((id: string) => {
     invalidateP2Approval(`Active medication changed: ${id}`);
@@ -6072,6 +6096,13 @@ function createTypedPlanningContextFallback(
     const effectiveWeekly = opts?.nextWeeklyPlan !== undefined ? opts.nextWeeklyPlan : selectedClinicalWeeklyPlan;
     const effectiveFlex = opts?.nextFlexibleRx !== undefined ? opts.nextFlexibleRx : activeFlexibleRx;
     const effectiveProto = opts?.nextR4Protocol !== undefined ? opts.nextR4Protocol : r4Protocol;
+    const labAssessmentKey = `shuddho_assessment_${patient.id}_${targetVisitId || 'default_visit'}`;
+    const storedStructuredLabs = safeStorage.getItem<any>(labAssessmentKey)?.labEntries;
+    const effectiveR7LabSummary = evaluateR7LaboratoryIntelligence({
+      patient: effectivePatient,
+      visitId: targetVisitId,
+      structuredEntries: storedStructuredLabs
+    });
 
     const relElig = validateReportReleaseEligibility({
       patient: effectivePatient,
@@ -6089,7 +6120,9 @@ function createTypedPlanningContextFallback(
       r9Config: activeR9Config,
       flexiblePrescription: effectiveFlex,
       patientRecipeHistory,
-      recipeRecoveryRequired
+      recipeRecoveryRequired,
+      r7LabSummary: effectiveR7LabSummary,
+      structuredLabEntries: storedStructuredLabs
     });
 
     if (!relElig.isEligible) {
@@ -6098,6 +6131,14 @@ function createTypedPlanningContextFallback(
         error: relElig.blockingReasons[0] || 'Final prescription release eligibility checks failed.'
       };
     }
+
+    const clinicianName =
+      opts?.clinicianId?.trim() ||
+      currentClinician?.name ||
+      currentClinician?.id ||
+      effectiveWeekly?.approved_by ||
+      effectiveFlex?.approved_by ||
+      '';
 
     const compiledProjection = buildPatientReportProjection({
       patient: effectivePatient,
@@ -6118,16 +6159,11 @@ function createTypedPlanningContextFallback(
       flexiblePrescription: effectiveFlex,
       r9Household: activeHousehold,
       patientRecipeHistory,
-      recipeRecoveryRequired
+      recipeRecoveryRequired,
+      r7LabSummary: effectiveR7LabSummary,
+      structuredLabEntries: storedStructuredLabs,
+      finalApprovalClinicianName: clinicianName || undefined
     });
-
-    const clinicianName =
-      opts?.clinicianId?.trim() ||
-      currentClinician?.name ||
-      currentClinician?.id ||
-      effectiveWeekly?.approved_by ||
-      effectiveFlex?.approved_by ||
-      'Clinician';
 
     const recorded = recordFinalPrescriptionApprovalSnapshot({
       storage: safeStorage,
@@ -6146,6 +6182,7 @@ function createTypedPlanningContextFallback(
       medications: r5Medications,
       r5Contract: r5NutritionContract,
       r9Config: activeR9Config,
+      r7LabSummary: effectiveR7LabSummary,
       patientRecipeHistory,
       releaseEligibility: relElig,
       compiledPatientProjection: compiledProjection
