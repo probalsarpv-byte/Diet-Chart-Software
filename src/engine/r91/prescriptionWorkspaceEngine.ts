@@ -113,7 +113,8 @@ function canonicalize(value: unknown): string {
 }
 
 function canonicalFingerprint(value: unknown): string {
-  const input = canonicalize(value);
+  const serialized = JSON.parse(JSON.stringify(value ?? null));
+  const input = canonicalize(serialized);
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
