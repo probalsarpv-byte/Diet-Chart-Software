@@ -424,7 +424,7 @@ export function resolveConflicts(
         !medGenericNorm.includes('simvastatin') &&
         !medGenericNorm.includes('lovastatin');
 
-      for (const inter of med.food_interactions) {
+      for (const inter of (med.food_interactions || [])) {
         const target = norm(inter.food_or_group);
         let matches = false;
         if (target.includes('grapefruit') && (foodText.includes('grapefruit') || foodText.includes('বাতাবি') || foodText.includes('জাম্বুরা'))) {

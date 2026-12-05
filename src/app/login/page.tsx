@@ -328,7 +328,7 @@ function LoginPageContent() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-800/80 py-4 px-6 text-center text-[11px] text-slate-600">
+      <footer suppressHydrationWarning className="border-t border-slate-800/80 py-4 px-6 text-center text-[11px] text-slate-600">
         SHUDDHO Clinical Intelligence Platform © {new Date().getFullYear()} • Dual Cloudflare & Supabase Architecture
       </footer>
     </div>
