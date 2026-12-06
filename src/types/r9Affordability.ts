@@ -562,6 +562,8 @@ export interface R9ReportInclusionFlags {
 export interface R9PatientVisitConfig {
   patient_id: string;
   visit_id: string;
+  workspace_id?: string;
+  authoring_mode?: 'automatic' | 'manual_assisted' | 'hybrid';
   plan_id?: string;
   clinician_id?: string;
   config_version: number;
@@ -634,6 +636,8 @@ export interface R9FlexiblePrescriptionSnapshot {
   prescription_id: string;
   patient_id: string;
   visit_id: string;
+  workspace_id?: string;
+  authoring_mode?: 'automatic' | 'manual_assisted' | 'hybrid';
   version: number;
   status: 'draft' | 'approved' | 'requires_review';
   is_approved: boolean;

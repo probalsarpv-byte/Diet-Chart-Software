@@ -41,11 +41,27 @@
 
 ### B01 / F01 — Residual Atomic Persistence Safeguards
 - **Task ID:** B01 / F01
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** `prescriptionWorkspaceEngine.ts` had transaction journals and commit markers, but needed full rollback content read-back verification, malformed journal guards, orphaned commit marker handling, unresolved recovery propagation across load/switch/select, stale container overwrite protection, and `cleanup_pending` status reporting.
+- **Verified root cause:** `recoverInterruptedWorkspaceWrite` returned early when journal was absent without checking orphaned commit markers, `loadOrMigrateVisitWorkspace` did not propagate `recovery.unresolved`, `rollbackDurably` did not verify restored content, and `saveWorkspaceRecordDurably` did not check whether a newer verified container existed on storage.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `src/types/index.ts`, `src/engine/r91/prescriptionWorkspaceEngine.ts`, `test/r91_workspace_persistence.test.ts`
+- **Clinical evidence / technical rationale:** Added `unresolved_recovery` / `unresolved_recovery_reason` on `VisitPrescriptionWorkspace`, `cleanup_pending` on `WorkspaceSaveResult`, malformed journal & orphaned commit marker guards, verified rollback read-back, stale container rejection + newer sibling preservation, and load/switch/select blocking on unresolved recovery. Note: browser `localStorage` provides best-effort read-back verification rather than multi-connection DB ACID.
+- **Tests executed:** `npx tsc --noEmit`, `node --import tsx --test test/r91_workspace_persistence.test.ts`
+- **Actual results:** `tsc --noEmit` PASS; `r91_workspace_persistence.test.ts` 11/11 PASS (0 fail).
+- **Remaining limitations:** Local `safeStorage` (`localStorage`) single-browser persistence pending Stage M Supabase deployment.
+- **Commit SHA:** Pending Stage B commit
 
 ### B02 / F02 — Independent Flexible Prescription Workspaces
 - **Task ID:** B02 / F02
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** `PracticeContext.tsx` keyed `activeR9ConfigKey` and `flexibleRxMap` only by `${patientId}__${visitId}`, causing Flexible Prescription and R9Config (`prescription_mode`) to leak across `automatic`, `manual_assisted`, and `hybrid` authoring workspaces, and `patientRecipeHistory` lacked visit/workspace filtering.
+- **Verified root cause:** Shared `${patientId}__${visitId}` key instead of canonical `${patientId}__${visitId}__${workspaceId}`, plus `Object.values(flexibleRxMap).find(...)` in `approveWeeklyDietPlanAction` and un-scoped `patientRecipeHistory`.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `src/types/r9Affordability.ts`, `src/types/r9RecipeIntelligence.ts`, `src/context/PracticeContext.tsx`
+- **Clinical evidence / technical rationale:** Scoped `activeR9ConfigKey`, `shuddho_flexible_rx`, `shuddho_r9_configs`, and `patientRecipeHistory` by `${patientId}__${visitId}__${workspaceId}`; added non-destructive legacy fallback that never duplicates a legacy FlexibleRx into multiple workspaces; separated `selectedClinicalR9Config` / `selectedClinicalFlexibleRx` from the currently edited workspace.
+- **Tests executed:** `npx tsc --noEmit`, `node --import tsx --test test/r91_workspace_persistence.test.ts`
+- **Actual results:** `tsc --noEmit` PASS; `r91_workspace_persistence.test.ts` 11/11 PASS (0 fail).
+- **Remaining limitations:** Browser E2E verification of Flexible workspace switching scheduled in Stage L03.
+- **Commit SHA:** Pending Stage B commit
 
 ### C01–C04 / F03 — Final Prescription Governance & Immutable Revisions
 - **Task ID:** C01–C04 / F03

@@ -76,6 +76,7 @@ export interface WorkspaceSaveResult {
   success: boolean;
   container: VisitPrescriptionWorkspace;
   record?: PrescriptionWorkspaceRecord;
+  cleanup_pending?: boolean;
   error?: string;
 }
 
@@ -225,13 +226,40 @@ export function recoverInterruptedWorkspaceWrite(
 ): { recovered: boolean; discardedIncomplete: boolean; unresolved: boolean } {
   const effectiveVisitId = visitId || 'default_visit';
   const journalKey = getWorkspaceJournalKey(patientId, effectiveVisitId);
-  const journal = storage.getItem<WorkspaceTxJournal>(journalKey);
-  if (!journal || journal.patient_id !== patientId || journal.visit_id !== effectiveVisitId) {
-    return { recovered: false, discardedIncomplete: false, unresolved: false };
-  }
-
   const containerKey = getVisitWorkspaceContainerKey(patientId, effectiveVisitId);
   const markerKey = getWorkspaceCommitMarkerKey(patientId, effectiveVisitId);
+  const journal = storage.getItem<WorkspaceTxJournal>(journalKey);
+  if (!journal) {
+    // Check for orphaned commit marker when journal is absent
+    const orphanMarker = storage.getItem<WorkspaceCommitMarker>(markerKey);
+    if (!orphanMarker) {
+      return { recovered: false, discardedIncomplete: false, unresolved: false };
+    }
+    if (typeof orphanMarker !== 'object'
+      || orphanMarker.patient_id !== patientId
+      || orphanMarker.visit_id !== effectiveVisitId
+      || !orphanMarker.container_fingerprint) {
+      return { recovered: false, discardedIncomplete: false, unresolved: true };
+    }
+    const existingCont = storage.getItem<VisitPrescriptionWorkspace>(containerKey);
+    if (existingCont && canonicalFingerprint(existingCont) === orphanMarker.container_fingerprint) {
+      storage.removeItem?.(markerKey);
+      return { recovered: false, discardedIncomplete: false, unresolved: storage.getItem(markerKey) !== null };
+    }
+    return { recovered: false, discardedIncomplete: false, unresolved: true };
+  }
+  if (typeof journal !== 'object'
+    || !journal.tx_id
+    || !journal.mode
+    || !journal.plan
+    || typeof journal.plan !== 'object'
+    || !journal.container
+    || typeof journal.container !== 'object') {
+    return { recovered: false, discardedIncomplete: false, unresolved: true };
+  }
+  if (journal.patient_id !== patientId || journal.visit_id !== effectiveVisitId) {
+    return { recovered: false, discardedIncomplete: false, unresolved: false };
+  }
 
   // A recovery journal is only authoritative when every key it references is strictly
   // scoped to the same (patient, visit, workspace) triple. A journal that violates those
@@ -304,13 +332,20 @@ export function loadOrMigrateVisitWorkspace(
   storage: WorkspaceStorageLike = safeStorage
 ): VisitPrescriptionWorkspace {
   const effectiveVisitId = visitId || 'default_visit';
-  recoverInterruptedWorkspaceWrite(patientId, effectiveVisitId, storage);
+  const recovery = recoverInterruptedWorkspaceWrite(patientId, effectiveVisitId, storage);
 
   const containerKey = getVisitWorkspaceContainerKey(patientId, effectiveVisitId);
   const existing = storage.getItem<VisitPrescriptionWorkspace>(containerKey);
   if (existing && verifyContainerScope(existing, patientId, effectiveVisitId)) {
     // A container record is authoritative only when every scoped plan independently verifies.
     const hydrated: VisitPrescriptionWorkspace = deepClone(existing);
+    if (recovery.unresolved) {
+      hydrated.unresolved_recovery = true;
+      hydrated.unresolved_recovery_reason = 'Interrupted or malformed workspace transaction requires resolution before writes or release.';
+    } else {
+      delete hydrated.unresolved_recovery;
+      delete hydrated.unresolved_recovery_reason;
+    }
     (['automatic', 'manual_assisted', 'hybrid'] as ClinicalAuthoringMode[]).forEach(m => {
       const rec = hydrated.workspaces[m];
       if (!rec || !verifyPrescriptionRecordScope(rec, patientId, effectiveVisitId, m)) {
@@ -535,6 +570,27 @@ export function saveWorkspaceRecordDurably(
   const previousPlan = storage.getItem<WeeklyDietPlan>(scopedKey);
   const previousContainer = storage.getItem<VisitPrescriptionWorkspace>(containerKey);
 
+  // Prevent a stale in-memory container from overwriting a newer verified transaction
+  if (previousContainer && verifyContainerScope(previousContainer, patientId, visitId)) {
+    const prevModeSaved = previousContainer.workspaces[mode]?.last_saved_at;
+    const memModeSaved = container.workspaces[mode]?.last_saved_at;
+    if (prevModeSaved && (!memModeSaved || prevModeSaved > memModeSaved) && !options.clinicianModified) {
+      return {
+        success: false,
+        container: previousContainer,
+        error: 'Stale workspace container cannot overwrite a newer verified transaction.'
+      };
+    }
+    (['automatic', 'manual_assisted', 'hybrid'] as ClinicalAuthoringMode[]).forEach(sibling => {
+      if (sibling === mode) return;
+      const prevSib = previousContainer.workspaces[sibling];
+      const memSib = nextContainer.workspaces[sibling];
+      if (prevSib && (!memSib || (prevSib.last_saved_at && memSib.last_saved_at && prevSib.last_saved_at > memSib.last_saved_at))) {
+        nextContainer.workspaces[sibling] = deepClone(prevSib);
+      }
+    });
+  }
+
   const txJournal: WorkspaceTxJournal = {
     tx_id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     phase: 'preparing',
@@ -551,23 +607,38 @@ export function saveWorkspaceRecordDurably(
     started_at: now
   };
 
-  const rollbackDurably = (): void => {
+  const rollbackDurably = (): boolean => {
+    let rollbackVerified = true;
     if (previousPlan) {
-      storage.setItem(scopedKey, previousPlan);
+      const ok = storage.setItem(scopedKey, previousPlan);
+      const rb = ok ? storage.getItem<WeeklyDietPlan>(scopedKey) : null;
+      if (!ok || !rb || canonicalFingerprint(rb) !== canonicalFingerprint(previousPlan)) {
+        rollbackVerified = false;
+      }
     } else {
       storage.removeItem?.(scopedKey);
+      if (storage.getItem(scopedKey) !== null) rollbackVerified = false;
     }
     if (previousContainer) {
-      storage.setItem(containerKey, previousContainer);
+      const ok = storage.setItem(containerKey, previousContainer);
+      const rb = ok ? storage.getItem<VisitPrescriptionWorkspace>(containerKey) : null;
+      if (!ok || !rb || canonicalFingerprint(rb) !== canonicalFingerprint(previousContainer)) {
+        rollbackVerified = false;
+      }
     } else {
       storage.removeItem?.(containerKey);
+      if (storage.getItem(containerKey) !== null) rollbackVerified = false;
     }
     storage.removeItem?.(journalKey);
     storage.removeItem?.(markerKey);
+    if (storage.getItem(journalKey) !== null || storage.getItem(markerKey) !== null) {
+      rollbackVerified = false;
+    }
+    return rollbackVerified;
   };
 
   const failWithPreservedMemory = (errMsg: string): WorkspaceSaveResult => {
-    rollbackDurably();
+    const rollbackOk = rollbackDurably();
     const errRecord: PrescriptionWorkspaceRecord = {
       ...nextRecord,
       status: 'persistence_error',
@@ -576,6 +647,8 @@ export function saveWorkspaceRecordDurably(
     };
     const errContainer: VisitPrescriptionWorkspace = {
       ...deepClone(container),
+      unresolved_recovery: rollbackOk ? container.unresolved_recovery : true,
+      unresolved_recovery_reason: rollbackOk ? container.unresolved_recovery_reason : 'Rollback verification or partial transaction cleanup failed.',
       workspaces: {
         ...deepClone(container.workspaces),
         [mode]: errRecord
@@ -692,12 +765,11 @@ export function saveWorkspaceRecordDurably(
   // Phase 4: Cleanup is verification-driven. An unresolved marker remains recoverable.
   storage.removeItem?.(journalKey);
   storage.removeItem?.(markerKey);
-  if (storage.getItem(journalKey) !== null || storage.getItem(markerKey) !== null) {
-    // Commit is complete and fully read-back verified. Cleanup failure remains recoverable,
-    // while the in-memory/container state and scoped plan stay committed.
-    return { success: true, container: nextContainer, record: nextRecord };
+  const cleanupPending = storage.getItem(journalKey) !== null || storage.getItem(markerKey) !== null;
+  if (cleanupPending) {
+    return { success: true, container: nextContainer, record: nextRecord, cleanup_pending: true };
   }
-  return { success: true, container: nextContainer, record: nextRecord };
+  return { success: true, container: nextContainer, record: nextRecord, cleanup_pending: false };
 }
 
 /**
@@ -713,6 +785,16 @@ export function switchVisitWorkspaceMode(
   } = {},
   storage: WorkspaceStorageLike = safeStorage
 ): WorkspaceSwitchResult {
+  if (container.unresolved_recovery) {
+    return {
+      success: false,
+      abortedSwitch: true,
+      container,
+      activePlan: container.workspaces[container.active_authoring_mode]?.plan || null,
+      needsInitialization: false,
+      error: container.unresolved_recovery_reason || 'Unresolved workspace recovery blocks mode switching.'
+    };
+  }
   const currentMode = container.active_authoring_mode;
   let workingContainer = deepClone(container);
 
@@ -1018,6 +1100,13 @@ export function selectPrescriptionWorkspace(
   mode: ClinicalAuthoringMode,
   storage: WorkspaceStorageLike = safeStorage
 ): { success: boolean; container: VisitPrescriptionWorkspace; error?: string } {
+  if (container.unresolved_recovery) {
+    return {
+      success: false,
+      container,
+      error: container.unresolved_recovery_reason || 'Unresolved workspace recovery blocks prescription selection.'
+    };
+  }
   const rec = container.workspaces[mode];
   if (!rec) {
     return { success: false, container, error: `Workspace "${mode}" has not been created yet.` };

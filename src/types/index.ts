@@ -954,6 +954,8 @@ export interface VisitPrescriptionWorkspace {
   schema_version: number;
   updated_at: string;
   migrated_from_legacy_key?: string;
+  unresolved_recovery?: boolean;
+  unresolved_recovery_reason?: string;
 }
 
 export interface DailyTimelineItem {

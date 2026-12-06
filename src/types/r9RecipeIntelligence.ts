@@ -69,6 +69,7 @@ export interface R9PatientRecipeRecord {
   history_id: string;
   patient_id: string;
   visit_id: string;
+  workspace_id?: string;
   plan_id?: string;
   plan_version?: number;
   source_diet_signature: string;

@@ -158,6 +158,7 @@ import {
   initializeHybridWorkspace as initializeHybridWorkspaceRecord,
   initializeManualAssistedWorkspace,
   loadOrMigrateVisitWorkspace,
+  getWorkspaceIdForMode,
   markAllWorkspacesStaleOnClinicalChange,
   recoverPreviousWorkspaceRevision,
   saveWorkspaceRecordDurably,
@@ -2320,12 +2321,16 @@ function createTypedPlanningContextFallback(
       return updated;
     });
     const activeVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || 'default_visit';
-    const r9Key = `${patient?.id || 'default'}__${activeVisitId}`;
+    const activeWsId = weeklyDietPlan?.workspace_id || getWorkspaceIdForMode(patient?.id || 'default', activeVisitId, dietAuthoringMode);
+    const r9Key = `${patient?.id || 'default'}__${activeVisitId}__${activeWsId}`;
+    const legacyR9Key = `${patient?.id || 'default'}__${activeVisitId}`;
     const baseConfigs = safeStorage.getItem<Record<string, R9PatientVisitConfig>>('shuddho_r9_configs') || r9ConfigsMap;
-    const existingCfg = baseConfigs[r9Key];
+    const existingCfg = baseConfigs[r9Key] || (!visitWorkspaceRef.current?.workspaces || Object.keys(visitWorkspaceRef.current.workspaces).length <= 1 ? baseConfigs[legacyR9Key] : undefined);
     if (existingCfg && existingCfg.prescription_mode !== mode) {
       const updatedCfg: R9PatientVisitConfig = {
         ...existingCfg,
+        workspace_id: activeWsId,
+        authoring_mode: dietAuthoringMode,
         prescription_mode: mode,
         enable_r9_intelligence: mode !== 'structured' ? true : existingCfg.enable_r9_intelligence,
         report_sections: {
@@ -2339,7 +2344,7 @@ function createTypedPlanningContextFallback(
       safeStorage.setItem('shuddho_r9_configs', updatedMap);
       setR9ConfigsMap(updatedMap);
     }
-  }, [persistWeeklyPlan, patient?.id, patient?.current_visit_id, currentVisit, r9ConfigsMap]);
+  }, [persistWeeklyPlan, patient?.id, patient?.current_visit_id, currentVisit, r9ConfigsMap, weeklyDietPlan?.workspace_id, dietAuthoringMode]);
 
   const regenerateDay = useCallback((dayNumber: number, preserveLocks: boolean = true): WeeklyDietPlan | null => {
     if (!weeklyDietPlan || !patient?.id) return null;
@@ -3181,7 +3186,7 @@ function createTypedPlanningContextFallback(
       previousPlanVersion,
       approvedPlan,
       patient,
-      flexiblePrescription: Object.values(flexibleRxMap).find(fx => fx.patient_id === patient.id && fx.visit_id === targetVisitId) || null,
+      flexiblePrescription: flexibleRxMap[`${patient.id}__${targetVisitId}__${approvedPlan.workspace_id || getWorkspaceIdForMode(patient.id, targetVisitId, activeMode)}`] || null,
       r5Contract: r5NutritionContract,
       r7LabSummary: r7ForApproval,
       trafficLight,
@@ -3721,13 +3726,40 @@ function createTypedPlanningContextFallback(
     }));
   }, [foodMap, weeklyDietPlan, activeDayNumber, updateDayMealItemRawGrams]);
 
-  const activeR9ConfigKey = `${patient?.id || 'default'}__${currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || 'default_visit'}`;
+  const activeR9VisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || 'default_visit';
+  const activeR9WorkspaceId = weeklyDietPlan?.workspace_id || getWorkspaceIdForMode(patient?.id || 'default', activeR9VisitId, dietAuthoringMode);
+  const legacyR9ConfigKey = `${patient?.id || 'default'}__${activeR9VisitId}`;
+  const activeR9ConfigKey = `${patient?.id || 'default'}__${activeR9VisitId}__${activeR9WorkspaceId}`;
+  const selectedR9WorkspaceId = useMemo(() => {
+    const curWs = visitWorkspaceRef.current;
+    const selMode = curWs?.selected_authoring_mode;
+    if (selMode && curWs?.workspaces?.[selMode]) {
+      return curWs.workspaces[selMode]!.workspace_id;
+    }
+    return activeR9WorkspaceId;
+  }, [activeR9WorkspaceId, dietAuthoringMode, weeklyDietPlan?.workspace_id]);
+  const selectedR9ConfigKey = `${patient?.id || 'default'}__${activeR9VisitId}__${selectedR9WorkspaceId}`;
+
   const activeR9Config: R9PatientVisitConfig = useMemo(() => {
     const existing = r9ConfigsMap[activeR9ConfigKey];
     if (existing) return existing;
+    const legacy = r9ConfigsMap[legacyR9ConfigKey];
+    const curWs = visitWorkspaceRef.current;
+    const wsCount = Object.keys(curWs?.workspaces || {}).length;
+    const isLegacyOwner = Boolean(
+      legacy &&
+      (!legacy.workspace_id || legacy.workspace_id === activeR9WorkspaceId) &&
+      (wsCount <= 1 || dietAuthoringMode === (curWs?.active_authoring_mode || 'automatic')) &&
+      (!legacy.plan_id || !weeklyDietPlan?.plan_id || legacy.plan_id === weeklyDietPlan.plan_id)
+    );
+    if (isLegacyOwner && legacy) {
+      return { ...legacy, workspace_id: activeR9WorkspaceId, authoring_mode: dietAuthoringMode };
+    }
     return {
       patient_id: patient?.id || 'default',
-      visit_id: currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || 'default_visit',
+      visit_id: activeR9VisitId,
+      workspace_id: activeR9WorkspaceId,
+      authoring_mode: dietAuthoringMode,
       plan_id: weeklyDietPlan?.plan_id,
       clinician_id: currentClinician?.name,
       config_version: 1,
@@ -3761,11 +3793,33 @@ function createTypedPlanningContextFallback(
       created_at: '2026-11-28T00:00:00Z',
       updated_at: '2026-11-28T00:00:00Z',
     };
-  }, [r9ConfigsMap, activeR9ConfigKey, patient?.id, currentVisit?.visit_id, currentVisit?.id, patient?.current_visit_id, weeklyDietPlan?.plan_id, currentClinician?.name]);
+  }, [r9ConfigsMap, activeR9ConfigKey, legacyR9ConfigKey, activeR9WorkspaceId, activeR9VisitId, dietAuthoringMode, patient?.id, weeklyDietPlan?.plan_id, currentClinician?.name]);
 
   const activeFlexibleRx = useMemo<R9FlexiblePrescriptionSnapshot | null>(() => {
-    return flexibleRxMap[activeR9ConfigKey] || null;
-  }, [flexibleRxMap, activeR9ConfigKey]);
+    const scoped = flexibleRxMap[activeR9ConfigKey];
+    if (scoped) return scoped;
+    const legacy = flexibleRxMap[legacyR9ConfigKey];
+    if (!legacy) return null;
+    // Non-destructive legacy fallback: never duplicate one legacy Flexible Rx into multiple workspaces
+    const curWs = visitWorkspaceRef.current;
+    const wsCount = Object.keys(curWs?.workspaces || {}).length;
+    const matchesPlan = Boolean(legacy.source_plan_id && weeklyDietPlan?.plan_id && legacy.source_plan_id === weeklyDietPlan.plan_id);
+    const unambiguousSingleWs = !legacy.source_plan_id && wsCount <= 1 && dietAuthoringMode === 'automatic';
+    if (matchesPlan || unambiguousSingleWs) {
+      return { ...legacy, workspace_id: activeR9WorkspaceId, authoring_mode: dietAuthoringMode };
+    }
+    return null;
+  }, [flexibleRxMap, activeR9ConfigKey, legacyR9ConfigKey, weeklyDietPlan?.plan_id, dietAuthoringMode, activeR9WorkspaceId]);
+
+  const selectedClinicalR9Config: R9PatientVisitConfig = useMemo(() => {
+    if (selectedR9ConfigKey === activeR9ConfigKey) return activeR9Config;
+    return r9ConfigsMap[selectedR9ConfigKey] || activeR9Config;
+  }, [selectedR9ConfigKey, activeR9ConfigKey, r9ConfigsMap, activeR9Config]);
+
+  const selectedClinicalFlexibleRx = useMemo<R9FlexiblePrescriptionSnapshot | null>(() => {
+    if (selectedR9ConfigKey === activeR9ConfigKey) return activeFlexibleRx;
+    return flexibleRxMap[selectedR9ConfigKey] || null;
+  }, [selectedR9ConfigKey, activeR9ConfigKey, activeFlexibleRx, flexibleRxMap]);
 
   const invalidateFlexibleRx = useCallback((reason: string) => {
     const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
@@ -3822,13 +3876,18 @@ function createTypedPlanningContextFallback(
       existingVersion: activeFlexibleRx?.version || 0,
       foodPool: allFoods,
     });
+    const scopedDraft: R9FlexiblePrescriptionSnapshot = {
+      ...draft,
+      workspace_id: activeR9WorkspaceId,
+      authoring_mode: dietAuthoringMode
+    };
     const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
-    const updated = { ...baseMap, [activeR9ConfigKey]: draft };
+    const updated = { ...baseMap, [activeR9ConfigKey]: scopedDraft };
     if (safeStorage.setItem('shuddho_flexible_rx', updated)) {
       setFlexibleRxMap(updated);
     }
-    return draft;
-  }, [patient, currentVisit, getStoredAssessmentLabsForVisit, activeR9Config, weeklyDietPlan, trafficLight, r5NutritionContract, r9PriceSnapshot, activeFlexibleRx?.version, allFoods, flexibleRxMap, activeR9ConfigKey]);
+    return scopedDraft;
+  }, [patient, currentVisit, getStoredAssessmentLabsForVisit, activeR9Config, weeklyDietPlan, trafficLight, r5NutritionContract, r9PriceSnapshot, activeFlexibleRx?.version, allFoods, flexibleRxMap, activeR9ConfigKey, activeR9WorkspaceId, dietAuthoringMode]);
 
   const liveFlexibleContextSignature = useMemo(() => {
     if (!patient?.id) return '';
@@ -3900,17 +3959,22 @@ function createTypedPlanningContextFallback(
       return res;
     }
     const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
-    const nextMap = { ...baseMap, [activeR9ConfigKey]: res.approved };
+    const scopedApproved: R9FlexiblePrescriptionSnapshot = {
+      ...res.approved,
+      workspace_id: activeR9WorkspaceId,
+      authoring_mode: dietAuthoringMode
+    };
+    const nextMap = { ...baseMap, [activeR9ConfigKey]: scopedApproved };
     if (!safeStorage.setItem('shuddho_flexible_rx', nextMap)) {
       return { ok: false, code: 'validation_failed', reason: 'Local persistence verification failed while saving Flexible Prescription.' };
     }
     setFlexibleRxMap(nextMap);
     sealFinalSnapshotRef.current?.({
       clinicianId: effectiveClinician,
-      nextFlexibleRx: res.approved
+      nextFlexibleRx: scopedApproved
     });
-    return res;
-  }, [currentClinician, activeFlexibleRx, generateFlexibleRxDraft, patient, currentVisit, getStoredAssessmentLabsForVisit, r5NutritionContract, weeklyDietPlan, allFoods, flexibleRxMap, activeR9ConfigKey]);
+    return { ...res, approved: scopedApproved };
+  }, [currentClinician, activeFlexibleRx, generateFlexibleRxDraft, patient, currentVisit, getStoredAssessmentLabsForVisit, r5NutritionContract, weeklyDietPlan, allFoods, flexibleRxMap, activeR9ConfigKey, activeR9WorkspaceId, dietAuthoringMode]);
 
   const updateR9Config = useCallback((patch: Partial<R9PatientVisitConfig>) => {
     const modeChanged =
@@ -3922,6 +3986,8 @@ function createTypedPlanningContextFallback(
     const nextConfig: R9PatientVisitConfig = {
       ...activeR9Config,
       ...patch,
+      workspace_id: activeR9WorkspaceId,
+      authoring_mode: dietAuthoringMode,
       report_sections: {
         ...activeR9Config.report_sections,
         ...defaultFlexGuidePatch,
@@ -4059,8 +4125,12 @@ function createTypedPlanningContextFallback(
   }, [activeR9ConfigKey]);
 
   const patientRecipeHistory = useMemo(
-    () => allRecipeHistory.filter(r => r.patient_id === patient?.id),
-    [allRecipeHistory, patient?.id]
+    () => allRecipeHistory.filter(r =>
+      r.patient_id === patient?.id &&
+      (!r.visit_id || r.visit_id === activeR9VisitId) &&
+      (!r.workspace_id || r.workspace_id === activeR9WorkspaceId)
+    ),
+    [allRecipeHistory, patient?.id, activeR9VisitId, activeR9WorkspaceId]
   );
 
   const customRecipes = useMemo(
@@ -4192,6 +4262,7 @@ function createTypedPlanningContextFallback(
     const upserted = upsertPatientRecipeRecord(allRecipeHistory, {
       patient_id: patient.id,
       visit_id: visitId,
+      workspace_id: resultingPlan.workspace_id || activeR9WorkspaceId,
       plan_id: resultingPlan.plan_id,
       plan_version: resultingPlan.version,
       source_diet_signature: sig,
@@ -6094,7 +6165,8 @@ function createTypedPlanningContextFallback(
     const effectiveDietDirty = opts?.nextWeeklyPlan ? false : isDietPlanDirty;
     const effectiveProtoDirty = opts?.nextR4Protocol ? false : isR4ProtocolDirty;
     const effectiveWeekly = opts?.nextWeeklyPlan !== undefined ? opts.nextWeeklyPlan : selectedClinicalWeeklyPlan;
-    const effectiveFlex = opts?.nextFlexibleRx !== undefined ? opts.nextFlexibleRx : activeFlexibleRx;
+    const effectiveFlex = opts?.nextFlexibleRx !== undefined ? opts.nextFlexibleRx : selectedClinicalFlexibleRx;
+    const effectiveR9Cfg = selectedClinicalR9Config;
     const effectiveProto = opts?.nextR4Protocol !== undefined ? opts.nextR4Protocol : r4Protocol;
     const labAssessmentKey = `shuddho_assessment_${patient.id}_${targetVisitId || 'default_visit'}`;
     const storedStructuredLabs = safeStorage.getItem<any>(labAssessmentKey)?.labEntries;
@@ -6117,7 +6189,7 @@ function createTypedPlanningContextFallback(
       r4Protocol: effectiveProto,
       supplements: candidateSupplements,
       isR4ProtocolDirty: effectiveProtoDirty,
-      r9Config: activeR9Config,
+      r9Config: effectiveR9Cfg,
       flexiblePrescription: effectiveFlex,
       patientRecipeHistory,
       recipeRecoveryRequired,

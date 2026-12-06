@@ -657,4 +657,53 @@ describe('R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09
     assert.strictEqual(reloadedWs.sections.supplements?.manual_assisted?.data.length, 1);
     assert.strictEqual(reloadedWs.sections.supplements?.manual_assisted?.data[0].generic_nutrient, 'Vitamin D3 (Manual Test)');
   });
+
+  it('B01: Malformed journal, orphaned commit marker, stale container protection, and unresolved recovery propagation', () => {
+    const storage = new InMemoryTestStorage();
+    const pt = makePatient('pt_b01_edge', 'vis_b01_edge');
+    const traffic = resolveConflicts(allFoods, pt.selected_conditions, [], pt.confirmed_allergies);
+    let container = loadOrMigrateVisitWorkspace(pt.id, 'vis_b01_edge', null, storage);
+    const autoBase = generateWeeklyDietPlan(pt, allFoods, traffic, makeP3(pt, 'vis_b01_edge'));
+    const save1 = saveWorkspaceRecordDurably(container, 'automatic', autoBase, {}, storage);
+    assert.strictEqual(save1.success, true);
+    assert.strictEqual(save1.cleanup_pending, false);
+    const staleContainer = JSON.parse(JSON.stringify(save1.container));
+    container = save1.container;
+
+    // 1. Newer save on automatic makes staleContainer outdated
+    const newerPlan = { ...autoBase, version: autoBase.version + 1 };
+    const save2 = saveWorkspaceRecordDurably(container, 'automatic', newerPlan, { clinicianModified: true }, storage);
+    assert.strictEqual(save2.success, true);
+    const staleOverwrite = saveWorkspaceRecordDurably(staleContainer, 'automatic', autoBase, {}, storage);
+    assert.strictEqual(staleOverwrite.success, false, 'Stale container must not overwrite newer verified save');
+
+    // 2. Orphaned commit marker with unapplied fingerprint flags unresolved
+    const markerKey = getWorkspaceCommitMarkerKey(pt.id, 'vis_b01_edge');
+    storage.setItem(markerKey, {
+      tx_id: 'tx_orphan',
+      patient_id: pt.id,
+      visit_id: 'vis_b01_edge',
+      mode: 'automatic',
+      workspace_id: container.workspaces.automatic!.workspace_id,
+      plan_key: 'k1',
+      container_key: 'c1',
+      plan_fingerprint: 'fp1',
+      container_fingerprint: 'unmatched_fp',
+      committed_at: new Date().toISOString()
+    });
+    const orphanLoad = loadOrMigrateVisitWorkspace(pt.id, 'vis_b01_edge', null, storage);
+    assert.strictEqual(orphanLoad.unresolved_recovery, true, 'Orphaned unmatched commit marker must propagate unresolved_recovery');
+    const blockedSwitch = switchVisitWorkspaceMode(orphanLoad, 'manual_assisted', {}, storage);
+    assert.strictEqual(blockedSwitch.success, false, 'Unresolved recovery must block mode switching');
+    const blockedSelect = selectPrescriptionWorkspace(orphanLoad, 'automatic', storage);
+    assert.strictEqual(blockedSelect.success, false, 'Unresolved recovery must block workspace selection');
+    storage.removeItem(markerKey);
+
+    // 3. Malformed journal flags unresolved
+    const journalKey = getWorkspaceJournalKey(pt.id, 'vis_b01_edge');
+    storage.setItem(journalKey, { corrupted: true } as any);
+    const malRec = recoverInterruptedWorkspaceWrite(pt.id, 'vis_b01_edge', storage);
+    assert.strictEqual(malRec.unresolved, true, 'Malformed journal must be flagged unresolved');
+    storage.removeItem(journalKey);
+  });
 });
