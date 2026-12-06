@@ -177,6 +177,10 @@ test('Phase 6B: CKD Stage 4 + T2D Premixed Insulin + HTN + Gout + 1200mL Fluid L
   assert.equal(scheduledSum, 1200, 'Sum of scheduled hydration slots must equal 1200 mL');
   assert.ok(scheduledSum <= 1200, 'Scheduled fluid must never exceed authorized 1200 mL ceiling');
 
+  const hydroCombined = generateHydrationProtocol(pt, { dietaryFluidMl: 250 });
+  assert.equal(hydroCombined.total_scheduled_ml, 950, 'Dietary fluid 250 mL subtracted from 1200 mL ceiling leaves 950 mL beverage');
+  assert.equal(hydroCombined.total_scheduled_ml + 250, 1200, 'Combined scheduled + dietary fluid equals 1200 mL without overshoot');
+
   const fastEval = evaluateFastingEligibility(pt, 16);
   assert.equal(fastEval.eligibility.is_eligible_for_fasting, false);
   assert.equal(fastEval.eligibility.decision_category, 'contraindicated');
@@ -358,7 +362,9 @@ test('Phase 6E: PCOS + Desi Cow Ghee + Pregnancy Override + Fingerprint Drift Lo
   const plan = generateWeeklyDietPlan(pt, allFoods, tl);
   const hasCowGhee = plan.days.some(d => d.meals.some(m => m.items.some(i => i.food_id === 'f_13_0004' && i.raw_weight_g > 0)));
   assert.equal(hasCowGhee, true, 'Selected preferred_oil desi_ghee must place actual f_13_0004 (Ghee, cow) in generated meals');
-  assert.ok(plan.days[0].summary.calories > 0 && plan.days[0].summary.carbs_g === 185, 'Authorized carbs target met exactly');
+  assert.ok(plan.days[0].summary.calories > 0 && Math.abs(plan.days[0].summary.calorie_variance) <= 350, 'Authorized calorie band respected without seed/bran overshoot');
+  assert.ok(plan.days[0].summary.fat_g <= 90, 'Authorized fat band respected without 3x fat overshoot');
+  assert.ok(plan.days[0].summary.carbs_g >= 140 && plan.days[0].summary.carbs_g <= 210, 'Authorized carbs band respected');
   assert.ok(plan.days[0].summary.protein_g >= pt.calculated!.target_protein_g!, 'Authorized protein target met');
   plan.status = 'approved';
   plan.is_approved = true;

@@ -239,7 +239,7 @@ export function selectSafeMealCandidate(
   const isSuitableForRequestedCategory = (f: FoodItem): boolean => {
     const nm = `${f.name_en} ${f.name_bn}`.toLowerCase();
     if (category === 'protein') {
-      if (nm.includes(' oil') || nm.startsWith('oil') || nm.includes('cod liver') || nm.includes('ghee') || nm.includes('butter')) {
+      if (nm.includes(' oil') || nm.startsWith('oil') || nm.includes('cod liver') || nm.includes('ghee') || nm.includes('butter') || (nm.includes('yolk') && !preferredKeywords.some(k => k.includes('yolk')))) {
         return false;
       }
       if (f.per_100g.protein_g == null || f.per_100g.protein_g < 5 || f.per_100g.kcal == null) {
@@ -247,6 +247,7 @@ export function selectSafeMealCandidate(
       }
     }
     if (category === 'grain') {
+      if (nm.includes('bran') && !preferredKeywords.some(k => k.includes('bran'))) return false;
       if (f.per_100g.carbs_g == null || f.per_100g.carbs_g < 10) return false;
     }
     if (category === 'dairy') {

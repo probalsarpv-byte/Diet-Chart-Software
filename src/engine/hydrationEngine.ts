@@ -13,7 +13,10 @@
 import { PatientProfile } from '@/types';
 import { HydrationProtocol, HydrationEvent } from '@/types/r4Protocol';
 
-export function generateHydrationProtocol(patient: PatientProfile): HydrationProtocol {
+export function generateHydrationProtocol(
+  patient: PatientProfile,
+  options?: { dietaryFluidMl?: number }
+): HydrationProtocol {
   const weight = patient.weight_kg || 65;
   const age = patient.age || 35;
   const conditions = patient.selected_conditions || [];
@@ -107,17 +110,21 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
     baselineNeedMl += 600;
   }
 
-  // If restricted, the effective target is clamped strictly to the clinician limit
-  const effectiveTargetMl = isRestricted && clinicianLimitMl 
-    ? clinicianLimitMl 
+  // If restricted, account for dietary liquids when rationing scheduled beverage volume
+  const dietaryFluidMl = Math.max(0, Math.round(options?.dietaryFluidMl || 0));
+  const netRestrictedTargetMl = isRestricted && clinicianLimitMl
+    ? Math.max(0, clinicianLimitMl - dietaryFluidMl)
+    : undefined;
+  const effectiveTargetMl = netRestrictedTargetMl !== undefined
+    ? netRestrictedTargetMl
     : baselineNeedMl;
 
   // 3. Build Temporal Hydration Schedule
   const events: HydrationEvent[] = [];
 
-  if (isRestricted && clinicianLimitMl) {
-    // Tightly rationed schedule for restricted patients
-    const portion = Math.floor(clinicianLimitMl / 5);
+  if (isRestricted && clinicianLimitMl && netRestrictedTargetMl !== undefined) {
+    // Tightly rationed schedule for restricted patients (remaining headroom after dietary fluids)
+    const portion = Math.floor(netRestrictedTargetMl / 5);
     events.push(
       {
         id: 'hydro_1',
@@ -158,7 +165,7 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
       {
         id: 'hydro_5',
         time: '19:30',
-        volume_ml: clinicianLimitMl - (portion * 4), // remainder
+        volume_ml: Math.max(0, netRestrictedTargetMl - (portion * 4)), // exact remainder without overshoot
         type: 'plain_water',
         instructions_en: 'Dinner fluid portion; complete all fluids at least 2 hours before bed.',
         instructions_bn: 'রাতের পরিমাপকৃত পানির শেষ অংশ; শোবার ২ ঘণ্টা আগে শেষ করুন।',
@@ -243,10 +250,11 @@ export function generateHydrationProtocol(patient: PatientProfile): HydrationPro
     const baseSum = rawSchedule.reduce((s, r) => s + r.baseMl, 0);
     let allocated = 0;
     rawSchedule.forEach((slot, idx) => {
+      const remaining = Math.max(0, effectiveTargetMl - allocated);
       const vol =
         idx === rawSchedule.length - 1
-          ? Math.max(50, effectiveTargetMl - allocated)
-          : Math.max(50, Math.round((effectiveTargetMl * slot.baseMl) / baseSum / 10) * 10);
+          ? remaining
+          : Math.min(remaining, Math.max(50, Math.round((effectiveTargetMl * slot.baseMl) / baseSum / 10) * 10));
       allocated += vol;
       events.push({
         id: slot.id,

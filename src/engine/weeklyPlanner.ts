@@ -908,7 +908,12 @@ export function generateMealsForDay(
     const rawGrain = grainCarbRatio > 0.05
       ? Math.round(remainingForGrain / grainCarbRatio)
       : minGrainG;
-    const effectiveMaxGrainG = grainCarbRatio < 0.40 ? Math.max(maxGrainG, 460) : maxGrainG;
+    const isHighFatNonStaple = (grainFood.per_100g.fat_g ?? 0) > 10 || grainFood.category === 'seed_nut';
+    const effectiveMaxGrainG = isHighFatNonStaple
+      ? Math.min(maxGrainG, 30)
+      : grainCarbRatio < 0.40
+      ? Math.max(maxGrainG, 460)
+      : maxGrainG;
     const boundedGrain = Math.max(minGrainG, Math.min(effectiveMaxGrainG, rawGrain));
     items.push(createPlanMealItem(grainFood, boundedGrain, allFoods, greenIds, redIds, yellowIds, trafficStatus));
   };

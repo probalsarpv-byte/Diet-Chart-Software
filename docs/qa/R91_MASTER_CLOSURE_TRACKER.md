@@ -113,23 +113,60 @@
 
 ### G01 / G02 — Portion-Aware Food Classification
 - **Task ID:** G01 / G02
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** Staple `grain` and `protein` candidate selection in `mealScaler.ts` could pick `Rice, bran, raw` or isolated `Egg, chicken, yolk, raw`, and `addScaledGrainAnchor` in `weeklyPlanner.ts` scaled non-staple high-fat items up to `460g`, causing large fat/calorie overshoot (`+1356 kcal`, `+118g fat`).
+- **Verified root cause:** `selectSafeMealCandidate` did not exclude `bran` from staple `grain` rotation or `yolk` from whole `protein` rotation, and `addScaledGrainAnchor` applied `effectiveMaxGrainG = 460` to items with `fat_g > 10` or `category === 'seed_nut'`.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `src/engine/mealScaler.ts`, `src/engine/weeklyPlanner.ts`, `test/phase6_multidisease_clinical_simulation.test.ts`
+- **Clinical evidence / technical rationale:** Excluded `bran` from staple grain selection and isolated `yolk` from whole protein selection unless explicitly requested; capped high-fat/seed items at `30g` in `addScaledGrainAnchor`, reducing Phase 6E calorie variance from `+1356 kcal` to `+11 kcal` and fat variance from `+118.3g` to `+2.0g` while keeping GREEN/YELLOW/RED/UNCLASSIFIED classification intact.
+- **Tests executed:** `npm run test:phase3`, `npm run test:phase6`
+- **Actual results:** `test:phase3` 4/4 PASS; `test:phase6` 7/7 PASS.
+- **Remaining limitations:** None.
+- **Commit SHA:** Pending Stage G-K commit
 
 ### H01 / G04 — Warfarin & Vitamin K Consistency
 - **Task ID:** H01 / G04
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** Verify Warfarin Vitamin K consistency tracking across 7-day diets, substitutions, and recipes without inventing universal percentage thresholds or banning green vegetables.
+- **Verified root cause:** `conflictResolver.ts`, `r5NutritionContract.ts`, `substitutionEngine.ts`, and `phase6_multidisease_clinical_simulation.test.ts` preserve green vegetables with consistency advisories and compute finite 7-day `vitamin_k_mcg` exposure.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `test/phase6_multidisease_clinical_simulation.test.ts`
+- **Tests executed:** `npm run test:phase6`, `npm run test:r8`
+- **Actual results:** `test:phase6` 7/7 PASS; `test:r8` 34/34 PASS.
+- **Remaining limitations:** 59 foods in `foods.json` have `vitamin_k_mcg: null` and are tracked transparently via `provenance_tier: 'unknown'`.
+- **Commit SHA:** Pending Stage G-K commit
 
 ### I01 / G05 — Integrated Fluid Accounting
 - **Task ID:** I01 / G05
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** `hydrationEngine.ts` allocated 100% of `clinicianLimitMl` (e.g. `1200 mL`) to beverages without subtracting dietary liquids, causing combined hydration + dietary liquids to exceed the clinical ceiling in `crossProtocolSafetyGate.ts`, and unrestricted last-slot rounding used `Math.max(50, ...)`.
+- **Verified root cause:** `generateHydrationProtocol` lacked a `dietaryFluidMl` deduction option and capped last-slot unrestricted rounding with `Math.max(50, ...)` instead of `remaining`.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `src/engine/hydrationEngine.ts`, `test/phase6_multidisease_clinical_simulation.test.ts`
+- **Clinical evidence / technical rationale:** Added `options?: { dietaryFluidMl?: number }` to `generateHydrationProtocol` so restricted schedules ration `Math.max(0, clinicianLimitMl - dietaryFluidMl)` across 5 slots without rounding overshoot; combined `950 mL + 250 mL = 1200 mL` verified.
+- **Tests executed:** `npm run test:phase3`, `npm run test:phase5`, `npm run test:phase6`
+- **Actual results:** `test:phase3` 4/4 PASS; `test:phase5` 5/5 PASS; `test:phase6` 7/7 PASS.
+- **Remaining limitations:** None.
+- **Commit SHA:** Pending Stage G-K commit
 
 ### J01 / G06 — Actual Cooking Oil Integration
 - **Task ID:** J01 / G06
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** Verify `preferred_oil` (`mustard_oil`, `olive_oil`, `soybean_oil`, `desi_ghee`) drives actual `food_id` placement (`f_13_0004` for Cow Ghee), nutrient totals, and patient guidance.
+- **Verified root cause:** Verified in `mealScaler.ts`, `weeklyPlanner.ts`, `dualReportEngine.ts`, and strengthened `Phase 6E` (`f_13_0004` placed with `raw_weight_g > 0` and balanced fat/kcal).
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `test/phase6_multidisease_clinical_simulation.test.ts`
+- **Tests executed:** `npm run test:phase3`, `npm run test:phase5`, `npm run test:phase6`
+- **Actual results:** `test:phase3` 4/4 PASS; `test:phase5` 5/5 PASS; `test:phase6` 7/7 PASS.
+- **Remaining limitations:** None.
+- **Commit SHA:** Pending Stage G-K commit
 
 ### K01–K03 — Cross-Engine Clinical Consistency (Fasting, Cycle, Sync)
 - **Task ID:** K01–K03
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** Verify optional fasting safeguards, non-assumptive date-specific menstrual cycle intelligence, and cross-engine clinical state synchronization.
+- **Verified root cause:** Verified `fastingSafetyEngine.ts` keeps fasting optional (no auto-prescription for weight loss), separates `planned_fasting_hours` vs `overnight_fasting_hours` vs `patient_completed_fasting_hours`, `menstrualCycleEngine.ts` uses concrete calendar dates without 28-day/Day-14 assumptions, and `PracticeContext.tsx` / `finalPrescriptionGovernance.ts` propagate clinical state drift.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** Verified across existing engines and `test/phase5_reports_fasting_cycle_sync.test.ts`, `test/phase6_multidisease_clinical_simulation.test.ts`, `test/r91_fasting_cycle_mental_health.test.ts`
+- **Tests executed:** `npm run test:phase5`, `npm run test:phase6`, `npm run test:r91`
+- **Actual results:** `test:phase5` 5/5 PASS; `test:phase6` 7/7 PASS.
+- **Remaining limitations:** None.
+- **Commit SHA:** Pending Stage G-K commit
 
 ### L01–L05 — Final Integrated Verification (Build, Regression, Browser, EN/BN, Adversarial)
 - **Task ID:** L01–L05
