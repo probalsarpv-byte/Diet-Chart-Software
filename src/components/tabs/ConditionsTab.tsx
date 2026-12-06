@@ -396,8 +396,11 @@ export const ConditionsTab: React.FC = () => {
                     </span>
                   )}
                   {food.nutrient_provenance?.supplemented_source && (
-                    <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-medium" title={food.nutrient_provenance.supplemented_source}>
-                      USDA/IFCT
+                    <span
+                      className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium"
+                      title={`${food.nutrient_provenance.baseline_source || 'FCTB V6'} + Est./Supp.: ${food.nutrient_provenance.supplemented_source} (${(food.nutrient_provenance.supplemented_fields || []).join(', ')})`}
+                    >
+                      {bn ? 'আংশিক আনুমানিক' : 'Est. / Supp.'}
                     </span>
                   )}
                 </div>

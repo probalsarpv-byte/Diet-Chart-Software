@@ -23,6 +23,7 @@ import {
   R8_BASELINE_FOODS,
   R8_CANONICAL_NUTRIENTS,
   resolveR8NutrientId,
+  summarizeFoodNutrientUncertainty,
 } from '../src/engine/r8/foodFoundation';
 import {
   R8_BIOACTIVE_COMPOUNDS,
@@ -1243,6 +1244,25 @@ check('CP-L1..L8: Exact preview vs committed meal/daily totals, exact recipe sca
     }).length,
     1
   );
+});
+
+check('E02 / G07: Nutrient provenance separates direct FCTB measurements from supplemented estimates and unknown values', () => {
+  const rice = (foodsData as unknown as FoodItem[])[0];
+  const directK = extractFoodNutrientMeasurement(rice, 'potassium');
+  assert.equal(directK.provenance_tier, 'direct_source');
+  const suppVitK = extractFoodNutrientMeasurement(rice, 'vitamin_k');
+  assert.equal(suppVitK.provenance_tier, 'estimated');
+  assert.equal(suppVitK.quality, 'estimated_category');
+  const unmeasuredFood = {
+    ...rice,
+    micronutrients: { ...rice.micronutrients, potassium_mg: null }
+  };
+  const unkK = extractFoodNutrientMeasurement(unmeasuredFood, 'potassium');
+  assert.equal(unkK.provenance_tier, 'unknown');
+  assert.equal(unkK.value, null);
+  const summary = summarizeFoodNutrientUncertainty(unmeasuredFood, ['potassium', 'vitamin_k']);
+  assert.equal(summary.has_unknown_essential, true);
+  assert.equal(summary.has_estimated_essential, true);
 });
 
 console.log(`\nALL R8 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);

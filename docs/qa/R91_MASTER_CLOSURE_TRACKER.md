@@ -89,7 +89,15 @@
 
 ### E01–E02 / G01 & G07 — Food Composition Accuracy & Nutrient Provenance
 - **Task ID:** E01–E02 / G01, G07
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** Audit of `src/data/foods.json` (381 foods) showed repeated category estimates in supplemented fields (`saturated_fat_g` 0.06 x37 / 0.02 x32 / 0.04 x30; `vitamin_k_mcg` 0.5 x83 / 2.5 x71 / 1.0 x39, `null`: 59; `vitamin_b12_mcg` 2.0 x44, `null`: 9; `phosphorus_mg` `null`: 6; `potassium_mg` `null`: 6). `extractFoodNutrientMeasurement` in `foodFoundation.ts` treated supplemented estimates as `'measured_numeric'` and `ConditionsTab.tsx` displayed a blanket `"USDA/IFCT"` badge.
+- **Verified root cause:** `R8NutrientMeasurement` lacked `provenance_tier` distinguishing direct FCTB measurements from supplemented category estimates and unknown (`null`) values, and `ConditionsTab.tsx` rendered `"USDA/IFCT"` on all `supplemented_source` foods.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `src/types/r8FoodKnowledge.ts`, `src/engine/r8/foodFoundation.ts`, `src/components/tabs/ConditionsTab.tsx`, `test/r8_food_nutrition_intelligence.test.ts`
+- **Clinical evidence / technical rationale:** Added `provenance_tier` (`direct_source` | `borrowed_matched` | `calculated` | `estimated` | `unknown`), `estimated_category` / `borrowed_matched` data quality states, `uncertainty_note_en`, and `summarizeFoodNutrientUncertainty(food, essentialNutrientIds)` while preserving all FCTB V6 `null` values (`kcal`, `potassium_mg`, `phosphorus_mg`, `vitamin_k_mcg`); replaced blanket `"USDA/IFCT"` UI badge in `ConditionsTab.tsx` with honest `"Est. / Supp."` / `"আংশিক আনুমানিক"` badge + tooltip.
+- **Tests executed:** `npx tsc --noEmit`, `npm run test:r8`
+- **Actual results:** `tsc --noEmit` PASS; `test:r8` 34/34 PASS (0 fail).
+- **Remaining limitations:** Replacing remaining category estimates (`saturated_fat_g`, `vitamin_k_mcg`, `vitamin_b12_mcg`) with analytical species-matched FDC/IFCT lab entries requires external reference curation and is documented transparently as `estimated_category`.
+- **Commit SHA:** Pending Stage E commit
 
 ### F01–F02 / F04 & G03 — Unified Medication-to-Diet & Insulin-Specific Safety
 - **Task ID:** F01–F02 / F04, G03

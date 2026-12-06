@@ -670,6 +670,7 @@ export function extractFoodNutrientMeasurement(
       basis: meta.measurement_basis,
       food_state: meta.food_state,
       source: food.source_reference || 'FCTB V6',
+      provenance_tier: 'unknown',
       note_en: 'Nutrient not measured in baseline food composition table.'
     };
   }
@@ -679,11 +680,13 @@ export function extractFoodNutrientMeasurement(
   const rawVal =
     def.food_json_key in macroDict ? macroDict[def.food_json_key] : microDict[def.food_json_key];
 
-  const provenanceSource =
+  const isSupplementedField = Boolean(
     food.nutrient_provenance?.supplemented_source &&
     food.nutrient_provenance.supplemented_fields?.includes(def.food_json_key)
-      ? `${food.nutrient_provenance.baseline_source} [${food.nutrient_provenance.supplemented_source}]`
-      : food.source_reference || 'FCTB V6';
+  );
+  const provenanceSource = isSupplementedField
+    ? `${food.nutrient_provenance!.baseline_source} [${food.nutrient_provenance!.supplemented_source}]`
+    : food.source_reference || 'FCTB V6';
 
   if (rawVal === null || rawVal === undefined || !Number.isFinite(rawVal) || rawVal < 0) {
     return {
@@ -693,11 +696,19 @@ export function extractFoodNutrientMeasurement(
       quality: 'missing_unknown',
       basis: meta.measurement_basis,
       food_state: meta.food_state,
-      source: provenanceSource
+      source: provenanceSource,
+      provenance_tier: 'unknown',
+      uncertainty_note_en: 'Unknown / unmeasured value — do not coerce to zero.'
     };
   }
 
-  const quality: R8NutrientDataQuality = rawVal === 0 ? 'measured_zero' : 'measured_numeric';
+  const provenanceTier = isSupplementedField ? 'estimated' : 'direct_source';
+  const quality: R8NutrientDataQuality =
+    rawVal === 0
+      ? 'measured_zero'
+      : isSupplementedField
+      ? 'estimated_category'
+      : 'measured_numeric';
   return {
     canonical_nutrient_id: cid,
     value: rawVal,
@@ -705,7 +716,38 @@ export function extractFoodNutrientMeasurement(
     quality,
     basis: meta.measurement_basis,
     food_state: meta.food_state,
-    source: provenanceSource
+    source: provenanceSource,
+    provenance_tier: provenanceTier,
+    uncertainty_note_en: isSupplementedField
+      ? `Supplemented estimate (${food.nutrient_provenance!.supplemented_source}); not a direct local analytical measurement.`
+      : undefined
+  };
+}
+
+export function summarizeFoodNutrientUncertainty(
+  food: FoodItem,
+  essentialNutrientIds: string[]
+): {
+  has_unknown_essential: boolean;
+  has_estimated_essential: boolean;
+  unknown_nutrients: string[];
+  estimated_nutrients: string[];
+} {
+  const unknown_nutrients: string[] = [];
+  const estimated_nutrients: string[] = [];
+  for (const nid of essentialNutrientIds) {
+    const m = extractFoodNutrientMeasurement(food, nid);
+    if (m.provenance_tier === 'unknown' || m.value === null) {
+      unknown_nutrients.push(m.canonical_nutrient_id);
+    } else if (m.provenance_tier === 'estimated') {
+      estimated_nutrients.push(m.canonical_nutrient_id);
+    }
+  }
+  return {
+    has_unknown_essential: unknown_nutrients.length > 0,
+    has_estimated_essential: estimated_nutrients.length > 0,
+    unknown_nutrients,
+    estimated_nutrients
   };
 }
 

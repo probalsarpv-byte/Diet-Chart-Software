@@ -18,6 +18,8 @@ export type R8NutrientDataQuality =
   | 'trace_amount'
   | 'below_detection_limit'
   | 'calculated_estimate'
+  | 'borrowed_matched'
+  | 'estimated_category'
   | 'missing_unknown'
   | 'unavailable'
   | 'unsupported_conversion';
@@ -74,6 +76,8 @@ export interface R8NutrientMeasurement {
   basis: R8MeasurementBasis;
   food_state: R8FoodState;
   source: string;
+  provenance_tier?: 'direct_source' | 'borrowed_matched' | 'calculated' | 'estimated' | 'unknown';
+  uncertainty_note_en?: string;
   note_en?: string;
 }
 
