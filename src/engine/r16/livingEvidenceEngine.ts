@@ -1,6 +1,10 @@
 /**
  * SHUDDHO Phase R16 — U32: Living Clinical Evidence Intelligence & C04 Provenance
- * Append-only evidence lifecycle; never automatically mutates active clinical rules.
+ * E07 Hardened:
+ * - Append-only evidence lifecycle with full version/superseded reconstruction across reload
+ * - Enforces governance rules (unverified evidence cannot become approved/authoritative merely via status transition)
+ * - Never auto-activates clinical rule changes
+ * - Separates shared knowledge governance from patient-specific applied evidence versions
  */
 
 import foodsData from '../../data/foods.json';
@@ -17,22 +21,69 @@ import { deriveFoodMetadataExtension, extractFoodNutrientMeasurement } from '../
 const BASE_REGISTRY = evidenceRegistryJson as unknown as LivingEvidenceRecord[];
 const ALL_FOODS = foodsData as unknown as FoodItem[];
 
+export const SHARED_EVIDENCE_STORAGE_KEY = 'shuddho_r16_shared_evidence_governance_v1';
+
+const ALLOWED_TRANSITIONS: Record<EvidenceLifecycleStatus, EvidenceLifecycleStatus[]> = {
+  draft: ['pending_review', 'reviewed', 'disputed', 'retired'],
+  pending_review: ['reviewed', 'approved', 'superseded', 'disputed', 'retired'],
+  reviewed: ['approved', 'superseded', 'disputed', 'retired', 'pending_review'],
+  approved: ['superseded', 'disputed', 'retired', 'reviewed'],
+  superseded: ['retired', 'disputed'],
+  disputed: ['pending_review', 'reviewed', 'retired'],
+  retired: [],
+};
+
 export function loadLivingEvidenceRegistry(
   overrides: Record<string, EvidenceRevisionEntry[]> = {}
 ): LivingEvidenceRecord[] {
   return BASE_REGISTRY.map(entry => {
     const revOverrides = overrides[entry.evidence_id] || [];
     if (revOverrides.length === 0) {
-      return { ...entry, revision_history: [...(entry.revision_history || [])] };
+      return {
+        ...entry,
+        incomplete_metadata_review_required:
+          entry.incomplete_metadata_review_required ||
+          !entry.source_verified ||
+          entry.review_status === 'pending_review' ||
+          entry.review_status === 'disputed' ||
+          entry.review_status === 'draft',
+        revision_history: [...(entry.revision_history || [])],
+      };
     }
-    const latest = revOverrides[revOverrides.length - 1];
+
+    let currentVersion = entry.guideline_version;
+    let supersededVersion = entry.superseded_version;
+    let status = entry.review_status;
+    let reviewer = entry.reviewer_identity;
+    let reviewDate = entry.review_date;
+
+    for (const rev of revOverrides) {
+      if (rev.status === 'superseded') {
+        supersededVersion = currentVersion;
+        if (rev.version && rev.version !== currentVersion) {
+          currentVersion = rev.version;
+        }
+      } else if (rev.version && rev.version !== currentVersion) {
+        supersededVersion = currentVersion;
+        currentVersion = rev.version;
+      }
+      status = rev.status;
+      reviewer = rev.changed_by;
+      reviewDate = rev.changed_at.slice(0, 10);
+    }
+
     return {
       ...entry,
-      review_status: latest.status,
-      reviewer_identity: latest.changed_by,
-      review_date: latest.changed_at.slice(0, 10),
+      guideline_version: currentVersion,
+      superseded_version: supersededVersion,
+      review_status: status,
+      reviewer_identity: reviewer,
+      review_date: reviewDate,
       incomplete_metadata_review_required:
-        latest.status === 'pending_review' || latest.status === 'disputed' || !entry.source_verified,
+        status === 'pending_review' ||
+        status === 'disputed' ||
+        status === 'draft' ||
+        !entry.source_verified,
       revision_history: [...(entry.revision_history || []), ...revOverrides],
     };
   });
@@ -47,15 +98,38 @@ export function transitionEvidenceLifecycle(params: {
 }): { ok: boolean; record: LivingEvidenceRecord; revisionEntry?: EvidenceRevisionEntry; error?: string } {
   const { record, newStatus, clinicianId, rationale, newVersion } = params;
   if (!clinicianId?.trim()) {
-    return { ok: false, record, error: 'Clinician identity is required for evidence lifecycle changes.' };
+    return { ok: false, record, error: 'Authorized clinician identity is required for evidence lifecycle changes.' };
   }
   if (!rationale?.trim()) {
     return { ok: false, record, error: 'Explicit rationale is required for evidence lifecycle transitions.' };
   }
+
+  // E07: Enforce governance transition rules
+  const allowedNext = ALLOWED_TRANSITIONS[record.review_status] || [];
+  if (newStatus !== record.review_status && !allowedNext.includes(newStatus)) {
+    return {
+      ok: false,
+      record,
+      error: `Invalid evidence lifecycle transition from "${record.review_status}" to "${newStatus}".`,
+    };
+  }
+
+  // E07: Unverified evidence must NOT become approved/authoritative merely by toggling status
+  if (newStatus === 'approved' && !record.source_verified) {
+    return {
+      ok: false,
+      record,
+      error: 'Unverified evidence (source_verified=false) cannot be promoted to "approved" until primary source verification metadata is established.',
+    };
+  }
+
   const now = new Date().toISOString();
-  const nextVersion = newVersion?.trim() || record.guideline_version;
+  const trimmedVersion = newVersion?.trim();
+  const nextVersion = trimmedVersion || record.guideline_version;
+  const versionChanged = Boolean(trimmedVersion && trimmedVersion !== record.guideline_version);
+
   const entry: EvidenceRevisionEntry = {
-    revision_id: `evrev_${record.evidence_id}_${Date.now()}`,
+    revision_id: `evrev_${record.evidence_id}_${Date.now()}_${record.revision_history.length + 1}`,
     version: nextVersion,
     status: newStatus,
     changed_by: clinicianId.trim(),
@@ -63,21 +137,45 @@ export function transitionEvidenceLifecycle(params: {
     rationale: rationale.trim(),
   };
 
+  const nextSuperseded =
+    newStatus === 'superseded' || versionChanged
+      ? record.guideline_version
+      : record.superseded_version;
+
   return {
     ok: true,
     revisionEntry: entry,
     record: {
       ...record,
       review_status: newStatus,
-      superseded_version: newStatus === 'superseded' ? record.guideline_version : record.superseded_version,
+      superseded_version: nextSuperseded,
       guideline_version: nextVersion,
       reviewer_identity: clinicianId.trim(),
       review_date: now.slice(0, 10),
       incomplete_metadata_review_required:
-        newStatus === 'pending_review' || newStatus === 'disputed' || !record.source_verified,
+        newStatus === 'pending_review' ||
+        newStatus === 'disputed' ||
+        newStatus === 'draft' ||
+        !record.source_verified,
       revision_history: [...record.revision_history, entry],
     },
   };
+}
+
+export function buildPatientAppliedEvidenceVersions(
+  overrides: Record<string, EvidenceRevisionEntry[]> = {}
+): Record<string, { guideline_version: string; review_status: EvidenceLifecycleStatus; applied_at: string }> {
+  const reg = loadLivingEvidenceRegistry(overrides);
+  const now = new Date().toISOString();
+  const out: Record<string, { guideline_version: string; review_status: EvidenceLifecycleStatus; applied_at: string }> = {};
+  for (const r of reg) {
+    out[r.evidence_id] = {
+      guideline_version: r.guideline_version,
+      review_status: r.review_status,
+      applied_at: now,
+    };
+  }
+  return out;
 }
 
 export function mapClinicalRulesToEvidence(
@@ -107,7 +205,8 @@ export function mapClinicalRulesToEvidence(
           m.incomplete_metadata_review_required ||
           m.review_status === 'pending_review' ||
           m.review_status === 'disputed' ||
-          m.review_status === 'draft'
+          m.review_status === 'draft' ||
+          !m.source_verified
       )
     ) {
       rules_requiring_review.push(rid);

@@ -1,0 +1,19 @@
+# SHUDDHO — R16 Targeted Clinical & Engineering Safety Closure Tracker
+
+**Branch:** `r16-safety-intelligence`  
+**Starting Commit SHA:** `e3424819618794d225b09c1c81bae5645ebd2958`  
+**Previous Status:** `NO_GO_PENDING_R16_CORRECTIONS`  
+**Remote Baseline Inspection (`origin/main` = `390a5cb`):** `r16-safety-intelligence` is 17 commits ahead and 1 commit behind `origin/main` (`390a5cb`: `chore(r9): sync Bangladesh public market price snapshot` modifying `src/data/r9/priceSnapshot.json` and `src/data/r9/priceSourceRegistry.json`). Local `main` (`e761fc0`) is 8 ahead, 1 behind `origin/main`.
+
+| ID | Priority | Scope | Status | Root Cause Summary |
+|---|---|---|---|---|
+| **E01** | P0 | Remove Unauthorized Clinical Nutrient Ceilings (`uncertaintyEngine.ts`) | `NOT_STARTED` | `getAuthorizedCeilingForNutrient` hardcodes 2000 mg K+ / 800 mg P fallbacks for any CKD selection instead of consuming canonical R5 constraints + flagging missing constraints |
+| **E02** | P0 | Correct Nutrient Exposure & Compliance Determination (`uncertaintyEngine.ts`) | `NOT_STARTED` | Mixed measured+estimated subtotals < ceiling can be classified `compliant_verified`; estimated-zero vs measured-zero/borrowed/calculated tiers not separated; meal/day/week hard-stop propagation & canonical portion aggregation incomplete |
+| **E03** | P0 | Complete Clinical Context Fingerprint (`uncertaintyEngine.ts`, `clinicalSafetySandbox.ts`, governance) | `NOT_STARTED` | `med_count` / `r10_obs_count` used instead of full canonical content serialization (doses, timings, portions, recipes, R4, R5, R9, evidence & food DB versions) |
+| **E04** | P0 | Unified Final Approval & Current Release Safety (`PracticeContext.tsx`, `finalPrescriptionGovernance.ts`, `ReportTab.tsx`) | `NOT_STARTED` | `executeApproveFinalPatientPrescription` lacks R16 state dependencies / live recomputation; current release & print/PDF eligibility do not enforce live blocking R16 uncertainty or prevent reconciliation bypass of hard constraints |
+| **E05** | P0 | Sandbox Operation Coverage, Canonical Calc & Exact Transfer (`clinicalSafetySandbox.ts`, `R16SafetyStudio.tsx`, `PracticeContext.tsx`) | `NOT_STARTED` | UI only exposes 3 ops; macro math coerces null to 0 instead of using R8/food engines; unmatched ops silently succeed; transfer only persists `candidate_plan` instead of full coordinated candidate (Flex, R4, delivery, recipes) without external mutation |
+| **E06** | P0 | Durable Persistence & Clinician Authorization (`r16IntegrationEngine.ts`, `PracticeContext.tsx`, `types/r16SafetyIntelligence.ts`) | `NOT_STARTED` | No nested scope/duplicate/fingerprint verification on R16 read; corruption flag not propagated/fail-closed in UI/release; silent `.slice(-12)` history truncation; generic `'Clinician'` fallback bypasses authorized clinician identity |
+| **E07** | P1 | Evidence Lifecycle & Provenance Integrity (`livingEvidenceEngine.ts`, `evidenceRegistry.json`, `r16IntegrationEngine.ts`) | `NOT_STARTED` | Lifecycle reconstruction loses prior superseded version chain across multiple overrides; patient-applied vs shared knowledge not separated; unverified entries and source section references need audit |
+| **E08** | P0/P1 | Correct R17/R18 Integration Contracts (`r16IntegrationEngine.ts`, `types/r16SafetyIntelligence.ts`) | `NOT_STARTED` | Missing nutrient targets coerced to `0`; BMR treated as universal hardcoded floor; missing constraint/unit/scope/medication/feasibility fidelity |
+| **E09** | P0/P1 | Browser Regression & Adversarial Test Closure | `NOT_STARTED` | R6 browser (44/49) and R9 browser (59/63) failures uninvestigated; 20 new E01–E08 adversarial scenarios needed |
+| **E10** | P1 | Branch Synchronization & Market-Price Integrity | `IN_PROGRESS` | `origin/main` (`390a5cb`) market price sync commit not yet reconciled onto `r16-safety-intelligence`; docs inaccurately stated `origin/main` was in lineage |

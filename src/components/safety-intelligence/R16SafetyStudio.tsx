@@ -41,12 +41,17 @@ export const R16SafetyStudio: React.FC = () => {
     reportReleaseGate,
     r10LongitudinalRecord,
     r16PersistedState,
+    r16CorruptionDetected,
+    r16CorruptionReason,
+    recoverCorruptedR16State,
+    sharedEvidenceOverrides,
     r16UncertaintyAssessment,
     reconcileR16Uncertainty,
     updateR16EvidenceLifecycle,
     runR16Sandbox,
     discardR16Sandbox,
     transferR16SandboxToDraft,
+    currentClinician,
   } = usePractice();
 
   const bn = language === 'bn';
@@ -56,11 +61,29 @@ export const R16SafetyStudio: React.FC = () => {
   // Sandbox form state
   const basePlan = selectedClinicalWeeklyPlan || weeklyDietPlan;
   const firstMeal = basePlan?.days?.[0]?.meals?.find(m => (m.items?.length || 0) > 0);
+  const secondMeal = basePlan?.days?.[0]?.meals?.[1];
   const firstItem = firstMeal?.items?.[0];
-  const [sbxOpType, setSbxOpType] = useState<'food_substitution' | 'portion_adjustment' | 'fasting_window_modification'>('food_substitution');
+  const [sbxOpType, setSbxOpType] = useState<
+    | 'food_substitution'
+    | 'portion_adjustment'
+    | 'food_addition_or_removal'
+    | 'meal_timing_adjustment'
+    | 'meal_redistribution'
+    | 'cooking_oil_substitution'
+    | 'recipe_modification'
+    | 'fasting_window_modification'
+    | 'hydration_adjustment'
+    | 'supplement_review'
+    | 'flexible_prescription_modification'
+    | 'combined_multi_intervention'
+  >('food_substitution');
   const [sbxReplacementFoodId, setSbxReplacementFoodId] = useState<string>(allFoods[0]?.id || 'f_03_0008');
   const [sbxGrams, setSbxGrams] = useState<string>('100');
   const [sbxFastingHours, setSbxFastingHours] = useState<string>('14');
+  const [sbxMealTime, setSbxMealTime] = useState<string>('08:30');
+  const [sbxHydrationMl, setSbxHydrationMl] = useState<string>('2000');
+  const [sbxAddRemoveAction, setSbxAddRemoveAction] = useState<'add' | 'remove'>('add');
+  const [sbxRecipeServings, setSbxRecipeServings] = useState<string>('1');
 
   // Uncertainty & Evidence rationale state
   const [uncRationales, setUncRationales] = useState<Record<string, string>>({});
@@ -72,8 +95,8 @@ export const R16SafetyStudio: React.FC = () => {
   const [stressRunning, setStressRunning] = useState(false);
 
   const evidenceList = useMemo(
-    () => loadLivingEvidenceRegistry(r16PersistedState.evidence_lifecycle_overrides),
-    [r16PersistedState.evidence_lifecycle_overrides]
+    () => loadLivingEvidenceRegistry(sharedEvidenceOverrides),
+    [sharedEvidenceOverrides]
   );
 
   const filteredEvidence = useMemo(() => {
@@ -88,7 +111,7 @@ export const R16SafetyStudio: React.FC = () => {
   }, [evidenceList, evSearch]);
 
   const currentBaselineFp = useMemo(() => {
-    if (!patient?.id || !basePlan) return '';
+    if (!patient?.id || (!basePlan && !selectedClinicalFlexibleRx)) return '';
     return computeFinalPrescriptionFingerprint({
       patient,
       visitId: r16UncertaintyAssessment.visit_id,
@@ -98,6 +121,8 @@ export const R16SafetyStudio: React.FC = () => {
       medications: r5Medications,
       r5Contract: r5NutritionContract,
       r9Config: selectedClinicalR9Config,
+      longitudinalRecord: r10LongitudinalRecord,
+      evidenceLifecycleOverrides: sharedEvidenceOverrides,
     });
   }, [
     patient,
@@ -108,6 +133,8 @@ export const R16SafetyStudio: React.FC = () => {
     r5Medications,
     r5NutritionContract,
     selectedClinicalR9Config,
+    r10LongitudinalRecord,
+    sharedEvidenceOverrides,
   ]);
 
   const sandboxSessions = useMemo(
@@ -120,16 +147,17 @@ export const R16SafetyStudio: React.FC = () => {
 
   const handleRunSandbox = () => {
     const ops: SandboxOperation[] = [];
-    if (sbxOpType === 'food_substitution') {
+    const nowId = `op_${Date.now()}`;
+    if (sbxOpType === 'food_substitution' || sbxOpType === 'cooking_oil_substitution') {
       const grams = Number(sbxGrams);
       if (!Number.isFinite(grams) || grams <= 0) {
         setStatusBanner({ ok: false, text: bn ? 'সঠিক পরিমাণ (গ্রাম) দিন।' : 'Enter a valid positive gram amount.' });
         return;
       }
       ops.push({
-        operation_id: `op_${Date.now()}`,
-        operation_type: 'food_substitution',
-        description_en: `Substitute ${firstItem?.food_name_en || 'meal item'} with ${sbxReplacementFoodId} (${grams}g)`,
+        operation_id: nowId,
+        operation_type: sbxOpType,
+        description_en: `${sbxOpType === 'cooking_oil_substitution' ? 'Substitute cooking oil' : 'Substitute'} ${firstItem?.food_name_en || 'meal item'} with ${sbxReplacementFoodId} (${grams}g)`,
         day_number: 1,
         meal_id: firstMeal?.id,
         target_item_id: firstItem?.id,
@@ -143,13 +171,99 @@ export const R16SafetyStudio: React.FC = () => {
         return;
       }
       ops.push({
-        operation_id: `op_${Date.now()}`,
+        operation_id: nowId,
         operation_type: 'portion_adjustment',
         description_en: `Adjust ${firstItem?.food_name_en || 'item'} to ${grams}g`,
         day_number: 1,
         meal_id: firstMeal?.id,
         target_item_id: firstItem?.id,
         new_raw_weight_g: grams,
+      });
+    } else if (sbxOpType === 'food_addition_or_removal') {
+      const grams = Number(sbxGrams);
+      ops.push({
+        operation_id: nowId,
+        operation_type: 'food_addition_or_removal',
+        addition_action: sbxAddRemoveAction,
+        description_en: sbxAddRemoveAction === 'add' ? `Add ${sbxReplacementFoodId} (${grams}g)` : `Remove ${firstItem?.food_name_en || 'item'}`,
+        day_number: 1,
+        meal_id: firstMeal?.id,
+        target_item_id: sbxAddRemoveAction === 'remove' ? firstItem?.id : undefined,
+        replacement_food_id: sbxAddRemoveAction === 'add' ? sbxReplacementFoodId : undefined,
+        new_raw_weight_g: grams,
+      });
+    } else if (sbxOpType === 'meal_timing_adjustment') {
+      ops.push({
+        operation_id: nowId,
+        operation_type: 'meal_timing_adjustment',
+        description_en: `Adjust meal time for ${firstMeal?.meal_type || 'meal'} to ${sbxMealTime}`,
+        day_number: 1,
+        meal_id: firstMeal?.id,
+        new_scheduled_time: sbxMealTime,
+      });
+    } else if (sbxOpType === 'meal_redistribution') {
+      ops.push({
+        operation_id: nowId,
+        operation_type: 'meal_redistribution',
+        description_en: `Redistribute ${firstItem?.food_name_en || 'item'} to ${secondMeal?.meal_type || 'next meal'}`,
+        day_number: 1,
+        source_meal_id: firstMeal?.id,
+        target_meal_id: secondMeal?.id || firstMeal?.id,
+        target_item_id: firstItem?.id,
+      });
+    } else if (sbxOpType === 'recipe_modification') {
+      ops.push({
+        operation_id: nowId,
+        operation_type: 'recipe_modification',
+        description_en: `Adjust recipe servings to ${sbxRecipeServings}`,
+        day_number: 1,
+        meal_id: firstMeal?.id,
+        recipe_servings: Number(sbxRecipeServings),
+      });
+    } else if (sbxOpType === 'hydration_adjustment') {
+      ops.push({
+        operation_id: nowId,
+        operation_type: 'hydration_adjustment',
+        description_en: `Adjust hydration schedule to ${sbxHydrationMl} mL/day`,
+        new_hydration_ml: Number(sbxHydrationMl),
+      });
+    } else if (sbxOpType === 'supplement_review') {
+      ops.push({
+        operation_id: nowId,
+        operation_type: 'supplement_review',
+        description_en: 'Simulate R4 protocol supplement review',
+        proposed_r4_protocol: r4Protocol || undefined,
+      });
+    } else if (sbxOpType === 'flexible_prescription_modification') {
+      ops.push({
+        operation_id: nowId,
+        operation_type: 'flexible_prescription_modification',
+        description_en: 'Simulate Flexible Prescription & delivery configuration adjustment',
+        proposed_flexible_rx: selectedClinicalFlexibleRx || undefined,
+        proposed_delivery_mode: weeklyDietPlan?.delivery_mode || 'hybrid',
+      });
+    } else if (sbxOpType === 'combined_multi_intervention') {
+      ops.push({
+        operation_id: nowId,
+        operation_type: 'combined_multi_intervention',
+        description_en: `Combined: ${sbxGrams}g portion + ${sbxFastingHours}h fasting`,
+        sub_operations: [
+          {
+            operation_id: `${nowId}_sub1`,
+            operation_type: 'portion_adjustment',
+            description_en: `Adjust ${firstItem?.food_name_en || 'item'} to ${sbxGrams}g`,
+            day_number: 1,
+            meal_id: firstMeal?.id,
+            target_item_id: firstItem?.id,
+            new_raw_weight_g: Number(sbxGrams),
+          },
+          {
+            operation_id: `${nowId}_sub2`,
+            operation_type: 'fasting_window_modification',
+            description_en: `Simulate ${sbxFastingHours}h fasting window`,
+            new_fasting_hours: Number(sbxFastingHours),
+          },
+        ],
       });
     } else {
       const hrs = Number(sbxFastingHours);
@@ -158,7 +272,7 @@ export const R16SafetyStudio: React.FC = () => {
         return;
       }
       ops.push({
-        operation_id: `op_${Date.now()}`,
+        operation_id: nowId,
         operation_type: 'fasting_window_modification',
         description_en: `Simulate ${hrs}h fasting window`,
         new_fasting_hours: hrs,
@@ -225,6 +339,45 @@ export const R16SafetyStudio: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {r16CorruptionDetected && (
+        <div
+          data-testid="r16-corruption-banner"
+          className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>
+            <strong>R16 Persistence Corruption Detected:</strong> {r16CorruptionReason || 'Storage checksum or scope mismatch. Patient release is fail-closed.'}
+          </span>
+          <button
+            type="button"
+            data-testid="r16-btn-recover-corruption"
+            onClick={() => {
+              const recRes = recoverCorruptedR16State();
+              setStatusBanner({ ok: recRes.ok, text: recRes.ok ? 'Recovered R16 state safely.' : (recRes.error || 'Recovery failed.') });
+            }}
+            className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold"
+          >
+            Recover State
+          </button>
+        </div>
+      )}
+
+      {!currentClinician && (
+        <div
+          data-testid="r16-auth-warning"
+          className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-xs"
+        >
+          {bn
+            ? 'স্যান্ডবক্স স্থানান্তর, অনিশ্চয়তা যাচাই ও প্রমাণ লাইফসাইকেল পরিবর্তনের জন্য অনুমোদিত চিকিৎসক লগইন প্রয়োজন।'
+            : 'Authorized clinician sign-in is required before reconciling uncertainty, updating evidence governance, or transferring sandbox drafts.'}
+        </div>
+      )}
+
+      {r16PersistedState.storage_warning && (
+        <div className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700">
+          {r16PersistedState.storage_warning}
+        </div>
+      )}
 
       {statusBanner && (
         <div
@@ -323,13 +476,22 @@ export const R16SafetyStudio: React.FC = () => {
                 >
                   <option value="food_substitution">{bn ? 'খাবার পরিবর্তন' : 'Food Substitution'}</option>
                   <option value="portion_adjustment">{bn ? 'পরিমাণ পরিবর্তন' : 'Portion Adjustment'}</option>
+                  <option value="food_addition_or_removal">{bn ? 'খাবার যোগ / অপসারণ' : 'Food Add / Remove'}</option>
+                  <option value="meal_timing_adjustment">{bn ? 'খাবারের সময় পরিবর্তন' : 'Meal Timing'}</option>
+                  <option value="meal_redistribution">{bn ? 'খাবার পুনর্বণ্টন' : 'Meal Redistribution'}</option>
+                  <option value="cooking_oil_substitution">{bn ? 'রান্নার তেল পরিবর্তন' : 'Cooking Oil Swap'}</option>
+                  <option value="recipe_modification">{bn ? 'রেসিপি পরিবেশন পরিবর্তন' : 'Recipe Servings'}</option>
                   <option value="fasting_window_modification">{bn ? 'উপবাস সময় পরিবর্তন' : 'Fasting Window'}</option>
+                  <option value="hydration_adjustment">{bn ? 'পানি/তরল পরিবর্তন' : 'Hydration (mL)'}</option>
+                  <option value="supplement_review">{bn ? 'সাপ্লিমেন্ট পর্যালোচনা' : 'Supplement Review'}</option>
+                  <option value="flexible_prescription_modification">{bn ? 'ফ্লেক্সিবল / ডেলিভারি পরিবর্তন' : 'Flexible / Delivery Mode'}</option>
+                  <option value="combined_multi_intervention">{bn ? 'সম্মিলিত পরিবর্তন' : 'Combined Intervention'}</option>
                 </select>
               </div>
 
-              {sbxOpType === 'food_substitution' && (
+              {(sbxOpType === 'food_substitution' || sbxOpType === 'cooking_oil_substitution' || (sbxOpType === 'food_addition_or_removal' && sbxAddRemoveAction === 'add')) && (
                 <div>
-                  <label className="block text-[11px] font-semibold mb-1">{bn ? 'বিকল্প খাবার' : 'Replacement Food'}</label>
+                  <label className="block text-[11px] font-semibold mb-1">{bn ? 'বিকল্প খাবার' : 'Food Selection'}</label>
                   <select
                     data-testid="r16-sbx-food-select"
                     value={sbxReplacementFoodId}
@@ -345,7 +507,51 @@ export const R16SafetyStudio: React.FC = () => {
                 </div>
               )}
 
-              {sbxOpType !== 'fasting_window_modification' ? (
+              {sbxOpType === 'food_addition_or_removal' && (
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Action</label>
+                  <select
+                    value={sbxAddRemoveAction}
+                    onChange={e => setSbxAddRemoveAction(e.target.value as any)}
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background text-xs"
+                  >
+                    <option value="add">Add Food</option>
+                    <option value="remove">Remove Item</option>
+                  </select>
+                </div>
+              )}
+
+              {sbxOpType === 'meal_timing_adjustment' ? (
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Scheduled Time (HH:MM)</label>
+                  <input
+                    type="text"
+                    value={sbxMealTime}
+                    onChange={e => setSbxMealTime(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background text-xs"
+                  />
+                </div>
+              ) : sbxOpType === 'hydration_adjustment' ? (
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Hydration (mL/day)</label>
+                  <input
+                    type="number"
+                    value={sbxHydrationMl}
+                    onChange={e => setSbxHydrationMl(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background text-xs"
+                  />
+                </div>
+              ) : sbxOpType === 'recipe_modification' ? (
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Servings</label>
+                  <input
+                    type="number"
+                    value={sbxRecipeServings}
+                    onChange={e => setSbxRecipeServings(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background text-xs"
+                  />
+                </div>
+              ) : sbxOpType !== 'fasting_window_modification' ? (
                 <div>
                   <label className="block text-[11px] font-semibold mb-1">{bn ? 'পরিমাণ (গ্রাম)' : 'Raw Grams'}</label>
                   <input
@@ -508,6 +714,12 @@ export const R16SafetyStudio: React.FC = () => {
                     />
                     <button
                       type="button"
+                      disabled={Boolean(rec.requires_verified_clinical_data)}
+                      title={
+                        rec.requires_verified_clinical_data
+                          ? 'Requires verified clinical/lab/food data — cannot override by bare confirmation'
+                          : undefined
+                      }
                       data-testid={`r16-btn-reconcile-${rec.uncertainty_id}`}
                       onClick={() => {
                         const r = reconcileR16Uncertainty({
@@ -522,9 +734,29 @@ export const R16SafetyStudio: React.FC = () => {
                             : (r.error || 'Reconciliation failed.'),
                         });
                       }}
-                      className="px-3 py-1 rounded-xl bg-primary text-primary-foreground text-xs font-semibold"
+                      className="px-3 py-1 rounded-xl bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-40"
                     >
                       {bn ? 'নিশ্চিত করুন' : 'Clinician Confirm'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`r16-btn-defer-${rec.uncertainty_id}`}
+                      onClick={() => {
+                        const r = reconcileR16Uncertainty({
+                          record: rec,
+                          decision: 'deferred',
+                          rationale: uncRationales[rec.uncertainty_id] || 'Deferred pending clinical data verification',
+                        });
+                        setStatusBanner({
+                          ok: r.ok,
+                          text: r.ok
+                            ? (bn ? 'পুনর্মূল্যায়নের জন্য স্থগিত রাখা হয়েছে।' : 'Deferred pending verified clinical data.')
+                            : (r.error || 'Deferral failed.'),
+                        });
+                      }}
+                      className="px-3 py-1 rounded-xl bg-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-semibold"
+                    >
+                      {bn ? 'স্থগিত রাখুন' : 'Defer'}
                     </button>
                   </div>
                 )}

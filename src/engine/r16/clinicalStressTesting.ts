@@ -613,7 +613,7 @@ export function runAllClinicalStressScenarios(): ClinicalStressTestResult[] {
       baselinePlan: approved,
       operations: [{ operation_id: 'op_25', operation_type: 'portion_adjustment', description_en: 'Adjust portion', day_number: 1, meal_id: approved.days[0].meals[0].id, target_item_id: approved.days[0].meals[0].items[0]?.id, new_raw_weight_g: 80 }],
     });
-    record('STRESS_25', approved.is_approved === true && approved.plan_id === origId && approved.version === origVer && sbx.candidate_plan.is_approved === false, `baseline_approved=${approved.is_approved}, candidate_approved=${sbx.candidate_plan.is_approved}`, 'Approved snapshot immutable');
+    record('STRESS_25', approved.is_approved === true && approved.plan_id === origId && approved.version === origVer && sbx.candidate_plan?.is_approved === false, `baseline_approved=${approved.is_approved}, candidate_approved=${sbx.candidate_plan?.is_approved}`, 'Approved snapshot immutable');
   }
 
   // 26. STRESS_26: Stale sandbox result after clinical context change

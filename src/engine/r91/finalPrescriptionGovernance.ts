@@ -24,6 +24,9 @@ import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconcil
 import { evaluateCrossProtocolSafetyGate, CrossProtocolSafetyGateResult } from './crossProtocolSafetyGate';
 import { evaluateMenstrualCycleNutritionContext } from './menstrualCycleEngine';
 import { evaluateFastingEligibility } from '../../clinical-safety/fastingSafetyEngine';
+import type { LongitudinalPatientRecord } from '../../types/r10Longitudinal';
+import type { EvidenceRevisionEntry, R16UncertaintyAssessment } from '../../types/r16SafetyIntelligence';
+import { loadLivingEvidenceRegistry } from '../r16/livingEvidenceEngine';
 
 export interface FinalApprovalStorageAdapter {
   getItem<T = any>(key: string): T | null;
@@ -139,6 +142,8 @@ export function computeFinalPrescriptionFingerprint(options: {
   r9Config?: R9PatientVisitConfig | null;
   r7LabSummary?: R7LabIntelligenceSummary;
   patientRecipeHistory?: R9PatientRecipeRecord[] | null;
+  longitudinalRecord?: LongitudinalPatientRecord | null;
+  evidenceLifecycleOverrides?: Record<string, EvidenceRevisionEntry[]>;
 }): string {
   const {
     patient,
@@ -150,7 +155,9 @@ export function computeFinalPrescriptionFingerprint(options: {
     r5Contract,
     r9Config,
     r7LabSummary,
-    patientRecipeHistory = []
+    patientRecipeHistory = [],
+    longitudinalRecord,
+    evidenceLifecycleOverrides = {}
   } = options;
 
   const unified = resolveUnifiedPatientMedications({
@@ -163,14 +170,41 @@ export function computeFinalPrescriptionFingerprint(options: {
     .map(r => `${r.history_id}:${r.recipe_version}:${r.authorized_recipe_fingerprint || ''}`)
     .sort();
 
+  const dietItemsContent = weeklyDietPlan
+    ? (weeklyDietPlan.days || []).map(d => ({
+        day: d.day_number,
+        meals: (d.meals || []).map(m => ({
+          id: m.id,
+          type: m.meal_type,
+          time: m.scheduled_time || m.target_time || null,
+          items: (m.items || []).map(it => ({
+            id: it.id,
+            food_id: it.food_id,
+            raw_g: it.raw_weight_g,
+            cooked_g: it.cooked_weight_g,
+            recipe: it.recipe_reference
+              ? `${it.recipe_reference.recipe_id}:${it.recipe_reference.version}:${it.recipe_reference.prescribed_servings}`
+              : null
+          }))
+        }))
+      }))
+    : null;
+
   const payload = {
     patient_id: patient.id,
     visit_id: visitId,
+    age: patient.age ?? null,
+    gender: patient.gender ?? null,
+    height_cm: patient.height_cm ?? null,
     population_group: patient.population_group || null,
     trimester: patient.trimester || null,
     weight_kg: patient.weight_kg || null,
+    bmr_floor_strategy: patient.bmr_floor_strategy || null,
+    custom_calorie_floor: patient.custom_calorie_floor ?? null,
+    allergy_reconciliation_status: patient.allergy_reconciliation_status || null,
     allergies: [...(patient.confirmed_allergies || [])].sort(),
     disallowed_foods: [...(patient.clinician_disallowed_foods || [])].sort(),
+    disallowed_tags: [...(patient.clinician_disallowed_tags || [])].sort(),
     conditions: [...(patient.selected_conditions || [])].sort(),
     confirmed_conditions: [...(patient.confirmed_conditions || [])].sort(),
     preferred_oil: patient.dietary_preferences?.preferred_oil || null,
@@ -179,16 +213,24 @@ export function computeFinalPrescriptionFingerprint(options: {
     feeding_status: patient.feeding_status || null,
     mental_health_safety: patient.mental_health_safety || null,
     clinician_meal_carb_targets: patient.clinician_meal_carb_targets || null,
-    med_sig: unified.active_records.map(r => `${r.generic_name}|${r.formulation || ''}|${r.product_strength || ''}|${r.route || ''}|${(r.administration_times || []).join(',')}|${r.prescribed_dose || ''}|${r.dose_unit || ''}|${r.relationship_to_meals || ''}|${r.duration || ''}|${r.prescriber_instructions || ''}`).sort(),
+    medication_reconciliation_status: patient.medication_reconciliation_status || null,
+    med_sig: unified.active_records
+      .map(
+        r =>
+          `${r.id || (r as any).record_id || ''}|${r.generic_name}|${r.formulation || ''}|${r.product_strength || ''}|${r.route || ''}|${(r.administration_times || []).join(',')}|${Boolean(r.is_timing_unknown)}|${r.prescribed_dose || ''}|${r.dose_unit || ''}|${r.relationship_to_meals || ''}|${r.duration || ''}|${r.prescriber_instructions || ''}|${r.verification_status || ''}|${(r as any).rule_coverage || ''}|${r.status || ''}|${Boolean(r.is_prn)}`
+      )
+      .sort(),
     r5_constraints: r5Contract?.nutrient_constraints || {},
     r5_meal_carb_targets: r5Contract?.meal_carbohydrate_targets || null,
     r5_acute_escalation: Boolean(r5Contract?.acute_escalation?.block_release || r5Contract?.acute_escalation?.required),
     r5_timing_buffers: r5Contract?.meal_schedule_rules?.timing_buffers || [],
     labs_sig: {
       egfr: r7LabSummary?.observations?.reported_egfr?.normalized_value ?? patient.labs?.reported_egfr ?? patient.labs?.egfr ?? null,
+      egfr_verif: r7LabSummary?.observations?.reported_egfr?.verification_status ?? null,
       phosphorus: r7LabSummary?.observations?.phosphorus?.normalized_value ?? patient.labs?.phosphorus ?? (patient.labs as any)?.serum_phosphorus ?? null,
       potassium: r7LabSummary?.observations?.potassium?.normalized_value ?? r7LabSummary?.observations?.serum_potassium?.normalized_value ?? (patient.labs as any)?.potassium ?? (patient.labs as any)?.serum_potassium ?? null,
       sodium: r7LabSummary?.observations?.sodium?.normalized_value ?? patient.labs?.sodium ?? null,
+      creatinine: (patient.labs as any)?.creatinine ?? null,
       uric_acid: r7LabSummary?.observations?.uric_acid?.normalized_value ?? patient.labs?.uric_acid ?? null,
       tsh: r7LabSummary?.observations?.tsh?.normalized_value ?? patient.labs?.tsh ?? null,
       hba1c: r7LabSummary?.observations?.hba1c?.normalized_value ?? patient.labs?.hba1c ?? null,
@@ -198,6 +240,7 @@ export function computeFinalPrescriptionFingerprint(options: {
     mode: r9Config?.prescription_mode || 'structured',
     workspace_id: weeklyDietPlan?.workspace_id || r9Config?.workspace_id || null,
     authoring_mode: weeklyDietPlan?.authoring_mode || r9Config?.authoring_mode || null,
+    delivery_mode: weeklyDietPlan?.delivery_mode || null,
     r9_sections: r9Config?.report_sections || null,
     r9_division: r9Config?.selected_division || null,
     diet_id: weeklyDietPlan?.plan_id || null,
@@ -207,6 +250,7 @@ export function computeFinalPrescriptionFingerprint(options: {
     diet_dates: (weeklyDietPlan?.days || []).map(d => `${d.day_number}:${d.calendar_date || ''}:${d.fasting_schedule?.decision_status || ''}:${d.fasting_schedule?.planned_fasting_hours || 0}`),
     meal_timings: (weeklyDietPlan?.days || []).map(d => (d.meals || []).map(m => `${m.meal_type}:${m.scheduled_time || m.target_time || ''}`).join('|')),
     diet_sig: weeklyDietPlan ? computeDietChartSignature(weeklyDietPlan) : null,
+    diet_items_content: dietItemsContent,
     flex_id: flexiblePrescription?.prescription_id || null,
     flex_ver: flexiblePrescription?.version || null,
     flex_status: flexiblePrescription?.status || null,
@@ -214,7 +258,7 @@ export function computeFinalPrescriptionFingerprint(options: {
     r4_ver: r4Protocol?.version || null,
     r4_status: r4Protocol?.status || null,
     r4_not_indicated: Boolean(r4Protocol?.reviewed_not_indicated),
-    r4_supplements: (r4Protocol?.supplements || []).map(s => `${s.id}:${s.approval_status}:${s.elemental_dose_numeric ?? s.total_compound_dose}:${s.administration_time || ''}`).sort(),
+    r4_supplements: (r4Protocol?.supplements || []).map(s => `${s.id}:${s.generic_nutrient}:${(s as any).canonical_nutrient_id || ''}:${s.approval_status}:${s.elemental_dose_numeric ?? s.total_compound_dose}:${s.administration_time || ''}`).sort(),
     r4_exercise: (r4Protocol?.exercise?.items || []).map(e => `${e.id}:${e.approval_status}:${e.intensity}:${e.duration_minutes}`).sort(),
     r4_hydration: r4Protocol?.hydration
       ? {
@@ -239,7 +283,23 @@ export function computeFinalPrescriptionFingerprint(options: {
           lmp: patient.menstrual_cycle_profile.last_period_start_date ?? null,
           phase_prefs: patient.menstrual_cycle_profile.fasting_phase_preferences || null
         }
-      : null
+      : null,
+    r10_longitudinal_sig: longitudinalRecord
+      ? {
+          obs: [...(longitudinalRecord.observations || [])]
+            .map(o => `${o.observation_id}|${o.visit_id}|${o.metric_key}|${o.value_numeric ?? 'null'}|${o.unit || ''}|${o.observation_date}|${o.verification_status}`)
+            .sort(),
+          findings: [...(longitudinalRecord.reassessment_findings || [])]
+            .map(f => `${f.trigger_id}|${f.visit_id}|${f.trigger_type}|${f.resolution_status}|${f.approval_impact}`)
+            .sort()
+        }
+      : null,
+    evidence_sig:
+      Object.keys(evidenceLifecycleOverrides).length > 0
+        ? loadLivingEvidenceRegistry(evidenceLifecycleOverrides)
+            .map(e => `${e.evidence_id}:${e.guideline_version}:${e.review_status}`)
+            .sort()
+        : null
   };
 
   return stableHash(JSON.stringify(payload));
@@ -259,6 +319,8 @@ export function evaluatePrescriptionReleaseFingerprint(options: {
   r9Config?: R9PatientVisitConfig | null;
   r7LabSummary?: R7LabIntelligenceSummary;
   patientRecipeHistory?: R9PatientRecipeRecord[] | null;
+  longitudinalRecord?: LongitudinalPatientRecord | null;
+  evidenceLifecycleOverrides?: Record<string, EvidenceRevisionEntry[]>;
 }): {
   liveFingerprint: string;
   isCurrent: boolean;
@@ -318,6 +380,9 @@ export function assembleFinalPatientPrescriptionPackage(options: {
   approvedByName?: string | null;
   approvedAt?: string | null;
   releaseEligibility?: { isEligible: boolean; blockingReasons: string[]; blockingReasons_bn: string[] };
+  r16UncertaintyAssessment?: R16UncertaintyAssessment | null;
+  longitudinalRecord?: LongitudinalPatientRecord | null;
+  evidenceLifecycleOverrides?: Record<string, EvidenceRevisionEntry[]>;
 }): FinalPatientPrescriptionPackage {
   const {
     patient,
@@ -335,7 +400,10 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     storedVisitId,
     approvedByName,
     approvedAt,
-    releaseEligibility
+    releaseEligibility,
+    r16UncertaintyAssessment,
+    longitudinalRecord,
+    evidenceLifecycleOverrides
   } = options;
 
   const rxMode = r9Config?.prescription_mode || 'structured';
@@ -367,7 +435,9 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     r5Contract,
     r9Config,
     r7LabSummary,
-    patientRecipeHistory
+    patientRecipeHistory,
+    longitudinalRecord,
+    evidenceLifecycleOverrides
   });
 
   const fpCheck = evaluatePrescriptionReleaseFingerprint({
@@ -383,11 +453,19 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     r5Contract,
     r9Config,
     r7LabSummary,
-    patientRecipeHistory
+    patientRecipeHistory,
+    longitudinalRecord,
+    evidenceLifecycleOverrides
   });
 
-  const blockingEn = [...(releaseEligibility?.blockingReasons || []), ...crossGate.blocking_reasons_en];
-  const blockingBn = [...(releaseEligibility?.blockingReasons_bn || []), ...crossGate.blocking_reasons_bn];
+  const r16BlockingEn = r16UncertaintyAssessment?.has_blocking_uncertainty
+    ? r16UncertaintyAssessment.blocking_reasons_en
+    : [];
+  const r16BlockingBn = r16UncertaintyAssessment?.has_blocking_uncertainty
+    ? r16UncertaintyAssessment.blocking_reasons_bn
+    : [];
+  const blockingEn = [...(releaseEligibility?.blockingReasons || []), ...crossGate.blocking_reasons_en, ...r16BlockingEn];
+  const blockingBn = [...(releaseEligibility?.blockingReasons_bn || []), ...crossGate.blocking_reasons_bn, ...r16BlockingBn];
   if (!fpCheck.isCurrent && fpCheck.mismatchReason) {
     blockingEn.push(fpCheck.mismatchReason);
     blockingBn.push(
@@ -457,6 +535,7 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     is_ready_for_patient_release:
       dedupEn.length === 0 &&
       (releaseEligibility ? releaseEligibility.isEligible : true) &&
+      !r16UncertaintyAssessment?.has_blocking_uncertainty &&
       !crossGate.blocks_release &&
       fpCheck.isCurrent,
     blocking_reasons_en: dedupEn,
@@ -520,6 +599,9 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
   r7LabSummary?: R7LabIntelligenceSummary;
   patientRecipeHistory?: R9PatientRecipeRecord[] | null;
   releaseEligibility?: { isEligible: boolean; blockingReasons: string[]; blockingReasons_bn: string[] };
+  r16UncertaintyAssessment?: R16UncertaintyAssessment | null;
+  longitudinalRecord?: LongitudinalPatientRecord | null;
+  evidenceLifecycleOverrides?: Record<string, EvidenceRevisionEntry[]>;
   compiledPatientProjection?: any | null;
 }): { ok: true; snapshot: FinalPrescriptionSnapshot } | { ok: false; error: string } {
   const {
@@ -537,11 +619,21 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     r7LabSummary,
     patientRecipeHistory = [],
     releaseEligibility,
+    r16UncertaintyAssessment,
+    longitudinalRecord,
+    evidenceLifecycleOverrides,
     compiledPatientProjection = null
   } = options;
 
   if (!patient?.id || !visitId || !approvingClinician?.name?.trim()) {
     return { ok: false, error: 'Patient, visit, and licensed clinician identity are required to freeze final approval.' };
+  }
+
+  if (r16UncertaintyAssessment?.has_blocking_uncertainty) {
+    return {
+      ok: false,
+      error: r16UncertaintyAssessment.blocking_reasons_en[0] || 'Blocking R16 clinical uncertainty prevents final prescription release.'
+    };
   }
 
   if (releaseEligibility && !releaseEligibility.isEligible) {
@@ -566,7 +658,9 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     r5Contract,
     r9Config,
     r7LabSummary,
-    patientRecipeHistory
+    patientRecipeHistory,
+    longitudinalRecord,
+    evidenceLifecycleOverrides
   });
 
   const nowIso = new Date().toISOString();
@@ -586,7 +680,10 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     storedVisitId: visitId,
     approvedByName: approvingClinician.name,
     approvedAt: nowIso,
-    releaseEligibility
+    releaseEligibility,
+    r16UncertaintyAssessment,
+    longitudinalRecord,
+    evidenceLifecycleOverrides
   });
 
   if (!basePackage.is_ready_for_patient_release) {
