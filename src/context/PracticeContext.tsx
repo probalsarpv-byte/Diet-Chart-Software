@@ -175,6 +175,23 @@ import {
   saveSectionWorkspaceEntry,
   switchProtocolSectionAuthoringMode
 } from '@/engine/r91/protocolWorkspaceEngine';
+import type {
+  ClinicalUncertaintyRecord,
+  EvidenceLifecycleStatus,
+  LivingEvidenceRecord,
+  R16PersistedState,
+  R16UncertaintyAssessment,
+  SandboxOperation,
+  SandboxSession,
+} from '@/types/r16SafetyIntelligence';
+import { evaluateClinicalUncertainty, reconcileUncertaintyRecord } from '@/engine/r16/uncertaintyEngine';
+import { transitionEvidenceLifecycle } from '@/engine/r16/livingEvidenceEngine';
+import {
+  checkSandboxStaleness,
+  prepareSandboxTransferToDraft,
+  runClinicalSafetySandbox,
+} from '@/engine/r16/clinicalSafetySandbox';
+import { loadR16PersistedState, saveR16PersistedState } from '@/engine/r16/r16IntegrationEngine';
 import { 
   PatientPathwayState, 
   R5MedicationRecord, 
@@ -216,7 +233,8 @@ import {
   FinalPrescriptionSnapshot,
   loadFinalPrescriptionRevisionHistory,
   loadPersistedFinalPrescriptionSnapshot,
-  recordFinalPrescriptionApprovalSnapshot
+  recordFinalPrescriptionApprovalSnapshot,
+  computeFinalPrescriptionFingerprint,
 } from '@/engine/r91/finalPrescriptionGovernance';
 import { LongitudinalPatientRecord } from '@/types/r10Longitudinal';
 import {
@@ -505,6 +523,24 @@ export interface PracticeContextType {
   saveR10LongitudinalRecord: (nextRecord: LongitudinalPatientRecord) => { ok: boolean; error?: string };
   r10RevisionHistory: Array<{ snapshot: FinalPrescriptionSnapshot; integrityValid: boolean; legacyIncomplete: boolean }>;
   createRevisedDraftFromHistoricalRevision: (snapshot: FinalPrescriptionSnapshot) => { ok: boolean; error?: string };
+
+  // R16 Clinical Safety, Living Evidence & Uncertainty Intelligence
+  r16PersistedState: R16PersistedState;
+  r16UncertaintyAssessment: R16UncertaintyAssessment;
+  reconcileR16Uncertainty: (params: {
+    record: ClinicalUncertaintyRecord;
+    decision: 'clinician_confirmed' | 'deferred' | 'require_reassessment';
+    rationale: string;
+  }) => { ok: boolean; error?: string };
+  updateR16EvidenceLifecycle: (params: {
+    record: LivingEvidenceRecord;
+    newStatus: EvidenceLifecycleStatus;
+    rationale: string;
+    newVersion?: string;
+  }) => { ok: boolean; error?: string };
+  runR16Sandbox: (operations: SandboxOperation[]) => { ok: boolean; session?: SandboxSession; error?: string };
+  discardR16Sandbox: (sandboxId: string) => { ok: boolean; error?: string };
+  transferR16SandboxToDraft: (sandboxId: string) => { ok: boolean; error?: string };
 }
 
 const PracticeContext = createContext<PracticeContextType | undefined>(undefined);
@@ -6280,6 +6316,12 @@ function createTypedPlanningContextFallback(
         error: `Unresolved R10 smart reassessment finding(s) block final release: ${blockingR10Triggers.map(t => t.trigger_type).join(', ')}`,
       };
     }
+    if (r16UncertaintyAssessment.has_blocking_uncertainty) {
+      return {
+        ok: false,
+        error: r16UncertaintyAssessment.blocking_reasons_en[0] || 'Unresolved R16 clinical uncertainty prevents hard-constraint verification.',
+      };
+    }
     const effectivePatient: PatientProfile = opts?.nextWeeklyPlan
       ? { ...patient, is_diet_plan_dirty: false }
       : patient;
@@ -6495,6 +6537,250 @@ function createTypedPlanningContextFallback(
     [currentVisit, patient?.id, patient?.current_visit_id, currentClinician, getActiveWorkspaceContainer, flexibleRxMap]
   );
 
+  // R16 Clinical Safety, Living Evidence & Uncertainty Intelligence
+  const activeR16VisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || 'default_visit';
+  const [r16PersistedState, setR16PersistedState] = useState<R16PersistedState>(() =>
+    loadR16PersistedState(patient?.id || 'default', activeR16VisitId, safeStorage).state
+  );
+
+  useEffect(() => {
+    if (!patient?.id) return;
+    setR16PersistedState(loadR16PersistedState(patient.id, activeR16VisitId, safeStorage).state);
+  }, [patient?.id, activeR16VisitId]);
+
+  const r16UncertaintyAssessment = useMemo<R16UncertaintyAssessment>(() => {
+    return evaluateClinicalUncertainty({
+      patient,
+      visitId: activeR16VisitId,
+      weeklyDietPlan: selectedClinicalWeeklyPlan,
+      r4Protocol,
+      medications: r5Medications,
+      r5Contract: r5NutritionContract,
+      longitudinalRecord: r10RecordState,
+      savedReconciliations: r16PersistedState.uncertainty_reconciliations,
+      foodPool: allFoods,
+    });
+  }, [
+    patient,
+    activeR16VisitId,
+    selectedClinicalWeeklyPlan,
+    r4Protocol,
+    r5Medications,
+    r5NutritionContract,
+    r10RecordState,
+    r16PersistedState.uncertainty_reconciliations,
+    allFoods,
+  ]);
+
+  const reconcileR16Uncertainty = useCallback(
+    (params: {
+      record: ClinicalUncertaintyRecord;
+      decision: 'clinician_confirmed' | 'deferred' | 'require_reassessment';
+      rationale: string;
+    }) => {
+      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      const res = reconcileUncertaintyRecord({
+        record: params.record,
+        clinicianId: clinicianName,
+        decision: params.decision,
+        rationale: params.rationale,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      const nextState: R16PersistedState = {
+        ...r16PersistedState,
+        patient_id: patient?.id || r16PersistedState.patient_id,
+        visit_id: activeR16VisitId,
+        uncertainty_reconciliations: {
+          ...r16PersistedState.uncertainty_reconciliations,
+          [params.record.uncertainty_id]: res.record.reconciliation_history,
+        },
+      };
+      const saved = saveR16PersistedState(nextState, safeStorage);
+      if (!saved.ok) return { ok: false, error: saved.error };
+      setR16PersistedState(saved.state);
+      return { ok: true };
+    },
+    [currentClinician, r16PersistedState, patient?.id, activeR16VisitId]
+  );
+
+  const updateR16EvidenceLifecycle = useCallback(
+    (params: {
+      record: LivingEvidenceRecord;
+      newStatus: EvidenceLifecycleStatus;
+      rationale: string;
+      newVersion?: string;
+    }) => {
+      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      const res = transitionEvidenceLifecycle({
+        record: params.record,
+        newStatus: params.newStatus,
+        clinicianId: clinicianName,
+        rationale: params.rationale,
+        newVersion: params.newVersion,
+      });
+      if (!res.ok || !res.revisionEntry) return { ok: false, error: res.error };
+      const existing = r16PersistedState.evidence_lifecycle_overrides[params.record.evidence_id] || [];
+      const nextState: R16PersistedState = {
+        ...r16PersistedState,
+        patient_id: patient?.id || r16PersistedState.patient_id,
+        visit_id: activeR16VisitId,
+        evidence_lifecycle_overrides: {
+          ...r16PersistedState.evidence_lifecycle_overrides,
+          [params.record.evidence_id]: [...existing, res.revisionEntry],
+        },
+      };
+      const saved = saveR16PersistedState(nextState, safeStorage);
+      if (!saved.ok) return { ok: false, error: saved.error };
+      setR16PersistedState(saved.state);
+      return { ok: true };
+    },
+    [currentClinician, r16PersistedState, patient?.id, activeR16VisitId]
+  );
+
+  const runR16Sandbox = useCallback(
+    (operations: SandboxOperation[]) => {
+      const basePlan = selectedClinicalWeeklyPlan || weeklyDietPlan;
+      if (!patient?.id || !basePlan) {
+        return { ok: false, error: 'Active patient and baseline weekly plan are required to run sandbox.' };
+      }
+      const clinicianName = currentClinician?.name || currentClinician?.id || 'Clinician';
+      const session = runClinicalSafetySandbox({
+        patient,
+        visitId: activeR16VisitId,
+        sourceWorkspaceId: basePlan.workspace_id || getWorkspaceIdForMode(patient.id, activeR16VisitId, dietAuthoringMode),
+        sourceAuthoringMode: basePlan.authoring_mode || dietAuthoringMode,
+        sourceDeliveryMode: basePlan.delivery_mode || dietDeliveryMode,
+        clinicianId: clinicianName,
+        baselinePlan: basePlan,
+        operations,
+        r4Protocol,
+        medications: r5Medications,
+        r5Contract: r5NutritionContract,
+        flexibleRx: selectedClinicalFlexibleRx,
+        r9Config: selectedClinicalR9Config,
+        longitudinalRecord: r10RecordState,
+        foodPool: allFoods,
+      });
+      const nextState: R16PersistedState = {
+        ...r16PersistedState,
+        patient_id: patient.id,
+        visit_id: activeR16VisitId,
+        sandbox_scenarios: [...r16PersistedState.sandbox_scenarios, session],
+      };
+      const saved = saveR16PersistedState(nextState, safeStorage);
+      if (!saved.ok) return { ok: false, error: saved.error };
+      setR16PersistedState(saved.state);
+      return { ok: true, session };
+    },
+    [
+      patient,
+      activeR16VisitId,
+      selectedClinicalWeeklyPlan,
+      weeklyDietPlan,
+      currentClinician,
+      dietAuthoringMode,
+      dietDeliveryMode,
+      r4Protocol,
+      r5Medications,
+      r5NutritionContract,
+      selectedClinicalFlexibleRx,
+      selectedClinicalR9Config,
+      r10RecordState,
+      allFoods,
+      r16PersistedState,
+    ]
+  );
+
+  const discardR16Sandbox = useCallback(
+    (sandboxId: string) => {
+      const nextState: R16PersistedState = {
+        ...r16PersistedState,
+        sandbox_scenarios: r16PersistedState.sandbox_scenarios.filter(s => s.sandbox_id !== sandboxId),
+      };
+      const saved = saveR16PersistedState(nextState, safeStorage);
+      if (!saved.ok) return { ok: false, error: saved.error };
+      setR16PersistedState(saved.state);
+      return { ok: true };
+    },
+    [r16PersistedState]
+  );
+
+  const transferR16SandboxToDraft = useCallback(
+    (sandboxId: string) => {
+      if (!patient?.id) return { ok: false, error: 'Active patient required.' };
+      const rawSession = r16PersistedState.sandbox_scenarios.find(s => s.sandbox_id === sandboxId);
+      if (!rawSession) return { ok: false, error: 'Sandbox scenario not found.' };
+      const basePlan = selectedClinicalWeeklyPlan || weeklyDietPlan;
+      const currentFp = basePlan
+        ? computeFinalPrescriptionFingerprint({
+            patient,
+            visitId: activeR16VisitId,
+            weeklyDietPlan: basePlan,
+            flexiblePrescription: selectedClinicalFlexibleRx,
+            r4Protocol,
+            medications: r5Medications,
+            r5Contract: r5NutritionContract,
+            r9Config: selectedClinicalR9Config,
+          })
+        : '';
+      const checkedSession = checkSandboxStaleness(rawSession, currentFp);
+      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      const transfer = prepareSandboxTransferToDraft({
+        session: checkedSession,
+        expectedPatientId: patient.id,
+        expectedVisitId: activeR16VisitId,
+        expectedWorkspaceId: checkedSession.source_workspace_id,
+        currentBaselineFingerprint: currentFp,
+        clinicianId: clinicianName,
+      });
+      if (!transfer.ok || !transfer.draftPlan) {
+        return { ok: false, error: transfer.error };
+      }
+      const container = getActiveWorkspaceContainer(patient.id, activeR16VisitId);
+      const wsSave = saveWorkspaceRecordDurably(
+        container,
+        checkedSession.source_authoring_mode,
+        transfer.draftPlan,
+        { isDirty: true, clinicianModified: true },
+        safeStorage
+      );
+      if (!wsSave.success || !wsSave.record) {
+        return { ok: false, error: wsSave.error || 'Failed to persist sandbox draft into workspace.' };
+      }
+      visitWorkspaceRef.current = wsSave.container;
+      setVisitPrescriptionWorkspace(wsSave.container);
+      setDietAuthoringModeState(checkedSession.source_authoring_mode);
+      setWeeklyDietPlan(wsSave.record.plan);
+      if (wsSave.record.plan.days?.[0]?.meals) setDietChart(wsSave.record.plan.days[0].meals);
+
+      const nextState: R16PersistedState = {
+        ...r16PersistedState,
+        sandbox_scenarios: r16PersistedState.sandbox_scenarios.map(s =>
+          s.sandbox_id === sandboxId
+            ? { ...s, transferred_to_draft_at: new Date().toISOString(), transferred_by: clinicianName }
+            : s
+        ),
+      };
+      saveR16PersistedState(nextState, safeStorage);
+      setR16PersistedState(nextState);
+      return { ok: true };
+    },
+    [
+      patient,
+      activeR16VisitId,
+      r16PersistedState,
+      selectedClinicalWeeklyPlan,
+      weeklyDietPlan,
+      selectedClinicalFlexibleRx,
+      r4Protocol,
+      r5Medications,
+      r5NutritionContract,
+      selectedClinicalR9Config,
+      currentClinician,
+      getActiveWorkspaceContainer,
+    ]
+  );
+
   return (
     <PracticeContext.Provider
       value={{
@@ -6688,7 +6974,14 @@ function createTypedPlanningContextFallback(
         r10LongitudinalRecord: r10RecordState,
         saveR10LongitudinalRecord,
         r10RevisionHistory,
-        createRevisedDraftFromHistoricalRevision
+        createRevisedDraftFromHistoricalRevision,
+        r16PersistedState,
+        r16UncertaintyAssessment,
+        reconcileR16Uncertainty,
+        updateR16EvidenceLifecycle,
+        runR16Sandbox,
+        discardR16Sandbox,
+        transferR16SandboxToDraft
       }}
     >
       {children}

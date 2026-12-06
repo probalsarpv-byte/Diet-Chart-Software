@@ -5,6 +5,7 @@ import { usePractice } from '@/context/PracticeContext';
 import { DISEASE_RULES } from '@/engine/diseaseRules';
 import { mapPathwaysToConditionIds } from '@/engine/r5PathwayRegistry';
 import { foodBelongsToCategory } from '@/engine/r8/foodFoundation';
+import { R16SafetyStudio } from '@/components/safety-intelligence/R16SafetyStudio';
 import { 
   ShieldAlert, 
   CheckCircle, 
@@ -28,6 +29,7 @@ export const ConditionsTab: React.FC = () => {
   const bn = language === 'bn';
 
   const [activeTrafficTab, setActiveTrafficTab] = useState<'GREEN' | 'YELLOW' | 'RED'>('GREEN');
+  const [conditionsSubTab, setConditionsSubTab] = useState<'traffic_light' | 'r16_safety'>('traffic_light');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [expandedFoodId, setExpandedFoodId] = useState<string | null>(null);
@@ -70,6 +72,37 @@ export const ConditionsTab: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          data-testid="subtab-conditions-traffic"
+          onClick={() => setConditionsSubTab('traffic_light')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+            conditionsSubTab === 'traffic_light'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'bg-secondary/60 text-foreground hover:bg-secondary'
+          }`}
+        >
+          {bn ? 'ট্রাফিক লাইট ও রোগের নিয়ম' : 'Traffic Light & Disease Rules'}
+        </button>
+        <button
+          type="button"
+          data-testid="subtab-r16-safety-studio"
+          onClick={() => setConditionsSubTab('r16_safety')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+            conditionsSubTab === 'r16_safety'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'bg-secondary/60 text-foreground hover:bg-secondary'
+          }`}
+        >
+          {bn ? 'নিরাপত্তা, প্রমাণ ও স্যান্ডবক্স' : 'Safety, Evidence & Sandbox'}
+        </button>
+      </div>
+
+      {conditionsSubTab === 'r16_safety' ? (
+        <R16SafetyStudio />
+      ) : (
+        <>
       
       {/* 1. Read-Only Clinical Pathways & Confirmed Diagnoses Summary (P1-001) */}
       <div className="bg-card border border-border rounded-2xl p-5 shadow-subtle space-y-4">
@@ -465,7 +498,8 @@ export const ConditionsTab: React.FC = () => {
         )}
 
       </div>
-
+        </>
+      )}
     </div>
   );
 };
