@@ -95,9 +95,25 @@ async function run() {
     const overviewTxt = await page.locator('[data-testid="r16-overview-panel"]').innerText();
     check(overviewTxt.includes('397') || overviewTxt.includes('Vitamin K null:'), `Overview displays live food nutrient counts (${overviewTxt.slice(0, 80)})`);
 
-    // U31 Sandbox: Run food substitution with first food (blocked/infeasible) -> transfer disabled
+    // E06: Verify unauthenticated clinician is blocked from sandbox/governance actions, then sign in
+    check((await page.locator('[data-testid="r16-auth-warning"]').count()) === 1, 'E06: Unauthenticated auth warning banner displayed');
     await page.locator('[data-testid="r16-tab-sandbox"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('[data-testid="r16-btn-run-sandbox"]').click();
     await page.waitForTimeout(250);
+    const unauthBanner = await page.locator('[data-testid="r16-status-banner"]').innerText();
+    check(/sign-in|clinician/i.test(unauthBanner), `E06: Unauthenticated sandbox execution blocked (${unauthBanner})`);
+
+    const roleBtn = page.locator('button[title="Simulate Clinician Roles (Demo Mode)"]').first();
+    if ((await roleBtn.count()) > 0) {
+      await roleBtn.click();
+      await page.waitForTimeout(250);
+      await page.locator('input[type="email"]').fill('director@shuddhobd.com');
+      await page.locator('button:has-text("লগইন / Sign In")').click();
+      await page.waitForTimeout(450);
+    }
+
+    // U31 Sandbox: Run food substitution with first food (blocked/infeasible) -> transfer disabled
     await page.locator('[data-testid="r16-sbx-op-type"]').selectOption('food_substitution');
     await page.locator('[data-testid="r16-sbx-grams-input"]').fill('100');
     await page.locator('[data-testid="r16-btn-run-sandbox"]').click();
@@ -142,7 +158,11 @@ async function run() {
     await page.waitForTimeout(200);
     check((await page.locator('[data-testid="r16-ev-card-ev_r16_dni_warfarin_01"]').count()) === 1, 'Evidence search filters Warfarin guideline');
     await page.locator('[data-testid="r16-evidence-search"]').fill('');
-    await page.locator('[data-testid="r16-evidence-rationale"]').fill('Board verified WHO reference');
+    await page.locator('[data-testid="r16-evidence-rationale"]').fill('Attempt unverified approval then mark reviewed');
+    await page.locator('[data-testid="r16-btn-ev-ev_r16_preg_fasting_01-approved"]').click();
+    await page.waitForTimeout(250);
+    const evStatusAfterBlockedApprove = await page.locator('[data-testid="r16-ev-status-ev_r16_preg_fasting_01"]').innerText();
+    check(!evStatusAfterBlockedApprove.includes('approved'), `E07: Unverified evidence rejected from approved promotion (${evStatusAfterBlockedApprove})`);
     await page.locator('[data-testid="r16-btn-ev-ev_r16_preg_fasting_01-reviewed"]').click();
     await page.waitForTimeout(300);
     const evStatus = await page.locator('[data-testid="r16-ev-status-ev_r16_preg_fasting_01"]').innerText();
