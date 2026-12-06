@@ -32,16 +32,24 @@ export interface FinalApprovalStorageAdapter {
 }
 
 export const FINAL_APPROVAL_STORAGE_PREFIX = 'shuddho_final_approval_';
+export const FINAL_APPROVAL_REVISIONS_PREFIX = 'shuddho_final_approval_revisions_';
 
 export function getFinalApprovalSnapshotKey(patientId: string, visitId: string): string {
   return `${FINAL_APPROVAL_STORAGE_PREFIX}${patientId}_${visitId || 'default_visit'}`;
 }
 
+export function getFinalApprovalRevisionsKey(patientId: string, visitId: string): string {
+  return `${FINAL_APPROVAL_REVISIONS_PREFIX}${patientId}_${visitId || 'default_visit'}`;
+}
+
 export interface FinalPrescriptionSnapshot {
   snapshot_id: string;
+  revision_id?: string;
   schema_version: 1;
   patient_id: string;
   visit_id: string;
+  workspace_id?: string;
+  prescription_id?: string;
   prescription_mode: 'structured' | 'flexible' | 'hybrid';
   approved_by: string;
   approved_by_name: string;
@@ -50,6 +58,7 @@ export interface FinalPrescriptionSnapshot {
   approved_at: string;
   approval_notes?: string;
   approval_fingerprint: string;
+  approved_content_fingerprint?: string;
   integrity_checksum: string;
   weekly_diet_plan: WeeklyDietPlan | null;
   flexible_prescription: R9FlexiblePrescriptionSnapshot | null;
@@ -170,7 +179,7 @@ export function computeFinalPrescriptionFingerprint(options: {
     feeding_status: patient.feeding_status || null,
     mental_health_safety: patient.mental_health_safety || null,
     clinician_meal_carb_targets: patient.clinician_meal_carb_targets || null,
-    med_sig: unified.active_records.map(r => `${r.generic_name}|${r.route || ''}|${(r.administration_times || []).join(',')}|${r.prescribed_dose || ''}|${r.dose_unit || ''}|${r.relationship_to_meals || ''}|${r.duration || ''}|${r.prescriber_instructions || ''}`).sort(),
+    med_sig: unified.active_records.map(r => `${r.generic_name}|${r.formulation || ''}|${r.product_strength || ''}|${r.route || ''}|${(r.administration_times || []).join(',')}|${r.prescribed_dose || ''}|${r.dose_unit || ''}|${r.relationship_to_meals || ''}|${r.duration || ''}|${r.prescriber_instructions || ''}`).sort(),
     r5_constraints: r5Contract?.nutrient_constraints || {},
     r5_meal_carb_targets: r5Contract?.meal_carbohydrate_targets || null,
     r5_acute_escalation: Boolean(r5Contract?.acute_escalation?.block_release || r5Contract?.acute_escalation?.required),
@@ -187,6 +196,8 @@ export function computeFinalPrescriptionFingerprint(options: {
       flags: [...(patient.labs?.lab_flags || [])].sort()
     },
     mode: r9Config?.prescription_mode || 'structured',
+    workspace_id: weeklyDietPlan?.workspace_id || r9Config?.workspace_id || null,
+    authoring_mode: weeklyDietPlan?.authoring_mode || r9Config?.authoring_mode || null,
     r9_sections: r9Config?.report_sections || null,
     r9_division: r9Config?.selected_division || null,
     diet_id: weeklyDietPlan?.plan_id || null,
@@ -194,6 +205,7 @@ export function computeFinalPrescriptionFingerprint(options: {
     diet_status: weeklyDietPlan?.status || null,
     diet_macros: weeklyDietPlan?.target_macros || null,
     diet_dates: (weeklyDietPlan?.days || []).map(d => `${d.day_number}:${d.calendar_date || ''}:${d.fasting_schedule?.decision_status || ''}:${d.fasting_schedule?.planned_fasting_hours || 0}`),
+    meal_timings: (weeklyDietPlan?.days || []).map(d => (d.meals || []).map(m => `${m.meal_type}:${m.scheduled_time || m.target_time || ''}`).join('|')),
     diet_sig: weeklyDietPlan ? computeDietChartSignature(weeklyDietPlan) : null,
     flex_id: flexiblePrescription?.prescription_id || null,
     flex_ver: flexiblePrescription?.version || null,
@@ -588,11 +600,25 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     r => r.patient_id === patient.id && r.visit_id === visitId && r.status === 'approved' && r.is_approved && r.include_in_patient_report
   );
 
+  const contentFingerprint = stableHash(JSON.stringify({
+    diet_sig: weeklyDietPlan ? computeDietChartSignature(weeklyDietPlan) : null,
+    flex_fp: flexiblePrescription ? computeFlexibleSnapshotContentFingerprint(flexiblePrescription) : null,
+    recipes: approvedRecipes.map(r => `${r.history_id}:${r.recipe_version}:${r.authorized_recipe_fingerprint || ''}`).sort(),
+    r4_ver: r4Protocol?.version || null
+  }));
+
+  const revListKey = getFinalApprovalRevisionsKey(patient.id, visitId);
+  const existingRevs = storage.getItem<FinalPrescriptionSnapshot[]>(revListKey) || [];
+  const nextRevisionId = `rev_${patient.id}_${visitId}_${existingRevs.length + 1}_${Date.now()}`;
+
   const unsignedSnapshot: Omit<FinalPrescriptionSnapshot, 'integrity_checksum'> = {
     snapshot_id: `final_snap_${patient.id}_${visitId}_${Date.now()}`,
+    revision_id: nextRevisionId,
     schema_version: 1,
     patient_id: patient.id,
     visit_id: visitId,
+    workspace_id: weeklyDietPlan?.workspace_id || r9Config?.workspace_id,
+    prescription_id: weeklyDietPlan?.plan_id || flexiblePrescription?.prescription_id,
     prescription_mode: (r9Config?.prescription_mode || 'structured') as 'structured' | 'flexible' | 'hybrid',
     approved_by: approvingClinician.id || approvingClinician.name,
     approved_by_name: approvingClinician.name,
@@ -601,6 +627,7 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     approved_at: nowIso,
     approval_notes: notes?.trim() || undefined,
     approval_fingerprint: approvalFingerprint,
+    approved_content_fingerprint: contentFingerprint,
     weekly_diet_plan: weeklyDietPlan ? JSON.parse(JSON.stringify(weeklyDietPlan)) : null,
     flexible_prescription: flexiblePrescription ? JSON.parse(JSON.stringify(flexiblePrescription)) : null,
     r4_protocol: r4Protocol ? JSON.parse(JSON.stringify(r4Protocol)) : null,
@@ -635,7 +662,29 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     };
   }
 
+  // C02: Append-only immutable revision history (never overwrite prior approved revisions)
+  const nextRevs = [...existingRevs, readBack];
+  storage.setItem(revListKey, nextRevs);
+
   return { ok: true, snapshot: readBack };
+}
+
+export function loadFinalPrescriptionRevisionHistory(
+  storage: FinalApprovalStorageAdapter,
+  patientId: string,
+  visitId: string
+): Array<{ snapshot: FinalPrescriptionSnapshot; integrityValid: boolean; legacyIncomplete: boolean }> {
+  if (!patientId || !visitId) return [];
+  const rawList = storage.getItem<FinalPrescriptionSnapshot[]>(getFinalApprovalRevisionsKey(patientId, visitId));
+  if (!Array.isArray(rawList)) return [];
+  return rawList.map(raw => {
+    if (!raw || typeof raw !== 'object' || !raw.integrity_checksum || !raw.approval_fingerprint) {
+      return { snapshot: raw, integrityValid: false, legacyIncomplete: true };
+    }
+    const { integrity_checksum, ...rest } = raw;
+    const valid = computeSnapshotIntegrityChecksum(rest) === integrity_checksum;
+    return { snapshot: raw, integrityValid: valid, legacyIncomplete: !raw.approved_content_fingerprint };
+  });
 }
 
 export function loadPersistedFinalPrescriptionSnapshot(
@@ -668,6 +717,17 @@ export function loadPersistedFinalPrescriptionSnapshot(
     raw.final_package.context_fingerprint !== raw.approval_fingerprint
   ) {
     return { snapshot: null, integrityValid: false, corruptionDetected: true };
+  }
+  if (raw.approved_content_fingerprint) {
+    const recomputedContentFp = stableHash(JSON.stringify({
+      diet_sig: raw.weekly_diet_plan ? computeDietChartSignature(raw.weekly_diet_plan) : null,
+      flex_fp: raw.flexible_prescription ? computeFlexibleSnapshotContentFingerprint(raw.flexible_prescription) : null,
+      recipes: (raw.approved_recipes || []).map(r => `${r.history_id}:${r.recipe_version}:${r.authorized_recipe_fingerprint || ''}`).sort(),
+      r4_ver: raw.r4_protocol?.version || null
+    }));
+    if (recomputedContentFp !== raw.approved_content_fingerprint) {
+      return { snapshot: null, integrityValid: false, corruptionDetected: true };
+    }
   }
   return { snapshot: raw, integrityValid: true, corruptionDetected: false };
 }

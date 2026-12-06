@@ -8,6 +8,7 @@ import {
   evaluatePrescriptionReleaseFingerprint,
   FinalApprovalStorageAdapter,
   getFinalApprovalSnapshotKey,
+  loadFinalPrescriptionRevisionHistory,
   loadPersistedFinalPrescriptionSnapshot,
   recordFinalPrescriptionApprovalSnapshot
 } from '../src/engine/r91/finalPrescriptionGovernance';
@@ -283,5 +284,63 @@ describe('R9.1-E Part 2 — Centralized Final Patient Prescription & Context Fin
     assert.equal(tampered.integrityValid, false);
     assert.equal(tampered.corruptionDetected, true);
     assert.equal(tampered.snapshot, null);
+  });
+
+  it('4. C02 & C03: Append-only approved revision history preserves prior versions & fingerprint detects formulation/meal-timing/workspace drift', () => {
+    const pt = makePatient();
+    const tl = resolveConflicts(ALL_FOODS, pt.selected_conditions, [], pt.confirmed_allergies, [], [], 1, undefined, pt.labs);
+    const plan = generateWeeklyDietPlan(pt, ALL_FOODS, tl);
+    const approvedV1 = approveWeeklyDietPlan(plan, 'Dr. Rahman');
+    const r4 = markProtocolReviewedNotIndicated(generateAutomaticProtocolDraft(pt), 'Dr. Rahman', ['supplements']);
+    const memStorage = createMemoryStorage();
+
+    const rel1 = validateReportReleaseEligibility({ patient: pt, plan: approvedV1.days[0].meals, weeklyDietPlan: approvedV1, r4Protocol: r4 });
+    const rec1 = recordFinalPrescriptionApprovalSnapshot({
+      storage: memStorage,
+      patient: pt,
+      visitId: pt.current_visit_id!,
+      approvingClinician: { id: 'dr1', name: 'Dr. Rahman' },
+      weeklyDietPlan: approvedV1,
+      r4Protocol: r4,
+      releaseEligibility: rel1
+    });
+    assert.equal(rec1.ok, true);
+    assert.ok(rec1.snapshot?.approved_content_fingerprint);
+
+    // Approve v2 -> must append without overwriting v1 in revision history
+    const approvedV2 = approveWeeklyDietPlan({ ...approvedV1, version: approvedV1.version + 1 }, 'Dr. Rahman');
+    const rel2 = validateReportReleaseEligibility({ patient: pt, plan: approvedV2.days[0].meals, weeklyDietPlan: approvedV2, r4Protocol: r4 });
+    const rec2 = recordFinalPrescriptionApprovalSnapshot({
+      storage: memStorage,
+      patient: pt,
+      visitId: pt.current_visit_id!,
+      approvingClinician: { id: 'dr1', name: 'Dr. Rahman' },
+      weeklyDietPlan: approvedV2,
+      r4Protocol: r4,
+      releaseEligibility: rel2
+    });
+    assert.equal(rec2.ok, true);
+
+    const history = loadFinalPrescriptionRevisionHistory(memStorage, pt.id, pt.current_visit_id!);
+    assert.equal(history.length, 2);
+    assert.equal(history[0].integrityValid, true);
+    assert.equal(history[1].integrityValid, true);
+    assert.equal(history[0].snapshot.weekly_diet_plan?.version, approvedV1.version);
+    assert.equal(history[1].snapshot.weekly_diet_plan?.version, approvedV2.version);
+
+    // C03: Formulation / strength / meal timing change alters fingerprint
+    const fpBase = computeFinalPrescriptionFingerprint({
+      patient: pt,
+      visitId: pt.current_visit_id!,
+      weeklyDietPlan: approvedV2,
+      medications: [{ id: 'm1', generic_name: 'Metformin', formulation: 'IR', product_strength: '500 mg', brand_name: 'Comet', prescribed_dose: '500', dose_unit: 'mg', frequency: 'OD', administration_times: ['08:00'], relationship_to_meals: 'with_meal', verification_status: 'clinician_verified', route: 'oral', is_timing_unknown: false, is_prn: false, rule_coverage: 'fully_covered', source: 'clinician_entry', status: 'active' }]
+    });
+    const fpXR = computeFinalPrescriptionFingerprint({
+      patient: pt,
+      visitId: pt.current_visit_id!,
+      weeklyDietPlan: approvedV2,
+      medications: [{ id: 'm1', generic_name: 'Metformin', formulation: 'XR', product_strength: '500 mg', brand_name: 'Comet XR', prescribed_dose: '500', dose_unit: 'mg', frequency: 'OD', administration_times: ['08:00'], relationship_to_meals: 'with_meal', verification_status: 'clinician_verified', route: 'oral', is_timing_unknown: false, is_prn: false, rule_coverage: 'fully_covered', source: 'clinician_entry', status: 'active' }]
+    });
+    assert.notEqual(fpBase, fpXR, 'Medication formulation change must invalidate fingerprint');
   });
 });

@@ -65,7 +65,15 @@
 
 ### C01–C04 / F03 — Final Prescription Governance & Immutable Revisions
 - **Task ID:** C01–C04 / F03
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** `PracticeContext.tsx` contained 4 automatic `sealFinalSnapshotRef.current?.(...)` calls inside `approveP2Assessment`, `approveWeeklyDietPlanAction`, `approveLifestylePlan`, and `approveFlexibleRx`; `finalPrescriptionGovernance.ts` stored only a single mutable snapshot key without append-only revision history or medication formulation/strength/meal-timing fingerprint fields.
+- **Verified root cause:** Individual module approvals auto-sealed the Final Patient Prescription, bypassing explicit Final Approval (`btn-approve-final-rx`), and `FinalPrescriptionSnapshot` lacked append-only revision history (`shuddho_final_approval_revisions_${patientId}_${visitId}`).
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `src/context/PracticeContext.tsx`, `src/engine/r91/finalPrescriptionGovernance.ts`, `test/r91_final_prescription_governance.test.ts`
+- **Clinical evidence / technical rationale:** Removed all 4 auto-sealing `sealFinalSnapshotRef` calls so Assessment, Structured Diet, Flexible Rx, Therapeutic Protocol, and Final Patient Prescription approvals remain strictly separate; enforced `ASSISTANT_DIETITIAN` exclusion; added append-only `loadFinalPrescriptionRevisionHistory` preserving v1..vn immutably; expanded `computeFinalPrescriptionFingerprint` with medication formulation, `product_strength`, `workspace_id`, `authoring_mode`, meal timings, and `approved_content_fingerprint` verification in `loadPersistedFinalPrescriptionSnapshot`.
+- **Tests executed:** `npx tsc --noEmit`, `node --import tsx --test test/r91_final_prescription_governance.test.ts`
+- **Actual results:** `tsc --noEmit` PASS; `r91_final_prescription_governance.test.ts` 4/4 PASS (0 fail).
+- **Remaining limitations:** Local clinician session identity (`currentClinician`) is client-side pre-Supabase auth (explicitly documented; production RBAC/auth deferred to deployment).
+- **Commit SHA:** Pending Stage C commit
 
 ### D01 / F05 — Mandatory Clinical Review Resolution
 - **Task ID:** D01 / F05

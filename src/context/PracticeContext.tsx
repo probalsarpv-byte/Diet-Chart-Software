@@ -1440,7 +1440,6 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Active consultation p2AnalysisResult remains strictly untouched
     } else {
       setP2AnalysisResult(updatedResult);
-      sealFinalSnapshotRef.current?.({ clinicianId: trimmedId, notes, nextP2Approved: true });
     }
     return true;
   }, [patient, p2AnalysisResult, previewP2AnalysisResult, currentClinicalAssessment, clinicalVisits, currentVisit, selectedReportVisitId]);
@@ -3269,11 +3268,6 @@ function createTypedPlanningContextFallback(
       is_diet_plan_dirty: false,
     }));
     setWeeklyPlanApprovalError(null);
-    sealFinalSnapshotRef.current?.({
-      clinicianId: persistedApprovedPlan.approved_by || 'Clinician',
-      notes,
-      nextWeeklyPlan: persistedApprovedPlan
-    });
 
     // 5. Emit authoritative clinical audit event
     try {
@@ -3459,11 +3453,6 @@ function createTypedPlanningContextFallback(
     const approved = await getPracticeRepository().approveLifestylePlan(r4Protocol, activeClinician, notes);
     setR4Protocol(approved);
     setIsR4ProtocolDirty(false);
-    sealFinalSnapshotRef.current?.({
-      clinicianId: activeClinician.name || activeClinician.id,
-      notes,
-      nextR4Protocol: approved
-    });
     return approved;
   }, [r4Protocol, currentClinician]);
 
@@ -3969,10 +3958,6 @@ function createTypedPlanningContextFallback(
       return { ok: false, code: 'validation_failed', reason: 'Local persistence verification failed while saving Flexible Prescription.' };
     }
     setFlexibleRxMap(nextMap);
-    sealFinalSnapshotRef.current?.({
-      clinicianId: effectiveClinician,
-      nextFlexibleRx: scopedApproved
-    });
     return { ...res, approved: scopedApproved };
   }, [currentClinician, activeFlexibleRx, generateFlexibleRxDraft, patient, currentVisit, getStoredAssessmentLabsForVisit, r5NutritionContract, weeklyDietPlan, allFoods, flexibleRxMap, activeR9ConfigKey, activeR9WorkspaceId, dietAuthoringMode]);
 
@@ -6204,6 +6189,9 @@ function createTypedPlanningContextFallback(
       };
     }
 
+    if (currentClinician?.role === 'ASSISTANT_DIETITIAN') {
+      return { ok: false, error: 'Assistant Dietitians are not authorized to seal Final Patient Prescriptions.' };
+    }
     const clinicianName =
       opts?.clinicianId?.trim() ||
       currentClinician?.name ||
