@@ -211,10 +211,18 @@ import {
   validateReportReleaseEligibility
 } from '@/engine/reports/dualReportEngine';
 import {
+  FinalApprovalStorageAdapter,
   FinalPrescriptionSnapshot,
+  loadFinalPrescriptionRevisionHistory,
   loadPersistedFinalPrescriptionSnapshot,
   recordFinalPrescriptionApprovalSnapshot
 } from '@/engine/r91/finalPrescriptionGovernance';
+import { LongitudinalPatientRecord } from '@/types/r10Longitudinal';
+import {
+  loadOrMigrateLongitudinalPatient,
+  saveLongitudinalPatientRecord
+} from '@/engine/r10/longitudinalFoundation';
+import { createRevisedDraftFromHistoricalSnapshot } from '@/engine/r10/followUpWorkflowEngine';
 import {
   evaluateClinicalWorkflowOrchestrator,
   ClinicalWorkflowOrchestratorState
@@ -488,6 +496,12 @@ export interface PracticeContextType {
   setReportReleaseGate: (gate: { isEligible: boolean; blockingReasons: string[]; blockingReasons_bn: string[] }) => void;
   finalApprovalSnapshot: FinalPrescriptionSnapshot | null;
   approveFinalPatientPrescription: (clinicianId?: string, notes?: string) => { ok: boolean; error?: string; snapshot?: FinalPrescriptionSnapshot };
+
+  // R10 Longitudinal Nutrition Intelligence & Adaptive Follow-up
+  r10LongitudinalRecord: LongitudinalPatientRecord;
+  saveR10LongitudinalRecord: (nextRecord: LongitudinalPatientRecord) => { ok: boolean; error?: string };
+  r10RevisionHistory: Array<{ snapshot: FinalPrescriptionSnapshot; integrityValid: boolean; legacyIncomplete: boolean }>;
+  createRevisedDraftFromHistoricalRevision: (snapshot: FinalPrescriptionSnapshot) => { ok: boolean; error?: string };
 }
 
 const PracticeContext = createContext<PracticeContextType | undefined>(undefined);
@@ -6286,6 +6300,50 @@ function createTypedPlanningContextFallback(
     [executeApproveFinalPatientPrescription]
   );
 
+  // R10 Longitudinal Nutrition Intelligence & Adaptive Follow-up
+  const [r10RecordState, setR10RecordState] = useState<LongitudinalPatientRecord>(() =>
+    loadOrMigrateLongitudinalPatient(patient, safeStorage as FinalApprovalStorageAdapter).record
+  );
+
+  useEffect(() => {
+    if (!patient?.id) return;
+    setR10RecordState(loadOrMigrateLongitudinalPatient(patient, safeStorage as FinalApprovalStorageAdapter).record);
+  }, [patient?.id]);
+
+  const saveR10LongitudinalRecord = useCallback((nextRecord: LongitudinalPatientRecord) => {
+    const res = saveLongitudinalPatientRecord(nextRecord, safeStorage as FinalApprovalStorageAdapter);
+    if (res.ok) {
+      setR10RecordState(res.record);
+      return { ok: true };
+    }
+    return { ok: false, error: res.error };
+  }, []);
+
+  const r10RevisionHistory = useMemo(() => {
+    const targetVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';
+    if (!patient?.id || !targetVisitId || typeof window === 'undefined') return [];
+    return loadFinalPrescriptionRevisionHistory(safeStorage as FinalApprovalStorageAdapter, patient.id, targetVisitId);
+  }, [patient?.id, currentVisit?.visit_id, currentVisit?.id, patient?.current_visit_id, finalApprovalSnapshot]);
+
+  const createRevisedDraftFromHistoricalRevision = useCallback(
+    (snapshot: FinalPrescriptionSnapshot) => {
+      const targetVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || 'default_visit';
+      const clinicianName = currentClinician?.name || currentClinician?.id || 'Clinician';
+      const draftRes = createRevisedDraftFromHistoricalSnapshot({
+        historicalSnapshot: snapshot,
+        targetVisitId,
+        clinicianId: clinicianName,
+      });
+      if (!draftRes.ok || !draftRes.draftPlan) {
+        return { ok: false, error: draftRes.error };
+      }
+      setWeeklyDietPlan(draftRes.draftPlan);
+      persistWeeklyPlan(draftRes.draftPlan);
+      return { ok: true };
+    },
+    [currentVisit, patient?.current_visit_id, currentClinician, persistWeeklyPlan]
+  );
+
   return (
     <PracticeContext.Provider
       value={{
@@ -6473,7 +6531,11 @@ function createTypedPlanningContextFallback(
         reportReleaseGate,
         setReportReleaseGate,
         finalApprovalSnapshot,
-        approveFinalPatientPrescription
+        approveFinalPatientPrescription,
+        r10LongitudinalRecord: r10RecordState,
+        saveR10LongitudinalRecord,
+        r10RevisionHistory,
+        createRevisedDraftFromHistoricalRevision
       }}
     >
       {children}
