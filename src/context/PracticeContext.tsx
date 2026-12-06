@@ -160,6 +160,7 @@ import {
   loadOrMigrateVisitWorkspace,
   getWorkspaceIdForMode,
   markAllWorkspacesStaleOnClinicalChange,
+  recoverInterruptedWorkspaceWrite,
   recoverPreviousWorkspaceRevision,
   saveWorkspaceRecordDurably,
   selectPrescriptionWorkspace,
@@ -390,6 +391,8 @@ export interface PracticeContextType {
   visitPrescriptionWorkspace: VisitPrescriptionWorkspace | null;
   workspaceStatusBadges: Record<ClinicalAuthoringMode, WorkspaceStatusBadgeInfo>;
   selectedClinicalWeeklyPlan: WeeklyDietPlan | null;
+  selectedClinicalR9Config: R9PatientVisitConfig;
+  selectedClinicalFlexibleRx: R9FlexiblePrescriptionSnapshot | null;
   pendingWorkspaceInitMode: 'manual_assisted' | 'hybrid' | null;
   workspaceActionError: string | null;
   clearWorkspaceActionError: () => void;
@@ -2195,6 +2198,7 @@ function createTypedPlanningContextFallback(
       taggedPlan,
       {
         deliveryMode: dietDeliveryMode,
+        clinicianModified: forceRegenerate,
         previousRevision: forceRegenerate && existingForMode ? existingForMode : undefined
       },
       safeStorage
@@ -2395,11 +2399,18 @@ function createTypedPlanningContextFallback(
 
   const confirmResetActiveWorkspace = useCallback((): WeeklyDietPlan | null => {
     if (!patient?.id) return null;
+    const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    const curWs = getActiveWorkspaceContainer(patient.id, targetVisitId);
+    const recovery = recoverInterruptedWorkspaceWrite(patient.id, targetVisitId, safeStorage);
+    if (curWs.unresolved_recovery || recovery.unresolved) {
+      setWorkspaceActionError('Unresolved prescription workspace recovery threatens verified data; reset is blocked until recovery resolves.');
+      return null;
+    }
     if (dietAuthoringMode === 'manual_assisted') {
       return createManualWeeklyPlan();
     }
     return generateWeeklyPlan(true);
-  }, [patient?.id, dietAuthoringMode, createManualWeeklyPlan, generateWeeklyPlan]);
+  }, [patient?.id, patient?.current_visit_id, currentVisit, dietAuthoringMode, createManualWeeklyPlan, generateWeeklyPlan, getActiveWorkspaceContainer]);
 
   const recoverPreviousActiveWorkspaceRevision = useCallback((): WeeklyDietPlan | null => {
     if (!patient?.id) return null;
@@ -3261,7 +3272,16 @@ function createTypedPlanningContextFallback(
           ...existingPatientRecord.patient,
           is_diet_plan_dirty: false,
         },
-        weekly_diet_plan: persistedApprovedPlan,
+        weekly_diet_plan: {
+          ...persistedApprovedPlan,
+          days: persistedApprovedPlan.days.map(d => ({
+            ...d,
+            meals: d.meals.map(m => ({
+              ...m,
+              items: m.items.map(it => ({ ...it, alternatives: [] }))
+            }))
+          }))
+        },
         updated_at: persistedApprovedPlan.updated_at
       };
       const tx = savePatientTransaction({
@@ -3733,14 +3753,29 @@ function createTypedPlanningContextFallback(
   const activeR9WorkspaceId = weeklyDietPlan?.workspace_id || getWorkspaceIdForMode(patient?.id || 'default', activeR9VisitId, dietAuthoringMode);
   const legacyR9ConfigKey = `${patient?.id || 'default'}__${activeR9VisitId}`;
   const activeR9ConfigKey = `${patient?.id || 'default'}__${activeR9VisitId}__${activeR9WorkspaceId}`;
-  const selectedR9WorkspaceId = useMemo(() => {
-    const curWs = visitWorkspaceRef.current;
+  const selectedClinicalWorkspaceMeta = useMemo(() => {
+    const curWs = visitPrescriptionWorkspace || visitWorkspaceRef.current;
     const selMode = curWs?.selected_authoring_mode;
     if (selMode && curWs?.workspaces?.[selMode]) {
-      return curWs.workspaces[selMode]!.workspace_id;
+      const rec = curWs.workspaces[selMode]!;
+      return {
+        mode: selMode,
+        workspaceId: rec.workspace_id,
+        planId: rec.plan?.plan_id,
+        deliveryMode: rec.delivery_mode,
+        hasExplicitSelection: true,
+      };
     }
-    return activeR9WorkspaceId;
-  }, [activeR9WorkspaceId, dietAuthoringMode, weeklyDietPlan?.workspace_id]);
+    return {
+      mode: dietAuthoringMode,
+      workspaceId: activeR9WorkspaceId,
+      planId: weeklyDietPlan?.plan_id,
+      deliveryMode: dietDeliveryMode,
+      hasExplicitSelection: false,
+    };
+  }, [visitPrescriptionWorkspace, activeR9WorkspaceId, dietAuthoringMode, weeklyDietPlan?.plan_id, dietDeliveryMode]);
+
+  const selectedR9WorkspaceId = selectedClinicalWorkspaceMeta.workspaceId;
   const selectedR9ConfigKey = `${patient?.id || 'default'}__${activeR9VisitId}__${selectedR9WorkspaceId}`;
 
   const activeR9Config: R9PatientVisitConfig = useMemo(() => {
@@ -3816,13 +3851,82 @@ function createTypedPlanningContextFallback(
 
   const selectedClinicalR9Config: R9PatientVisitConfig = useMemo(() => {
     if (selectedR9ConfigKey === activeR9ConfigKey) return activeR9Config;
-    return r9ConfigsMap[selectedR9ConfigKey] || activeR9Config;
-  }, [selectedR9ConfigKey, activeR9ConfigKey, r9ConfigsMap, activeR9Config]);
+    const existing = r9ConfigsMap[selectedR9ConfigKey];
+    if (existing) return existing;
+    const legacy = r9ConfigsMap[legacyR9ConfigKey];
+    const curWs = visitPrescriptionWorkspace || visitWorkspaceRef.current;
+    const wsCount = Object.keys(curWs?.workspaces || {}).length;
+    const isLegacyOwner = Boolean(
+      legacy &&
+      (!legacy.workspace_id || legacy.workspace_id === selectedR9WorkspaceId) &&
+      (wsCount <= 1 || selectedClinicalWorkspaceMeta.mode === (curWs?.active_authoring_mode || 'automatic')) &&
+      (!legacy.plan_id || !selectedClinicalWorkspaceMeta.planId || legacy.plan_id === selectedClinicalWorkspaceMeta.planId)
+    );
+    if (isLegacyOwner && legacy) {
+      return { ...legacy, workspace_id: selectedR9WorkspaceId, authoring_mode: selectedClinicalWorkspaceMeta.mode };
+    }
+    // C03: Never fall back to an unrelated active workspace configuration.
+    const defaultPrescriptionMode =
+      selectedClinicalWorkspaceMeta.deliveryMode === 'hybrid'
+        ? 'hybrid'
+        : selectedClinicalWorkspaceMeta.deliveryMode === 'flexible'
+        ? 'flexible'
+        : 'structured';
+    return {
+      patient_id: patient?.id || 'default',
+      visit_id: activeR9VisitId,
+      workspace_id: selectedR9WorkspaceId,
+      authoring_mode: selectedClinicalWorkspaceMeta.mode,
+      plan_id: selectedClinicalWorkspaceMeta.planId,
+      clinician_id: currentClinician?.name,
+      config_version: 1,
+      prescription_mode: defaultPrescriptionMode,
+      enable_r9_intelligence: false,
+      show_affordability_classification: false,
+      use_regional_market_prices: false,
+      enable_nutrient_cost_intelligence: false,
+      enable_budget_optimization: false,
+      enable_family_kitchen: false,
+      generate_grocery_list: false,
+      enable_meal_prep_planning: false,
+      enable_what_if_simulator: false,
+      include_affordability_in_patient_report: false,
+      clinician_only_analysis_mode: false,
+      selected_division: 'Dhaka',
+      report_sections: {
+        structured_diet_chart: defaultPrescriptionMode !== 'flexible',
+        flexible_food_selection_guide: defaultPrescriptionMode !== 'structured',
+        food_sensitivity_tolerance_guide: true,
+        traffic_light_guide: true,
+        food_exchange_guide: true,
+        individual_portion_guide: true,
+        affordability_labels: false,
+        budget_guidance: false,
+        family_kitchen_instructions: false,
+        grocery_list: false,
+        meal_preparation_instructions: false,
+        recipe_and_prep_guide: false,
+      },
+      created_at: '2026-11-28T00:00:00Z',
+      updated_at: '2026-11-28T00:00:00Z',
+    };
+  }, [selectedR9ConfigKey, activeR9ConfigKey, activeR9Config, r9ConfigsMap, legacyR9ConfigKey, visitPrescriptionWorkspace, selectedR9WorkspaceId, selectedClinicalWorkspaceMeta, patient?.id, activeR9VisitId, currentClinician?.name]);
 
   const selectedClinicalFlexibleRx = useMemo<R9FlexiblePrescriptionSnapshot | null>(() => {
     if (selectedR9ConfigKey === activeR9ConfigKey) return activeFlexibleRx;
-    return flexibleRxMap[selectedR9ConfigKey] || null;
-  }, [selectedR9ConfigKey, activeR9ConfigKey, activeFlexibleRx, flexibleRxMap]);
+    const scoped = flexibleRxMap[selectedR9ConfigKey];
+    if (scoped) return scoped;
+    const legacy = flexibleRxMap[legacyR9ConfigKey];
+    if (!legacy) return null;
+    const curWs = visitPrescriptionWorkspace || visitWorkspaceRef.current;
+    const wsCount = Object.keys(curWs?.workspaces || {}).length;
+    const matchesPlan = Boolean(legacy.source_plan_id && selectedClinicalWorkspaceMeta.planId && legacy.source_plan_id === selectedClinicalWorkspaceMeta.planId);
+    const unambiguousSingleWs = !legacy.source_plan_id && wsCount <= 1 && selectedClinicalWorkspaceMeta.mode === 'automatic';
+    if (matchesPlan || unambiguousSingleWs) {
+      return { ...legacy, workspace_id: selectedR9WorkspaceId, authoring_mode: selectedClinicalWorkspaceMeta.mode };
+    }
+    return null;
+  }, [selectedR9ConfigKey, activeR9ConfigKey, activeFlexibleRx, flexibleRxMap, legacyR9ConfigKey, visitPrescriptionWorkspace, selectedClinicalWorkspaceMeta, selectedR9WorkspaceId]);
 
   const invalidateFlexibleRx = useCallback((reason: string) => {
     const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
@@ -6125,6 +6229,8 @@ function createTypedPlanningContextFallback(
     p2AnalysisResult,
     clinicalSafetyEvaluation,
     selectedClinicalWeeklyPlan,
+    selectedClinicalR9Config,
+    selectedClinicalFlexibleRx,
     activeFlexibleRx,
     isDietPlanDirty,
     r4Protocol,
@@ -6157,6 +6263,10 @@ function createTypedPlanningContextFallback(
     const targetVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';
     if (!patient?.id || !targetVisitId) {
       return { ok: false, error: 'Active patient and consultation visit are required before final approval.' };
+    }
+    const wsRecovery = recoverInterruptedWorkspaceWrite(patient.id, targetVisitId, safeStorage);
+    if (visitPrescriptionWorkspace?.unresolved_recovery || wsRecovery.unresolved) {
+      return { ok: false, error: 'Unresolved prescription workspace recovery state detected; final prescription release is blocked until resolved.' };
     }
     const blockingR10Triggers = (r10RecordState?.reassessment_findings || []).filter(
       f =>
@@ -6240,7 +6350,7 @@ function createTypedPlanningContextFallback(
       medications: r5Medications,
       r4Protocol: effectiveProto,
       candidateSupplements,
-      r9Config: activeR9Config,
+      r9Config: effectiveR9Cfg,
       r9PriceSnapshot,
       flexiblePrescription: effectiveFlex,
       r9Household: activeHousehold,
@@ -6267,7 +6377,7 @@ function createTypedPlanningContextFallback(
       r4Protocol: effectiveProto,
       medications: r5Medications,
       r5Contract: r5NutritionContract,
-      r9Config: activeR9Config,
+      r9Config: effectiveR9Cfg,
       r7LabSummary: effectiveR7LabSummary,
       patientRecipeHistory,
       releaseEligibility: relElig,
@@ -6285,6 +6395,8 @@ function createTypedPlanningContextFallback(
     isDietPlanDirty,
     isR4ProtocolDirty,
     selectedClinicalWeeklyPlan,
+    selectedClinicalR9Config,
+    selectedClinicalFlexibleRx,
     activeFlexibleRx,
     r4Protocol,
     dietChart,
@@ -6472,6 +6584,8 @@ function createTypedPlanningContextFallback(
         visitPrescriptionWorkspace,
         workspaceStatusBadges,
         selectedClinicalWeeklyPlan,
+        selectedClinicalR9Config,
+        selectedClinicalFlexibleRx,
         pendingWorkspaceInitMode,
         workspaceActionError,
         clearWorkspaceActionError,

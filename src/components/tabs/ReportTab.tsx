@@ -52,8 +52,10 @@ export const ReportTab: React.FC = () => {
     dniResult, 
     candidateSupplements, 
     activeR9Config,
+    selectedClinicalR9Config,
     r9PriceSnapshot,
     activeFlexibleRx,
+    selectedClinicalFlexibleRx,
     language, 
     setLanguage,
     clinicalSafetyEvaluation,
@@ -242,9 +244,9 @@ export const ReportTab: React.FC = () => {
       r4Protocol: effectiveR4ProtocolForReport,
       supplements: [],
       candidateSupplements: isCurrentActiveVisit ? candidateSupplements : undefined,
-      r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
+      r9Config: isCurrentActiveVisit ? selectedClinicalR9Config : undefined,
       r9PriceSnapshot: isCurrentActiveVisit ? r9PriceSnapshot : undefined,
-      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
+      flexiblePrescription: isCurrentActiveVisit ? selectedClinicalFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
       r9Household: isCurrentActiveVisit ? activeHousehold : undefined,
       patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : (historicalImmutableSnapshot?.approved_recipes || undefined),
       recipeRecoveryRequired: isCurrentActiveVisit ? recipeRecoveryRequired : false,
@@ -252,7 +254,7 @@ export const ReportTab: React.FC = () => {
       structuredLabEntries: structuredLabsForVisit,
       finalApprovalClinicianName: (isCurrentActiveVisit ? finalApprovalSnapshot?.approved_by_name : historicalImmutableSnapshot?.approved_by_name) || undefined,
     });
-  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, historicalImmutableSnapshot, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, activeR9Config, r9PriceSnapshot, activeFlexibleRx, activeHousehold, patientRecipeHistory, recipeRecoveryRequired, r7LabSummaryForReport, structuredLabsForVisit, finalApprovalSnapshot]);
+  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, historicalImmutableSnapshot, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, selectedClinicalR9Config, r9PriceSnapshot, selectedClinicalFlexibleRx, activeHousehold, patientRecipeHistory, recipeRecoveryRequired, r7LabSummaryForReport, structuredLabsForVisit, finalApprovalSnapshot]);
 
   // Authoritative Release Eligibility derived directly from Master Prescription Composer
   const releaseEligibility = useMemo(() => ({
@@ -277,11 +279,11 @@ export const ReportTab: React.FC = () => {
       patient: effectivePatientForReport,
       visitId: targetVisitId || 'vis_current',
       weeklyDietPlan: effectiveWeeklyDietPlan,
-      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
+      flexiblePrescription: isCurrentActiveVisit ? selectedClinicalFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
       r4Protocol: effectiveR4ProtocolForReport,
       medications: effectiveMedicationsForReport,
       r5Contract: isCurrentActiveVisit ? r5NutritionContract : undefined,
-      r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
+      r9Config: isCurrentActiveVisit ? selectedClinicalR9Config : undefined,
       r7LabSummary: r7LabSummaryForReport,
       patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : (historicalImmutableSnapshot?.approved_recipes || undefined),
       storedApprovalFingerprint: activeSnapshotForGovernance?.approval_fingerprint || null,
@@ -298,11 +300,11 @@ export const ReportTab: React.FC = () => {
     isCurrentActiveVisit,
     historicalImmutableSnapshot,
     activeSnapshotForGovernance,
-    activeFlexibleRx,
+    selectedClinicalFlexibleRx,
     effectiveR4ProtocolForReport,
     effectiveMedicationsForReport,
     r5NutritionContract,
-    activeR9Config,
+    selectedClinicalR9Config,
     patientRecipeHistory,
     releaseEligibility
   ]);

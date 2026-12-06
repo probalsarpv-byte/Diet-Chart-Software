@@ -705,5 +705,111 @@ describe('R9.1-E09 — Independent Prescription Workspaces & Zero Data Loss (E09
     const malRec = recoverInterruptedWorkspaceWrite(pt.id, 'vis_b01_edge', storage);
     assert.strictEqual(malRec.unresolved, true, 'Malformed journal must be flagged unresolved');
     storage.removeItem(journalKey);
+
+    // 4. C02 Adversarial: Wrong patient/visit identity, invalid phase/mode, wrong keys & incomplete committed cleanup
+    const validWsId = container.workspaces.automatic!.workspace_id;
+    const validPlanKey = getScopedWeeklyPlanKey(pt.id, 'vis_b01_edge', validWsId);
+    const validContKey = getVisitWorkspaceContainerKey(pt.id, 'vis_b01_edge');
+
+    // 4a. Wrong patient identity in journal -> unresolved: true (never clean) and not deleted
+    storage.setItem(journalKey, {
+      tx_id: 'tx_wrong_pt',
+      phase: 'preparing',
+      patient_id: 'other_patient',
+      visit_id: 'vis_b01_edge',
+      mode: 'automatic',
+      workspace_id: validWsId,
+      plan_key: validPlanKey,
+      container_key: validContKey,
+      marker_key: markerKey,
+      marker_fingerprint: '',
+      plan: newerPlan,
+      container: save2.container,
+      started_at: new Date().toISOString()
+    });
+    const wrongPtRec = recoverInterruptedWorkspaceWrite(pt.id, 'vis_b01_edge', storage);
+    assert.strictEqual(wrongPtRec.unresolved, true, 'C02: Wrong patient identity journal must be unresolved');
+    assert.ok(storage.getItem(journalKey) !== null, 'C02: Wrong-identity journal must not be silently deleted');
+    storage.removeItem(journalKey);
+
+    // 4b. Wrong visit identity in journal -> unresolved: true
+    storage.setItem(journalKey, {
+      tx_id: 'tx_wrong_vis',
+      phase: 'preparing',
+      patient_id: pt.id,
+      visit_id: 'other_visit',
+      mode: 'automatic',
+      workspace_id: validWsId,
+      plan_key: validPlanKey,
+      container_key: validContKey,
+      marker_key: markerKey,
+      marker_fingerprint: '',
+      plan: newerPlan,
+      container: save2.container,
+      started_at: new Date().toISOString()
+    });
+    const wrongVisRec = recoverInterruptedWorkspaceWrite(pt.id, 'vis_b01_edge', storage);
+    assert.strictEqual(wrongVisRec.unresolved, true, 'C02: Wrong visit identity journal must be unresolved');
+    storage.removeItem(journalKey);
+
+    // 4c. Invalid phase or authoring mode -> unresolved: true
+    storage.setItem(journalKey, {
+      tx_id: 'tx_bad_phase',
+      phase: 'invalid_phase' as any,
+      patient_id: pt.id,
+      visit_id: 'vis_b01_edge',
+      mode: 'automatic',
+      workspace_id: validWsId,
+      plan_key: validPlanKey,
+      container_key: validContKey,
+      marker_key: markerKey,
+      marker_fingerprint: '',
+      plan: newerPlan,
+      container: save2.container,
+      started_at: new Date().toISOString()
+    });
+    const badPhaseRec = recoverInterruptedWorkspaceWrite(pt.id, 'vis_b01_edge', storage);
+    assert.strictEqual(badPhaseRec.unresolved, true, 'C02: Invalid journal phase must be unresolved');
+    storage.removeItem(journalKey);
+
+    // 4d. Incorrect storage key in journal -> unresolved: true
+    storage.setItem(journalKey, {
+      tx_id: 'tx_bad_key',
+      phase: 'preparing',
+      patient_id: pt.id,
+      visit_id: 'vis_b01_edge',
+      mode: 'automatic',
+      workspace_id: validWsId,
+      plan_key: 'tampered_plan_key',
+      container_key: validContKey,
+      marker_key: markerKey,
+      marker_fingerprint: '',
+      plan: newerPlan,
+      container: save2.container,
+      started_at: new Date().toISOString()
+    });
+    const badKeyRec = recoverInterruptedWorkspaceWrite(pt.id, 'vis_b01_edge', storage);
+    assert.strictEqual(badKeyRec.unresolved, true, 'C02: Incorrect plan_key in journal must be unresolved');
+    storage.removeItem(journalKey);
+
+    // 4e. Committed transaction where cleanup fails -> unresolved: true via read-back verification
+    const noCleanupStorage: WorkspaceStorageLike = {
+      getItem: (k: string) => storage.getItem(k),
+      setItem: (k: string, v: any) => storage.setItem(k, v),
+      removeItem: () => { /* simulate failed cleanup */ },
+    };
+    const saveCleanupFail = saveWorkspaceRecordDurably(
+      save2.container,
+      'automatic',
+      { ...newerPlan, version: newerPlan.version + 1 },
+      { clinicianModified: true },
+      noCleanupStorage
+    );
+    assert.strictEqual(saveCleanupFail.cleanup_pending, true, 'C02: Save reports cleanup_pending when removeItem fails');
+    const recCleanupFail = recoverInterruptedWorkspaceWrite(pt.id, 'vis_b01_edge', noCleanupStorage);
+    assert.strictEqual(recCleanupFail.recovered, true);
+    assert.strictEqual(recCleanupFail.unresolved, true, 'C02: Failed committed cleanup must remain unresolved via read-back');
+    storage.removeItem(journalKey);
+    storage.removeItem(markerKey);
   });
 });
