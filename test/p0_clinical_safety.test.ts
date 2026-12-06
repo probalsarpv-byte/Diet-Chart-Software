@@ -429,7 +429,9 @@ console.log("\n13. New Patient Neutral Initialization Test");
 // TEST 14: Food Database V6 + USDA/IFCT Enrichment Integrity & Missing vs Zero
 console.log("\n14. Food Database V6 + USDA/IFCT Enrichment Integrity & Missing vs Zero");
 {
-  assert(allFoods.length === 381, "All 381 Bangladeshi foods preserved in database");
+  const baselineBdFoods = allFoods.filter(f => !f.id.startsWith('f_intl_'));
+  assert(baselineBdFoods.length === 381, "All 381 Bangladeshi foods preserved in database");
+  assert(allFoods.length >= 381, "Imported international foods available in Bangladesh preserved alongside FCTB V6");
   
   let nullKcal = 0, zeroKcal = 0, nullK = 0, zeroK = 0, hasP = 0;
   allFoods.forEach(f => {
@@ -446,7 +448,7 @@ console.log("\n14. Food Database V6 + USDA/IFCT Enrichment Integrity & Missing v
   assert(zeroKcal === 2, `Documented numerical zero energy preserved (Water + Salt: found ${zeroKcal}, expected 2)`);
   assert(nullK === 6, `Unmeasured rare endemic plant/fish potassium preserved as null (found ${nullK}, expected 6; never 0)`);
   assert(zeroK === 8, `Documented numerical zero potassium preserved (found ${zeroK}, expected 8)`);
-  assert(hasP === 375, `Phosphorus covered for 375 foods via FCTB V6 + USDA/IFCT (found ${hasP}, expected 375)`);
+  assert(hasP >= 375, `Phosphorus covered for >=375 foods via FCTB V6 + USDA/IFCT (found ${hasP}, expected >=375)`);
 
   // Functional Nutrition Ghee dual-group & clean categories
   const cowGhee = allFoods.find(f => f.id === 'f_13_0004');
