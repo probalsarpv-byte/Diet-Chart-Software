@@ -101,7 +101,15 @@
 
 ### F01–F02 / F04 & G03 — Unified Medication-to-Diet & Insulin-Specific Safety
 - **Task ID:** F01–F02 / F04, G03
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** `canonicalMedicationReconciliation.ts` omitted explicit per-drug interaction coverage auditing (`incomplete_rule_coverage` vs `verified_no_interaction`), and `weeklyPlanner.ts` applied a hardcoded `<15g` CHO floor on insulin meals without checking clinician-authorized `meal_carbohydrate_targets` first.
+- **Verified root cause:** Missing `interaction_audit` in `UnifiedPatientMedicationResolution` allowed unmapped (`identity_only` / `partially_covered`) medications without a `food_interactions` array to pass without flagging `incomplete_rule_coverage`; `evaluateWeeklyPlanClinicalSafety` checked `<15g` before `effectiveR5Contract?.meal_carbohydrate_targets?.[slot]?.min_g`.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `src/engine/canonicalMedicationReconciliation.ts`, `src/engine/weeklyPlanner.ts`, `test/r91_medication_insulin_traceability.test.ts`
+- **Clinical evidence / technical rationale:** Added `MedicationInteractionCoverageStatus` & `interaction_audit` distinguishing `verified_no_interaction`, `interaction_identified`, `incomplete_rule_coverage`, `unknown_medication_identity`, and `missing_administration_info`; updated `evaluateWeeklyPlanClinicalSafety` to enforce `effectiveR5Contract.meal_carbohydrate_targets[slot].min_g` when clinician-authorized, falling back to the 15g acute hypoglycemia floor only when prescriber meal CHO targets are unrecorded.
+- **Tests executed:** `npx tsc --noEmit`, `node --import tsx --test test/r91_medication_insulin_traceability.test.ts`
+- **Actual results:** `tsc --noEmit` PASS; `r91_medication_insulin_traceability.test.ts` 11/11 PASS (0 fail).
+- **Remaining limitations:** Prescriber ICR/ISF remain clinician-entered only (never auto-calculated).
+- **Commit SHA:** Pending Stage F commit
 
 ### G01 / G02 — Portion-Aware Food Classification
 - **Task ID:** G01 / G02

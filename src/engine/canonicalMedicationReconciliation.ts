@@ -110,6 +110,20 @@ function legacyStringToUnverifiedR5Record(rawEntry: string, idx: number): R5Medi
   };
 }
 
+export type MedicationInteractionCoverageStatus =
+  | 'verified_no_interaction'
+  | 'interaction_identified'
+  | 'incomplete_rule_coverage'
+  | 'unknown_medication_identity'
+  | 'missing_administration_info';
+
+export interface MedicationInteractionAuditEntry {
+  medication_id: string;
+  generic_name: string;
+  status: MedicationInteractionCoverageStatus;
+  reason: string;
+}
+
 export interface UnifiedPatientMedicationResolution {
   /** Active canonical records (after deduplication and status filtering) */
   active_records: R5MedicationRecord[];
@@ -127,6 +141,7 @@ export interface UnifiedPatientMedicationResolution {
   missing_reconciliation_items: string[];
   unverified_count: number;
   source_authority: 'structured_r5' | 'verified_none' | 'legacy_unverified_fallback' | 'not_assessed';
+  interaction_audit: MedicationInteractionAuditEntry[];
 }
 
 /**
@@ -196,6 +211,7 @@ export function resolveUnifiedPatientMedications(
   const ingredientSet = new Set<string>();
   const searchTokenSet = new Set<string>();
   const missingItems: string[] = [];
+  const interactionAudit: MedicationInteractionAuditEntry[] = [];
   let unverifiedCount = 0;
 
   for (const r of activeRecords) {
@@ -216,12 +232,44 @@ export function resolveUnifiedPatientMedications(
       unverifiedCount++;
       missingItems.push(`${label}: verification pending (${r.verification_status || 'unverified'})`);
     }
-    if (!r.prescribed_dose || r.prescribed_dose === 'UNKNOWN') {
+    const missingDose = !r.prescribed_dose || r.prescribed_dose === 'UNKNOWN';
+    const missingTiming = Boolean(r.is_timing_unknown || !r.administration_times || r.administration_times.length === 0);
+    if (missingDose) {
       missingItems.push(`${label}: prescribed dose missing`);
     }
-    if (r.is_timing_unknown || !r.administration_times || r.administration_times.length === 0) {
+    if (missingTiming) {
       missingItems.push(`${label}: administration timing unrecorded`);
     }
+
+    const interactionsList = (r as any).food_interactions;
+    let covStatus: MedicationInteractionCoverageStatus = 'verified_no_interaction';
+    let covReason = 'Verified medication rule coverage with no unaddressed food interaction.';
+    if (!r.generic_name || r.generic_name.trim().toLowerCase() === 'unknown') {
+      covStatus = 'unknown_medication_identity';
+      covReason = 'Generic medication identity is unknown; interactions cannot be verified.';
+      missingItems.push(`${label}: unknown medication identity`);
+    } else if (missingDose || missingTiming || r.relationship_to_meals === 'unknown') {
+      covStatus = 'missing_administration_info';
+      covReason = 'Dose, timing, or meal relationship missing; drug-meal compatibility requires reconciliation.';
+    } else if (r.rule_coverage === 'identity_only' || r.rule_coverage === 'partially_covered') {
+      covStatus = 'incomplete_rule_coverage';
+      covReason = `Medication rule coverage is ${r.rule_coverage}; missing interaction list must not be assumed interaction-free.`;
+      missingItems.push(`${label}: incomplete food-interaction rule coverage (${r.rule_coverage})`);
+    } else if (Array.isArray(interactionsList) && interactionsList.length > 0) {
+      covStatus = 'interaction_identified';
+      covReason = `${interactionsList.length} documented food/nutrient interaction(s) active.`;
+    } else if (!Array.isArray(interactionsList) && r.rule_coverage !== 'fully_covered') {
+      covStatus = 'incomplete_rule_coverage';
+      covReason = 'Interaction list omitted and rule coverage is not verified fully_covered; requires clinical review.';
+      missingItems.push(`${label}: interaction list missing without fully_covered verification`);
+    }
+
+    interactionAudit.push({
+      medication_id: r.id,
+      generic_name: r.generic_name,
+      status: covStatus,
+      reason: covReason
+    });
   }
 
   return {
@@ -233,7 +281,8 @@ export function resolveUnifiedPatientMedications(
     legacy_fallback_used: legacyFallbackUsed,
     missing_reconciliation_items: missingItems,
     unverified_count: unverifiedCount,
-    source_authority: sourceAuthority
+    source_authority: sourceAuthority,
+    interaction_audit: interactionAudit
   };
 }
 

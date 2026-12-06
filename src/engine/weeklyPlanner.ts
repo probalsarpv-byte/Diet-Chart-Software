@@ -2380,8 +2380,13 @@ export function evaluateWeeklyPlanClinicalSafety(
         continue;
       }
 
-      if ((targetMeal.meal_carbs_g || 0) < 15) {
-        const msg = `Day ${day.day_number} HARD STOP: ${targetSlotName} provides only ${targetMeal.meal_carbs_g || 0}g CHO (<15g minimum) under active "${ev.formulation_name}" prandial/premix/NPH insulin coverage.`;
+      const authorizedSlotMin = effectiveR5Contract?.meal_carbohydrate_targets?.[targetSlotName as 'breakfast' | 'lunch' | 'dinner' | 'evening_snack']?.min_g;
+      const minSafeCho = typeof authorizedSlotMin === 'number' ? authorizedSlotMin : 15;
+      if ((targetMeal.meal_carbs_g || 0) < minSafeCho) {
+        const floorNote = typeof authorizedSlotMin === 'number'
+          ? `(<${authorizedSlotMin}g clinician-authorized minimum)`
+          : '(<15g acute hypoglycemia safety floor; prescriber meal CHO target not set)';
+        const msg = `Day ${day.day_number} HARD STOP: ${targetSlotName} provides only ${targetMeal.meal_carbs_g || 0}g CHO ${floorNote} under active "${ev.formulation_name}" prandial/premix/NPH insulin coverage.`;
         dayNotes.push(msg);
         if (!unresolvedHardStops.includes(msg)) {
           unresolvedHardStops.push(msg);

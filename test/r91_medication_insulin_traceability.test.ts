@@ -500,4 +500,17 @@ describe('R9.1-A — Unified Medication Reconciliation, Multi-Insulin, DNI & Tra
     assert.ok(combinedRisk.active_classes.includes('sulfonylurea'), 'FDC drug must expose sulfonylurea hypoglycemia risk');
     assert.ok(combinedRisk.active_classes.includes('biguanide_metformin'), 'FDC drug must expose metformin B12 risk');
   });
+
+  it('11. F01 / F04: Missing interaction list without fully_covered status flags incomplete_rule_coverage rather than verified_no_interaction', () => {
+    const unmappedMed = makeR5Med({
+      id: 'med_unmapped',
+      generic_name: 'Novel Herbal Compound X',
+      brand_name: 'HerbalX',
+      rule_coverage: 'identity_only',
+      administration_times: ['08:00']
+    });
+    const res = resolveUnifiedPatientMedications(makeBasePatient({ medication_records: [unmappedMed] }));
+    assert.equal(res.interaction_audit[0]?.status, 'incomplete_rule_coverage');
+    assert.ok(res.missing_reconciliation_items.some(m => m.includes('incomplete food-interaction rule coverage')));
+  });
 });
