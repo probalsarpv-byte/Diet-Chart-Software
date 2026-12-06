@@ -718,4 +718,116 @@ describe('R9.1-E Part 1 — Remaining R9 Fixes (W09) & Cross-Protocol Final Safe
     assert.equal(storage.getItem(PENDING_RECIPE_TX_KEY), null);
     assert.equal((storage.getItem<R9PatientRecipeRecord[]>(RECIPE_HISTORY_STORAGE_KEY) || []).length, 1, 'Already-committed data must be preserved when only marker cleanup remained');
   });
+
+  it('6. D01 / F05: Unresolved mandatory clinical review blocks release, context drift invalidates resolution, and acknowledgment never overrides HARD_STOP', () => {
+    const ppiPatient = makePatient({
+      selected_conditions: ['gerd_reflux_esophagitis'],
+      medication_records: [
+        {
+          id: 'med_ppi',
+          generic_name: 'Omeprazole',
+          route: 'oral',
+          administration_times: ['07:00'],
+          relationship_to_meals: 'before_meal_empty_stomach',
+          is_timing_unknown: false,
+          status: 'active',
+          verification_status: 'clinician_verified',
+          prescribed_dose: '20',
+          dose_unit: 'mg',
+          frequency: 'Once daily',
+          is_prn: false,
+          rule_coverage: 'fully_covered',
+          source: 'clinician_entry'
+        } as any
+      ]
+    });
+    const baseProto = generateAutomaticProtocolDraft(ppiPatient);
+    const protoWithCalCarb = {
+      ...baseProto,
+      supplements: [
+        {
+          id: 'supp_cal_carb',
+          generic_nutrient: 'Calcium Carbonate',
+          chemical_form: 'carbonate',
+          brand_verification_status: 'generic_prescription_only' as const,
+          indication_en: 'Bone',
+          indication_bn: 'হাড়',
+          evidence_category: 'clinical_guideline' as const,
+          total_compound_dose: '500 mg',
+          elemental_dose_numeric: 500,
+          elemental_dose_unit: 'mg',
+          frequency: 'once_daily' as const,
+          administration_time: '12:00',
+          relationship_to_food: 'with_lunch' as const,
+          monitoring_parameters: [],
+          contraindications: [],
+          known_interactions: [],
+          approval_status: 'clinician_approved' as const,
+          source: 'clinician_manual_entry' as const
+        }
+      ]
+    };
+
+    const gateUnresolved = evaluateCrossProtocolSafetyGate({
+      patient: ppiPatient,
+      r4Protocol: protoWithCalCarb,
+      contextFingerprint: 'fp_v1'
+    });
+    assert.equal(gateUnresolved.blocks_release, true, 'Unresolved CLINICAL_REVIEW_REQUIRED must block release');
+    assert.equal(gateUnresolved.unresolved_mandatory_reviews.length, 1);
+    assert.equal(gateUnresolved.unresolved_mandatory_reviews[0].navigation_target?.tab, 'assessment');
+
+    // Resolving with matching contextFingerprint unblocks
+    const gateResolved = evaluateCrossProtocolSafetyGate({
+      patient: ppiPatient,
+      r4Protocol: protoWithCalCarb,
+      contextFingerprint: 'fp_v1',
+      clinicalReviewResolutions: [
+        {
+          finding_id: gateUnresolved.unresolved_mandatory_reviews[0].finding_id!,
+          code: 'CROSS_PPI_CALCIUM_CARBONATE_REVIEW',
+          clinical_reason: 'PPI + Calcium Carbonate',
+          affected_components: ['medication_meal_timing'],
+          clinician_decision: 'acknowledged_and_mitigated',
+          resolution_rationale: 'Switched to post-meal monitoring / calcium citrate alternative discussed.',
+          clinician_id: 'dr_farhana',
+          resolved_at: '2026-12-06T09:00:00Z',
+          context_fingerprint: 'fp_v1'
+        }
+      ]
+    });
+    assert.equal(gateResolved.blocks_release, false, 'Valid resolution matching context_fingerprint unblocks release');
+
+    // Context drift invalidates prior review resolution
+    const gateDrifted = evaluateCrossProtocolSafetyGate({
+      patient: ppiPatient,
+      r4Protocol: protoWithCalCarb,
+      contextFingerprint: 'fp_v2',
+      clinicalReviewResolutions: gateResolved.resolved_reviews
+    });
+    assert.equal(gateDrifted.blocks_release, true, 'Clinical context drift must invalidate prior review resolution');
+
+    // Resolution acknowledgment NEVER overrides a true HARD_STOP (dirty diet plan)
+    const gateHardStop = evaluateCrossProtocolSafetyGate({
+      patient: ppiPatient,
+      r4Protocol: protoWithCalCarb,
+      isDietPlanDirty: true,
+      contextFingerprint: 'fp_v1',
+      clinicalReviewResolutions: [
+        ...gateResolved.resolved_reviews,
+        {
+          finding_id: 'CROSS_DIET_DIRTY_STATE_2',
+          code: 'CROSS_DIET_DIRTY_STATE',
+          clinical_reason: 'Dirty diet',
+          affected_components: ['module_governance'],
+          clinician_decision: 'clinically_justified_override',
+          resolution_rationale: 'Attempt override',
+          clinician_id: 'dr_farhana',
+          resolved_at: '2026-12-06T09:00:00Z',
+          context_fingerprint: 'fp_v1'
+        }
+      ]
+    });
+    assert.equal(gateHardStop.blocks_release, true, 'Review acknowledgment must never override HARD_STOP');
+  });
 });

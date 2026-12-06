@@ -77,7 +77,15 @@
 
 ### D01 / F05 — Mandatory Clinical Review Resolution
 - **Task ID:** D01 / F05
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** `crossProtocolSafetyGate.ts` only blocked release on `HARD_STOP`, allowing `CLINICAL_REVIEW_REQUIRED` findings to pass silently without clinician resolution, rationale, or context-fingerprint invalidation.
+- **Verified root cause:** `evaluateCrossProtocolSafetyGate` lacked the 4-tier `ClinicalSafetyTier`, `ClinicalReviewResolutionRecord` validation, `context_fingerprint` binding on review decisions, and `unresolved_mandatory_reviews` blocking.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `src/engine/r91/crossProtocolSafetyGate.ts`, `test/r91_cross_protocol_safety_and_r9_fixes.test.ts`
+- **Clinical evidence / technical rationale:** Added 4-tier `ClinicalSafetyTier` (`INFORMATIONAL_ADVISORY`, `OPTIONAL_CONSIDERATION`, `CLINICAL_REVIEW_REQUIRED`, `HARD_STOP`), `ClinicalReviewResolutionRecord`, `navigation_target`, context-fingerprint invalidation of prior review resolutions, and release blocking on unresolved mandatory reviews while ensuring review acknowledgments never override `HARD_STOP`.
+- **Tests executed:** `npx tsc --noEmit`, `node --import tsx --test test/r91_cross_protocol_safety_and_r9_fixes.test.ts`
+- **Actual results:** `tsc --noEmit` PASS; `r91_cross_protocol_safety_and_r9_fixes.test.ts` 6/6 PASS (0 fail).
+- **Remaining limitations:** UI modal/drawer for inline review resolution inside Report Hub uses existing safety alerts + R4/R5 tabs via `navigation_target`.
+- **Commit SHA:** Pending Stage D commit
 
 ### E01–E02 / G01 & G07 — Food Composition Accuracy & Nutrient Provenance
 - **Task ID:** E01–E02 / G01, G07

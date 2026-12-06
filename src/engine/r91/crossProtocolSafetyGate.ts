@@ -19,17 +19,45 @@ import { parseTimeString } from '../../clinical-safety/mealTimingEngine';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
 import { foodBelongsToCategory } from '../r8/foodFoundation';
 
+export type ClinicalSafetyTier =
+  | 'INFORMATIONAL_ADVISORY'
+  | 'OPTIONAL_CONSIDERATION'
+  | 'CLINICAL_REVIEW_REQUIRED'
+  | 'HARD_STOP';
+
 export interface CrossProtocolSafetyFinding {
+  finding_id?: string;
   code: string;
   domain: 'medication_meal_timing' | 'insulin_exercise_fasting' | 'supplement_ul_interaction' | 'hydration_fluid_limit' | 'module_governance';
-  severity: 'HARD_STOP' | 'CLINICAL_REVIEW_REQUIRED';
+  severity: ClinicalSafetyTier;
   message_en: string;
   message_bn: string;
+  affected_components?: string[];
+  evidence?: string;
+  navigation_target?: {
+    tab: 'assessment' | 'diet' | 'protocol' | 'intelligence' | 'report';
+    section?: string;
+  };
+}
+
+export interface ClinicalReviewResolutionRecord {
+  finding_id: string;
+  code: string;
+  clinical_reason: string;
+  affected_components: string[];
+  evidence?: string;
+  clinician_decision: 'acknowledged_and_mitigated' | 'clinically_justified_override' | 'deferred';
+  resolution_rationale: string;
+  clinician_id: string;
+  resolved_at: string;
+  context_fingerprint: string;
 }
 
 export interface CrossProtocolSafetyGateResult {
   blocks_release: boolean;
   findings: CrossProtocolSafetyFinding[];
+  unresolved_mandatory_reviews: CrossProtocolSafetyFinding[];
+  resolved_reviews: ClinicalReviewResolutionRecord[];
   blocking_reasons_en: string[];
   blocking_reasons_bn: string[];
   review_warnings_en: string[];
@@ -63,6 +91,8 @@ export function evaluateCrossProtocolSafetyGate(options: {
   r7LabSummary?: R7LabIntelligenceSummary;
   isR4ProtocolDirty?: boolean;
   isDietPlanDirty?: boolean;
+  clinicalReviewResolutions?: ClinicalReviewResolutionRecord[];
+  contextFingerprint?: string;
 }): CrossProtocolSafetyGateResult {
   const {
     patient,
@@ -74,7 +104,9 @@ export function evaluateCrossProtocolSafetyGate(options: {
     r5NutritionContract,
     r7LabSummary,
     isR4ProtocolDirty,
-    isDietPlanDirty
+    isDietPlanDirty,
+    clinicalReviewResolutions = [],
+    contextFingerprint
   } = options;
 
   const findings: CrossProtocolSafetyFinding[] = [];
@@ -390,15 +422,57 @@ export function evaluateCrossProtocolSafetyGate(options: {
     }
   }
 
-  const hardStops = findings.filter(f => f.severity === 'HARD_STOP');
-  const reviews = findings.filter(f => f.severity === 'CLINICAL_REVIEW_REQUIRED');
+  const domainNavTab = (domain: CrossProtocolSafetyFinding['domain']): 'assessment' | 'diet' | 'protocol' | 'intelligence' | 'report' => {
+    switch (domain) {
+      case 'medication_meal_timing': return 'assessment';
+      case 'insulin_exercise_fasting': return 'diet';
+      case 'supplement_ul_interaction':
+      case 'hydration_fluid_limit': return 'protocol';
+      default: return 'report';
+    }
+  };
+
+  const enrichedFindings: CrossProtocolSafetyFinding[] = findings.map((f, idx) => ({
+    ...f,
+    finding_id: f.finding_id || `${f.code}_${idx + 1}`,
+    affected_components: f.affected_components || [f.domain],
+    navigation_target: f.navigation_target || { tab: domainNavTab(f.domain), section: f.domain }
+  }));
+
+  const hardStops = enrichedFindings.filter(f => f.severity === 'HARD_STOP');
+  const mandatoryReviews = enrichedFindings.filter(f => f.severity === 'CLINICAL_REVIEW_REQUIRED');
+  const resolvedReviews: ClinicalReviewResolutionRecord[] = [];
+  const unresolvedReviews: CrossProtocolSafetyFinding[] = [];
+
+  for (const rev of mandatoryReviews) {
+    const match = clinicalReviewResolutions.find(r =>
+      (r.finding_id === rev.finding_id || r.code === rev.code) &&
+      r.clinician_decision !== 'deferred' &&
+      Boolean(r.resolution_rationale && r.resolution_rationale.trim().length > 0) &&
+      Boolean(r.clinician_id && r.clinician_id.trim().length > 0) &&
+      (!contextFingerprint || r.context_fingerprint === contextFingerprint)
+    );
+    if (match) {
+      resolvedReviews.push(match);
+    } else {
+      unresolvedReviews.push(rev);
+    }
+  }
 
   return {
-    blocks_release: hardStops.length > 0,
-    findings,
-    blocking_reasons_en: hardStops.map(f => f.message_en),
-    blocking_reasons_bn: hardStops.map(f => f.message_bn),
-    review_warnings_en: reviews.map(f => f.message_en),
+    blocks_release: hardStops.length > 0 || unresolvedReviews.length > 0,
+    findings: enrichedFindings,
+    unresolved_mandatory_reviews: unresolvedReviews,
+    resolved_reviews: resolvedReviews,
+    blocking_reasons_en: [
+      ...hardStops.map(f => f.message_en),
+      ...unresolvedReviews.map(f => `Mandatory clinical review required (${f.code}): ${f.message_en}`)
+    ],
+    blocking_reasons_bn: [
+      ...hardStops.map(f => f.message_bn),
+      ...unresolvedReviews.map(f => `বাধ্যতামূলক ক্লিনিক্যাল পর্যালোচনা প্রয়োজন (${f.code}): ${f.message_bn}`)
+    ],
+    review_warnings_en: unresolvedReviews.map(f => f.message_en),
     evaluated_at: new Date().toISOString()
   };
 }
