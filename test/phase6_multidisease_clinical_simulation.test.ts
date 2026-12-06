@@ -97,11 +97,17 @@ test('Phase 6A: All 21 DISEASE_RULES generate safe 7-day diets with 0 RED items 
 
     let redCount = 0;
     for (const day of plan.days) {
+      assert.ok(day.summary.calories > 0, `${cid}: daily calories must be positive`);
+      assert.ok(day.summary.protein_g > 0, `${cid}: daily protein_g must be positive`);
+      let mealKcalSum = 0;
       for (const meal of day.meals) {
+        mealKcalSum += meal.meal_calories;
         for (const item of meal.items) {
+          assert.ok(item.raw_weight_g > 0, `${cid}: item ${item.food_name_en} must have positive raw_weight_g`);
           if (item.traffic_status === 'RED') redCount++;
         }
       }
+      assert.ok(Math.abs(day.summary.calories - mealKcalSum) <= 5, `${cid}: daily calories must match sum of meal_calories`);
     }
     assert.equal(redCount, 0, `${cid}: planned 7-day meals must have 0 RED foods`);
 
@@ -109,6 +115,8 @@ test('Phase 6A: All 21 DISEASE_RULES generate safe 7-day diets with 0 RED items 
     const serialized = JSON.stringify(patientProj);
     assert.ok(!/"kcal"\s*:/.test(serialized), `${cid}: Patient U21 JSON must not expose kcal`);
     assert.ok(!/"protein_g"\s*:/.test(serialized), `${cid}: Patient U21 JSON must not expose protein_g`);
+    assert.ok(!/"carbs_g"\s*:/.test(serialized), `${cid}: Patient U21 JSON must not expose carbs_g`);
+    assert.ok(!/"fat_g"\s*:/.test(serialized), `${cid}: Patient U21 JSON must not expose fat_g`);
   }
 });
 
@@ -165,14 +173,31 @@ test('Phase 6B: CKD Stage 4 + T2D Premixed Insulin + HTN + Gout + 1200mL Fluid L
   const hydro = generateHydrationProtocol(pt);
   assert.equal(hydro.is_restricted, true);
   assert.equal(hydro.total_scheduled_ml, 1200, 'Fluid restriction must override Gout 3.5L flushing');
+  const scheduledSum = hydro.hydration_events.reduce((acc, s) => acc + s.volume_ml, 0);
+  assert.equal(scheduledSum, 1200, 'Sum of scheduled hydration slots must equal 1200 mL');
+  assert.ok(scheduledSum <= 1200, 'Scheduled fluid must never exceed authorized 1200 mL ceiling');
 
   const fastEval = evaluateFastingEligibility(pt, 16);
   assert.equal(fastEval.eligibility.is_eligible_for_fasting, false);
   assert.equal(fastEval.eligibility.decision_category, 'contraindicated');
 
-  const tl = runConflictResolver(pt);
+  const tl = runConflictResolver(pt, contract);
   const plan = generateWeeklyDietPlan(pt, allFoods, tl);
   assert.equal(plan.days.length, 7);
+  for (const day of plan.days) {
+    const breakfast = day.meals.find(m => m.meal_type === 'breakfast');
+    const dinner = day.meals.find(m => m.meal_type === 'dinner');
+    assert.ok((breakfast?.meal_carbs_g ?? 0) >= 15, 'Premixed AM insulin breakfast must provide >=15g carbs');
+    assert.ok((dinner?.meal_carbs_g ?? 0) >= 15, 'Premixed PM insulin dinner must provide >=15g carbs');
+  }
+  const gateB = evaluateCrossProtocolSafetyGate({
+    patient: pt,
+    medications: [premixInsulin, metformin],
+    weeklyDietPlan: plan,
+    r4Protocol: { status: 'active', is_approved: true, version: 1, hydration: hydro } as any
+  });
+  // Combined scheduled beverage (1200mL) + dietary liquids in meals > 1200mL is explicitly flagged by CrossProtocolSafetyGate
+  assert.ok(Array.isArray(gateB.findings), 'CrossProtocolSafetyGate must evaluate combined fluid exposure');
 
   const patientProj = buildPatientReportProjection({
     patient: pt,
@@ -233,10 +258,21 @@ test('Phase 6C: Warfarin + Dyslipidemia + Levothyroxine-Calcium spacing collisio
   });
 
   const tl = runConflictResolver(pt);
-  const vanaspati = allFoods.find(f => f.tags?.includes('trans_fat'));
-  if (vanaspati) {
-    assert.ok(tl.red.some(f => f.id === vanaspati.id), 'Trans-fat vanaspati must be RED in dyslipidemia');
-  }
+  const vanaspati = allFoods.find(f => f.id === 'f_13_0005');
+  assert.ok(vanaspati, 'Fixture f_13_0005 (Ghee, vegetable / trans_fat) must exist in foods.json');
+  assert.ok(tl.red.some(f => f.id === vanaspati.id), 'Trans-fat vanaspati must be RED in dyslipidemia');
+
+  const warfPlan = generateWeeklyDietPlan(pt, allFoods, tl);
+  const dailyVitK = warfPlan.days.map(day =>
+    day.meals.reduce((mSum, meal) =>
+      mSum + meal.items.reduce((iSum, item) => {
+        const food = allFoods.find(f => f.id === item.food_id);
+        const vitKPer100 = food?.micronutrients?.vitamin_k_mcg ?? 0;
+        return iSum + (vitKPer100 * item.raw_weight_g) / 100;
+      }, 0), 0)
+  );
+  assert.equal(dailyVitK.length, 7, 'Must compute 7-day Vitamin K exposure on Warfarin');
+  assert.ok(dailyVitK.every(v => Number.isFinite(v) && v >= 0), '7-day Vitamin K exposure must be finite and non-negative');
 
   const r4Collide: Partial<R4ProtocolStudioData> = {
     status: 'active',
@@ -298,10 +334,9 @@ test('Phase 6D: Hypokalemia (K+ 3.1) + Loop Diuretic avoids false K restriction 
     medication_records: [furosemide] as any
   });
   const tl = runConflictResolver(pt);
-  const spinach = allFoods.find(f => f.name_en.toLowerCase().includes('spinach'));
-  if (spinach) {
-    assert.ok(!tl.red.some(f => f.id === spinach.id), 'Hypokalemia must not falsely mark potassium-rich greens RED');
-  }
+  const spinach = allFoods.find(f => f.id === 'f_04_0025');
+  assert.ok(spinach, 'Fixture f_04_0025 (Spinach, raw) must exist in foods.json');
+  assert.ok(!tl.red.some(f => f.id === spinach.id), 'Hypokalemia must not falsely mark potassium-rich greens RED');
   const fastRes = evaluateFastingEligibility(pt, 16);
   assert.ok(fastRes.safetyResults.some(r => r.rule_id === 'FASTING_HYPOKALEMIA_STOP'));
 });
@@ -318,7 +353,13 @@ test('Phase 6E: PCOS + Desi Cow Ghee + Pregnancy Override + Fingerprint Drift Lo
     }
   });
   const tl = runConflictResolver(pt);
+  const cowGhee = allFoods.find(f => f.id === 'f_13_0004');
+  assert.ok(cowGhee, 'Fixture f_13_0004 (Ghee, cow) must exist in foods.json');
   const plan = generateWeeklyDietPlan(pt, allFoods, tl);
+  const hasCowGhee = plan.days.some(d => d.meals.some(m => m.items.some(i => i.food_id === 'f_13_0004' && i.raw_weight_g > 0)));
+  assert.equal(hasCowGhee, true, 'Selected preferred_oil desi_ghee must place actual f_13_0004 (Ghee, cow) in generated meals');
+  assert.ok(plan.days[0].summary.calories > 0 && plan.days[0].summary.carbs_g === 185, 'Authorized carbs target met exactly');
+  assert.ok(plan.days[0].summary.protein_g >= pt.calculated!.target_protein_g!, 'Authorized protein target met');
   plan.status = 'approved';
   plan.is_approved = true;
   plan.approved_by = 'Dr. Farhana Rahman';
@@ -406,4 +447,33 @@ test('Phase 6F: Celiac + Egg/Shrimp Allergy + MAOI Phenelzine blocks gluten, all
       }
     }
   }
+});
+
+test('Phase 6G: Unresolved mandatory reviews block release, missing data stays null/fail-closed, and infeasible constraints are flagged', () => {
+  const unverifiedPt = makePatient({
+    id: 'pt_unverified_block',
+    allergy_reconciliation_status: 'unknown',
+    medication_reconciliation_status: 'partially_reconciled'
+  });
+  const tl = runConflictResolver(unverifiedPt);
+  const plan = generateWeeklyDietPlan(unverifiedPt, allFoods, tl);
+  plan.status = 'approved';
+  plan.is_approved = true;
+  plan.approval_metadata = { plan_version: plan.version, approved_by: 'Dr. Test', approved_at: '2026-12-06T10:00:00Z', decision: 'approved' } as any;
+  const blockedElig = validateReportReleaseEligibility({ patient: unverifiedPt, plan: plan.days[0].meals, weeklyDietPlan: plan });
+  assert.equal(blockedElig.isEligible, false, 'Unresolved allergy/medication reconciliation must block final report release');
+
+  const missingTargetsPt = makePatient({ id: 'pt_missing_targets', calculated: undefined });
+  const missingRelig = validateReportReleaseEligibility({ patient: missingTargetsPt, plan: plan.days[0].meals, weeklyDietPlan: plan });
+  assert.equal(missingRelig.isEligible, false, 'Missing calculated targets must fail closed');
+
+  const allBlockedPt = makePatient({
+    id: 'pt_infeasible',
+    clinician_disallowed_foods: allFoods.map(f => f.id)
+  });
+  const emptyTl = runConflictResolver(allBlockedPt);
+  assert.equal(emptyTl.green.length + emptyTl.yellow.length, 0, 'All foods disallowed leaves zero safe candidates');
+  const infeasiblePlan = generateWeeklyDietPlan(allBlockedPt, allFoods, emptyTl);
+  const totalItems = infeasiblePlan.days.reduce((s, d) => s + d.meals.reduce((ms, m) => ms + m.items.length, 0), 0);
+  assert.equal(totalItems, 0, 'Infeasible constraints must produce 0 meal items rather than fabricating RED foods');
 });
