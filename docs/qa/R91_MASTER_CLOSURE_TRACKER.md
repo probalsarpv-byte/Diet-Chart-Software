@@ -170,8 +170,25 @@
 
 ### L01–L05 — Final Integrated Verification (Build, Regression, Browser, EN/BN, Adversarial)
 - **Task ID:** L01–L05
-- **Implementation status:** `NOT_STARTED`
+- **Initial finding:** Full end-to-end verification required after all R9.1 master closure fixes (`A02`, `B01`, `B02`, `C01–C04`, `D01`, `E01–E02`, `F01–F02`, `G01–K03`). Also updated `r6_browser_e2e.test.ts` and `r9_browser_e2e.test.ts` to click explicit Final Approval (`btn-approve-final-rx`) after removing C01 auto-sealing.
+- **Verified root cause:** C01 explicit final approval separation correctly blocked R6/R9 patient report release until `[data-testid="btn-approve-final-rx"]` was clicked.
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `test/r6_browser_e2e.test.ts`, `test/r9_browser_e2e.test.ts`
+- **Tests executed:** `npx tsc --noEmit`, `npm run build`, `npm test` (27 suites), `npm run test:r91:browser`, `npm run test:phase4:browser`, `npm run test:phase5:browser`, `npm run test:r6:browser`, `npm run test:r9:browser`
+- **Actual results:**
+  - `npx tsc --noEmit`: PASS (`exit 0`)
+  - `npm run build`: PASS (`7/7` static pages compiled)
+  - `npm test`: **27/27 suites PASS** (`test:r91` **56/56**, `test:phase6` **7/7**, `test:r8` **34/34**, `test:phase3` **4/4**, `test:phase5` **5/5**, `0` fail, `0` skip)
+  - `test:r91:browser`: **27/27 PASS** (EN A4 PDF `18 pages / 821,011 bytes`, BN A4 PDF `32 pages / 4,748,636 bytes`, `0` mojibake, `0px` desktop/mobile overflow, `0` console errors)
+  - `test:phase4:browser`: **10/10 PASS**
+  - `test:phase5:browser`: **8/8 PASS**
+  - `test:r6:browser`: **49/49 PASS**
+  - `test:r9:browser`: **63/63 PASS**
+- **Remaining limitations:** Legacy `test:step01`..`test:step05` browser suites were not re-run in this cycle; all core R9.1, Phase 4, Phase 5, R6, and R9 browser E2E suites passed against fresh `out/`.
+- **Commit SHA:** Pending Stage M commit
 
 ### M01–M02 — Documentation & Final Closure
 - **Task ID:** M01–M02
-- **Implementation status:** `NOT_STARTED`
+- **Implementation status:** `VERIFIED`
+- **Modified files:** `docs/qa/R91_MASTER_CLOSURE_TRACKER.md`, `docs/qa/R91_MASTER_CLOSURE_REPORT.md`
+- **Commit SHA:** Pending Stage M commit

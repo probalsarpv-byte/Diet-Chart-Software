@@ -231,11 +231,16 @@ async function runR6BrowserE2E() {
     await page.waitForTimeout(1400);
     assert((await page.locator('[data-testid="badge-approved-plan"]').count()) > 0, 'Weekly diet plan transitioned to Approved state after P2 & clinician sign-off');
 
-    // Return to Tab 7 -> Patient Mode
+    // Return to Tab 7 -> Patient Mode -> Explicit Final Approval (C01)
     await reportTabBtn.click();
     await page.waitForTimeout(500);
     await btnPatientMode.click();
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(500);
+    const approveFinalBtnR6 = page.locator('[data-testid="btn-approve-final-rx"]');
+    if ((await approveFinalBtnR6.count()) > 0) {
+      await approveFinalBtnR6.first().click();
+      await page.waitForTimeout(600);
+    }
 
     const approvedBanner = patientView.locator('[data-testid="patient-release-approved-banner"]');
     assert((await approvedBanner.count()) > 0, 'After clinician approval, patient report transitions to RELEASED state');

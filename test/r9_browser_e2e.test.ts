@@ -376,6 +376,11 @@ async function runR9BrowserE2E() {
     await page.waitForTimeout(450);
     await page.locator('[data-testid="btn-mode-patient"]').first().click();
     await page.waitForTimeout(450);
+    const approveFinalBtn1 = page.locator('[data-testid="btn-approve-final-rx"]');
+    if ((await approveFinalBtn1.count()) > 0) {
+      await approveFinalBtn1.first().click();
+      await page.waitForTimeout(500);
+    }
     const patientView = page.locator('[data-testid="patient-projection-view"]');
     assert((await patientView.locator('[data-testid="patient-release-approved-banner"]').count()) > 0, 'Patient report reaches RELEASED state after recipe history + genuine Diet Plan reapproval');
     assert((await patientView.locator('[data-testid="r9-flexible-selection-guide"]').count()) > 0, 'Hybrid mode renders Flexible Food Selection Guide on Patient Report');
@@ -410,6 +415,11 @@ async function runR9BrowserE2E() {
     await page.waitForTimeout(350);
     await page.locator('[data-testid="btn-mode-patient"]').first().click();
     await page.waitForTimeout(350);
+    const approveFinalBtn2 = page.locator('[data-testid="btn-approve-final-rx"]');
+    if ((await approveFinalBtn2.count()) > 0) {
+      await approveFinalBtn2.first().click();
+      await page.waitForTimeout(500);
+    }
     assert((await page.locator('[data-testid="patient-projection-view"] [data-testid="patient-release-approved-banner"]').count()) > 0, 'Standalone Flexible Mode reaches RELEASED state');
     assert((await page.locator('[data-testid="patient-projection-view"] [data-testid="r9-flexible-selection-guide"]').count()) > 0, 'Standalone Flexible Mode renders Flexible Selection Guide');
 
@@ -421,6 +431,15 @@ async function runR9BrowserE2E() {
     await page.locator('[data-testid="r9-authorize-flexible-btn"]').click();
     await page.waitForTimeout(350);
     assert((await page.locator('[data-testid="r9-flexible-rx-status-badge"]').innerText()).includes('Approved'), 'Hybrid Mode reauthorized cleanly before reload');
+    await page.locator('[data-testid="nav-tab-report"]').first().click();
+    await page.waitForTimeout(350);
+    await page.locator('[data-testid="btn-mode-patient"]').first().click();
+    await page.waitForTimeout(350);
+    const approveFinalBtn3 = page.locator('[data-testid="btn-approve-final-rx"]');
+    if ((await approveFinalBtn3.count()) > 0) {
+      await approveFinalBtn3.first().click();
+      await page.waitForTimeout(500);
+    }
 
     // Reload persistence of R9 opt-in configuration, Family Kitchen CRUD & Patient Recipe History
     await page.reload({ waitUntil: 'networkidle' });
