@@ -382,7 +382,7 @@ export function evaluateClinicalUncertainty(params: {
   if (
     patient.allergy_reconciliation_status === 'unknown' ||
     patient.allergy_reconciliation_status === 'not_assessed' ||
-    !patient.allergy_reconciliation_status
+    (!patient.allergy_reconciliation_status && (!patient.confirmed_allergies || patient.confirmed_allergies.length === 0))
   ) {
     pushRec({
       uncertainty_id: `unc_allergy_${patient.id}_${visitId}`,

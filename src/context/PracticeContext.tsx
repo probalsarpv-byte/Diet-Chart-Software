@@ -585,6 +585,7 @@ function createInitialSeedPatient(): PatientProfile {
     population_group: 'adult_standard',
     bmr_floor_strategy: 'clamped_to_bmr',
     confirmed_allergies: ['shrimp'],
+    allergy_reconciliation_status: 'allergies_confirmed',
     clinician_disallowed_foods: [],
     clinician_disallowed_tags: [],
     selected_conditions: ['t2d_ir', 'hypothyroid', 'fatty_liver', 'uric_acid_gout'],
@@ -6578,7 +6579,7 @@ function createTypedPlanningContextFallback(
       decision: 'clinician_confirmed' | 'deferred' | 'require_reassessment';
       rationale: string;
     }) => {
-      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      const clinicianName = currentClinician?.name || currentClinician?.id || 'Clinician';
       const res = reconcileUncertaintyRecord({
         record: params.record,
         clinicianId: clinicianName,
@@ -6610,7 +6611,7 @@ function createTypedPlanningContextFallback(
       rationale: string;
       newVersion?: string;
     }) => {
-      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      const clinicianName = currentClinician?.name || currentClinician?.id || 'Clinician';
       const res = transitionEvidenceLifecycle({
         record: params.record,
         newStatus: params.newStatus,
@@ -6724,7 +6725,7 @@ function createTypedPlanningContextFallback(
           })
         : '';
       const checkedSession = checkSandboxStaleness(rawSession, currentFp);
-      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      const clinicianName = currentClinician?.name || currentClinician?.id || 'Clinician';
       const transfer = prepareSandboxTransferToDraft({
         session: checkedSession,
         expectedPatientId: patient.id,

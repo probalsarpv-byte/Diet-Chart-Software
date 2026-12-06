@@ -69,6 +69,7 @@ export const R16SafetyStudio: React.FC = () => {
 
   // Stress test results (on-demand deterministic execution)
   const [stressResults, setStressResults] = useState<ClinicalStressTestResult[] | null>(null);
+  const [stressRunning, setStressRunning] = useState(false);
 
   const evidenceList = useMemo(
     () => loadLivingEvidenceRegistry(r16PersistedState.evidence_lifecycle_overrides),
@@ -628,11 +629,21 @@ export const R16SafetyStudio: React.FC = () => {
             <button
               type="button"
               data-testid="r16-btn-run-stress"
-              onClick={() => setStressResults(runAllClinicalStressScenarios())}
-              className="px-3.5 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center gap-1.5"
+              disabled={stressRunning}
+              onClick={() => {
+                setStressRunning(true);
+                setTimeout(() => {
+                  try {
+                    setStressResults(runAllClinicalStressScenarios());
+                  } finally {
+                    setStressRunning(false);
+                  }
+                }, 20);
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>{bn ? 'স্ট্রেস টেস্ট চালান' : 'Run 32 Stress Scenarios'}</span>
+              <RefreshCw className={`h-3.5 w-3.5 ${stressRunning ? 'animate-spin' : ''}`} />
+              <span>{stressRunning ? (bn ? 'চালানো হচ্ছে...' : 'Running...') : (bn ? 'স্ট্রেস টেস্ট চালান' : 'Run 32 Stress Scenarios')}</span>
             </button>
           </div>
 
