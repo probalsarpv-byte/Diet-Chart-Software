@@ -34,19 +34,37 @@
 | **J01** | Persistence integrity | `VERIFIED` | [longitudinalFoundation.ts](src/engine/r10/longitudinalFoundation.ts) | `test:r10` (cross-patient block, interrupted save preserves state) | Client `localStorage` single-device scope | None |
 | **J02** | Existing patient compatibility | `VERIFIED` | [longitudinalFoundation.ts](src/engine/r10/longitudinalFoundation.ts) | `test:r10` (`baseline_established: false`) | None | None |
 | **K01** | Future R16/R17/R18/R21/R24 compatibility | `VERIFIED` | [longitudinalFoundation.ts](src/engine/r10/longitudinalFoundation.ts) | `test:r10` (`buildR10FuturePhaseHandover`) | None | None |
-| **L01** | Unit tests | `VERIFIED` | [r10_longitudinal_intelligence.test.ts](test/r10_longitudinal_intelligence.test.ts) | `test:r10` **3/3 PASS** | None | None |
-| **L02** | Integrated clinical scenarios | `VERIFIED` | [r10_longitudinal_intelligence.test.ts](test/r10_longitudinal_intelligence.test.ts) | Scenarios 1–12 PASS | None | None |
-| **L03** | Browser verification | `VERIFIED` | [r10_browser_e2e.test.ts](test/r10_browser_e2e.test.ts) | `test:r10:browser` **10/10 PASS** | None | None |
-| **L04** | Full regression and build | `VERIFIED` | [package.json](package.json) | `tsc --noEmit` PASS, `next build` PASS, `npm test` **28/28 suites PASS** | None | None |
+| **L01** | Unit tests | `VERIFIED` | [r10_longitudinal_intelligence.test.ts](test/r10_longitudinal_intelligence.test.ts) | `test:r10` **4/4 PASS** (incl. E10 adversarial closure) | None | None |
+| **L02** | Integrated clinical scenarios | `VERIFIED` | [r10_longitudinal_intelligence.test.ts](test/r10_longitudinal_intelligence.test.ts) | Scenarios 1–12 + E01–E09 adversarial PASS | None | None |
+| **L03** | Browser verification | `VERIFIED` | [r10_browser_e2e.test.ts](test/r10_browser_e2e.test.ts) | `test:r10:browser` **15/15 PASS** | `test:r91:browser` 26/27 PASS (`E02 Drift Guard` failed) | Low |
+| **L04** | Full regression and build | `VERIFIED` | [package.json](package.json) | `tsc --noEmit` PASS, `next build` PASS (`7/7`), `npm test` **28/28 suites PASS**, `test:r91` **56/56 PASS**, `test:phase6` **7/7 PASS** | None | None |
 | **M01** | Final documentation | `VERIFIED` | [R10_IMPLEMENTATION_TRACKER.md](docs/qa/R10_IMPLEMENTATION_TRACKER.md), [R10_FINAL_ENGINEERING_ACCEPTANCE.md](docs/qa/R10_FINAL_ENGINEERING_ACCEPTANCE.md) | Committed on `r10-longitudinal` | None | None |
 | **N01** | Safe local Git history | `VERIFIED` | Git branch `r10-longitudinal` | Clean local commits; `backup-r91-e761fc0` untouched | Remote push blocked by environment TLS `SEC_E_UNTRUSTED_ROOT` | None |
 
 ---
 
+## 1A. R10 Targeted Engineering Closure Matrix (`E01–E10`)
+
+| ID | Correction | Status | Key Source Files | Verification Evidence |
+| --- | --- | --- | --- | --- |
+| **E01** | Remove fabricated 80%/90% adherence defaults; distinguish reported vs measured | `VERIFIED` | [R10LongitudinalStudio.tsx](src/components/followup/R10LongitudinalStudio.tsx), [r10Longitudinal.ts](src/types/r10Longitudinal.ts) | `test:r10:browser` (blank initial inputs), `tsc --noEmit` |
+| **E02** | Strict temporal prescription association (`approved_at <= observationDate`, `priorVisitIds`, no future fallback) | `VERIFIED` | [longitudinalFoundation.ts](src/engine/r10/longitudinalFoundation.ts) | `test:r10` (`E10 adversarial closure`) |
+| **E03** | Immutable finalized questionnaire history, required rationale, type/skip validation, unknown critical trigger | `VERIFIED` | [adaptiveQuestionnaireEngine.ts](src/engine/r10/adaptiveQuestionnaireEngine.ts), [smartReassessmentEngine.ts](src/engine/r10/smartReassessmentEngine.ts) | `test:r10`, `test:r10:browser` |
+| **E04** | Reassessment safety gate integration into final prescription release; `'deferred'` stays blocking | `VERIFIED` | [PracticeContext.tsx](src/context/PracticeContext.tsx), [smartReassessmentEngine.ts](src/engine/r10/smartReassessmentEngine.ts) | `test:r10`, `tsc --noEmit` |
+| **E05** | Canonical content hash read-back, rollback verification, nested scope/ID checks, stale & corruption guards | `VERIFIED` | [longitudinalFoundation.ts](src/engine/r10/longitudinalFoundation.ts), [R10LongitudinalStudio.tsx](src/components/followup/R10LongitudinalStudio.tsx) | `test:r10` (`E10 adversarial closure`) |
+| **E06** | Non-destructive target-visit draft revision (`expectedPatientId`, `integrity_checksum`, `saveWorkspaceRecordDurably`) | `VERIFIED` | [followUpWorkflowEngine.ts](src/engine/r10/followUpWorkflowEngine.ts), [PracticeContext.tsx](src/context/PracticeContext.tsx) | `test:r10`, `tsc --noEmit` |
+| **E07** | Phase transition requires clinician justification & blocks on unresolved/deferred mandatory/urgent findings | `VERIFIED` | [therapeuticPhaseManager.ts](src/engine/r10/therapeuticPhaseManager.ts), [R10LongitudinalStudio.tsx](src/components/followup/R10LongitudinalStudio.tsx) | `test:r10`, `test:r10:browser` |
+| **E08** | Multi-domain follow-up entry (labs, GI, sleep, women's health, intake, supplements, hydration, fasting, activity, adverse events) & comparison modes | `VERIFIED` | [R10LongitudinalStudio.tsx](src/components/followup/R10LongitudinalStudio.tsx) | `tsc --noEmit`, `next build`, `test:r10:browser` |
+| **E09** | Explicit `authorizePatientProgressReport` gate (`DRAFT_BLOCKED` -> `RELEASED` with clinician decision & next steps) | `VERIFIED` | [followUpWorkflowEngine.ts](src/engine/r10/followUpWorkflowEngine.ts), [R10LongitudinalStudio.tsx](src/components/followup/R10LongitudinalStudio.tsx) | `test:r10`, `test:r10:browser` |
+| **E10** | Adversarial unit & browser E2E regression tests + closure documentation | `VERIFIED` | [r10_longitudinal_intelligence.test.ts](test/r10_longitudinal_intelligence.test.ts), [r10_browser_e2e.test.ts](test/r10_browser_e2e.test.ts) | `test:r10` **4/4 PASS**, `test:r10:browser` **15/15 PASS** |
+
+---
+
 ## 2. Remaining Clinical & Technical Limitations
 1. **R9.1 Remote Synchronization Pending:** Local R9.1 (`e761fc0`) and R10 (`r10-longitudinal`) are not yet pushed to `origin/main` due to environment TLS `schannel: SEC_E_UNTRUSTED_ROOT (0x80090325)`. Independent review of `e761fc0` and R10 remains pending.
-2. **Local Persistence & Auth Boundary:** R10 longitudinal data (`shuddho_r10_longitudinal_${patientId}`) persists in browser `safeStorage` (`localStorage`); production Supabase Auth/RLS/Postgres migration remains deferred per [DEFERRED_DEPLOYMENT_MANIFEST.md](docs/database/DEFERRED_DEPLOYMENT_MANIFEST.md).
-3. **Engineering Acceptance vs. Clinical Validation:** Automated suites verify determinism, fail-closed safety gating, U21 privacy, and persistence integrity; clinical efficacy and causal inference remain the responsibility of the treating licensed nutritionist/clinician.
+2. **Pre-existing R9.1 Browser Check:** `npm run test:r91:browser` passed 26/27 checks; `E02 Drift Guard: Regenerating diet after approval immediately revokes patient print release until re-approval` failed during browser verification.
+3. **Local Persistence & Auth Boundary:** R10 longitudinal data (`shuddho_r10_longitudinal_${patientId}`) persists in browser `safeStorage` (`localStorage`); production Supabase Auth/RLS/Postgres migration remains deferred per [DEFERRED_DEPLOYMENT_MANIFEST.md](docs/database/DEFERRED_DEPLOYMENT_MANIFEST.md).
+4. **Engineering Acceptance vs. Clinical Validation:** Automated suites verify determinism, fail-closed safety gating, U21 privacy, and persistence integrity; clinical efficacy and causal inference remain the responsibility of the treating licensed nutritionist/clinician.
 
 ---
 

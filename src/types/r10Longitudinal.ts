@@ -121,7 +121,7 @@ export interface NutritionInterventionExposure {
   exposure_id: string;
   patient_id: string;
   visit_id: string;
-  period_start: string;
+  period_start?: string;
   period_end: string;
   prescription_link?: HistoricalPrescriptionLink;
   // Prescribed vs Actual strictly separated (B04)
@@ -543,6 +543,22 @@ export interface FollowUpVisitRecord {
   clinician_notes?: string;
 }
 
+export interface AuthorizedPatientProgressReport {
+  report_id: string;
+  patient_id: string;
+  visit_id: string;
+  clinician_id: string;
+  clinician_name: string;
+  approved_at: string;
+  approved_next_steps_en: string[];
+  approved_next_steps_bn: string[];
+  progress_highlights_en: string[];
+  progress_highlights_bn: string[];
+  monitoring_instructions_en: string;
+  monitoring_instructions_bn: string;
+  integrity_checksum: string;
+}
+
 export interface LongitudinalPatientRecord {
   schema_version: 1;
   patient_id: string;
@@ -554,12 +570,15 @@ export interface LongitudinalPatientRecord {
   observations: LongitudinalObservation[];
   exposures: NutritionInterventionExposure[];
   questionnaires: FollowUpQuestionnaireRecord[];
+  archived_questionnaires?: FollowUpQuestionnaireRecord[];
   responses: NutritionResponseRecord[];
   reassessment_findings: ReassessmentFinding[];
   therapeutic_episodes: TherapeuticEpisodeRecord[];
   clinician_goals: ClinicianDefinedGoal[];
+  authorized_progress_reports?: AuthorizedPatientProgressReport[];
   domain_14_map?: FourteenDomainLongitudinalEntry[];
   systems_7_links?: SevenSystemsLongitudinalLink[];
+  corruption_detected?: boolean;
   updated_at: string;
 }
 

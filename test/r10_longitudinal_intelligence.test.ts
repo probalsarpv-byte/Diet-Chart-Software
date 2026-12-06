@@ -25,7 +25,9 @@ import {
   buildAdaptiveFollowUpQuestions,
   createFollowUpQuestionnaireDraft,
   finalizeFollowUpQuestionnaire,
+  initializeOrPreserveVisitQuestionnaire,
   recordQuestionnaireAnswer,
+  validateAndRecordQuestionnaireAnswer,
 } from '../src/engine/r10/adaptiveQuestionnaireEngine';
 import { evaluateSmartReassessmentTriggers, resolveReassessmentFinding } from '../src/engine/r10/smartReassessmentEngine';
 import {
@@ -34,6 +36,7 @@ import {
   evaluatePhaseTransitionCandidate,
 } from '../src/engine/r10/therapeuticPhaseManager';
 import {
+  authorizePatientProgressReport,
   buildFollowUpClinicalSummary,
   buildR10FollowUpReports,
   buildSevenSystemsLongitudinalLinks,
@@ -446,5 +449,264 @@ describe('SHUDDHO R10 — Longitudinal Nutrition Intelligence & Adaptive Follow-
     assert.equal(failedSave.ok, false);
     const reloaded = loadOrMigrateLongitudinalPatient(pt, storage);
     assert.equal(reloaded.record.baseline_established, false, 'Interrupted save must preserve prior verified state');
+  });
+
+  it('E10 adversarial closure: E01-E09 temporal links, immutable questionnaires, safety gating, persistence, revisions & report authorization', () => {
+    const storage = createMemStorage();
+    const pt = makePatient({ id: 'pt_e10_adv', current_visit_id: 'vis_base' });
+
+    // E02: Never link an earlier observation to a future prescription; support follow-up via priorVisitIds
+    const tl = resolveConflicts(ALL_FOODS, pt.selected_conditions, [], pt.confirmed_allergies, [], [], 1, undefined, pt.labs);
+    const rxPlan = generateWeeklyDietPlan(pt, ALL_FOODS, tl);
+    const approvedRx = approveWeeklyDietPlan(rxPlan, 'Dr. Rahman');
+    const r4 = markProtocolReviewedNotIndicated(generateAutomaticProtocolDraft(pt), 'Dr. Rahman', ['supplements']);
+    const rel = validateReportReleaseEligibility({ patient: pt, plan: approvedRx.days[0].meals, weeklyDietPlan: approvedRx, r4Protocol: r4 });
+    const snapRes = recordFinalPrescriptionApprovalSnapshot({
+      storage,
+      patient: pt,
+      visitId: 'vis_base',
+      approvingClinician: { id: 'dr1', name: 'Dr. Rahman' },
+      weeklyDietPlan: approvedRx,
+      r4Protocol: r4,
+      releaseEligibility: rel,
+    });
+    assert.equal(snapRes.ok, true);
+    if (!snapRes.ok) throw new Error('Expected snapshot');
+    const rxSnap = snapRes.snapshot;
+
+    const tooEarlyLink = resolveHistoricalPrescriptionLink(storage, pt.id, 'vis_base', '2026-09-01');
+    assert.equal(tooEarlyLink, null, 'E02: Observation prior to prescription approval must return null');
+    const validFollowUpLink = resolveHistoricalPrescriptionLink(storage, pt.id, 'vis_fu_1', '2099-01-01', ['vis_base']);
+    assert.ok(validFollowUpLink && validFollowUpLink.revision_id === rxSnap.revision_id, 'E02: Follow-up observation links to prior visit prescription via priorVisitIds');
+
+    // E03: Finalized questionnaire cannot be overwritten; invalid question_id / numeric / missing correctionReason rejected
+    const baseRecord = createEmptyLongitudinalRecord(pt.id);
+    const qDraft = createFollowUpQuestionnaireDraft({
+      patient: pt,
+      visitId: 'vis_fu_1',
+      mode: 'comprehensive',
+    });
+    const unknownQRes = validateAndRecordQuestionnaireAnswer(qDraft, {
+      question_id: 'nonexistent_q',
+      answer_status: 'answered',
+      value: 'yes',
+      answered_by: 'Dr. Rahman',
+      answered_at: '2026-11-01T10:00:00Z',
+    });
+    assert.equal(unknownQRes.ok, false, 'E03: Unknown question_id must be rejected');
+
+    const badNumRes = validateAndRecordQuestionnaireAnswer(qDraft, {
+      question_id: 'fu_diet_adherence_pct',
+      answer_status: 'answered',
+      value: 'not_a_number' as any,
+      answered_by: 'Dr. Rahman',
+      answered_at: '2026-11-01T10:00:00Z',
+    });
+    assert.equal(badNumRes.ok, false, 'E03: Non-finite numeric answer must be rejected');
+
+    let qPop = qDraft;
+    for (const q of qPop.questions.filter(x => x.required)) {
+      qPop = recordQuestionnaireAnswer(qPop, {
+        question_id: q.question_id,
+        value: q.question_id === 'fu_safety_red_flags'
+          ? 'unknown'
+          : q.answer_type === 'yes_no'
+          ? false
+          : q.question_id === 'fu_diet_adherence_pct'
+          ? 85
+          : 'none',
+        answer_status: q.question_id === 'fu_safety_red_flags' ? 'unknown' : 'answered',
+        answered_by: 'Dr. Rahman',
+        answered_at: '2026-11-01T10:00:00Z',
+      });
+    }
+    const qFinRes = finalizeFollowUpQuestionnaire(qPop, 'Dr. Rahman');
+    assert.equal(qFinRes.ok, true);
+    const qFin = qFinRes.record;
+    assert.equal(qFin.status, 'finalized');
+
+    const overwriteAttempt = initializeOrPreserveVisitQuestionnaire({
+      patient: pt,
+      visitId: 'vis_fu_1',
+      mode: 'comprehensive',
+      longitudinalRecord: { ...baseRecord, questionnaires: [qFin] },
+    });
+    assert.equal(overwriteAttempt.ok, false, 'E03: Cannot overwrite finalized questionnaire for same visit');
+
+    const amendNoReason = validateAndRecordQuestionnaireAnswer(qFin, {
+      question_id: 'fu_safety_red_flags',
+      answer_status: 'answered',
+      value: false,
+      answered_by: 'Dr. Rahman',
+      answered_at: '2026-11-01T10:05:00Z',
+    });
+    assert.equal(amendNoReason.ok, false, 'E03: Amending finalized questionnaire without rationale must fail');
+
+    const amendWithReason = validateAndRecordQuestionnaireAnswer(
+      qFin,
+      {
+        question_id: 'fu_safety_red_flags',
+        answer_status: 'answered',
+        value: false,
+        answered_by: 'Dr. Rahman',
+        answered_at: '2026-11-01T10:06:00Z',
+      },
+      'Patient clarified no red-flag symptoms present'
+    );
+    assert.equal(amendWithReason.ok, true);
+    assert.equal(amendWithReason.record.correction_history.length, 1);
+
+    // E03/E04: Unknown safety-critical answer triggers mandatory_review; deferred mandatory finding still blocks
+    const unknownEval = evaluateSmartReassessmentTriggers({
+      patient: pt,
+      visitId: 'vis_fu_1',
+      longitudinalRecord: baseRecord,
+      questionnaire: qFin,
+    });
+    assert.ok(
+      unknownEval.findings.some(f => f.trigger_id.includes('trig_unknown_critical_fu_safety_red_flags') && f.severity === 'mandatory_review'),
+      'E03/E04: Unknown safety-critical answer must trigger mandatory_review'
+    );
+    const critFinding = unknownEval.findings.find(f => f.severity === 'mandatory_review')!;
+    const deferredRes = resolveReassessmentFinding({
+      finding: critFinding,
+      decision: 'deferred',
+      clinicianId: 'Dr. Rahman',
+      rationale: 'Awaiting family confirmation',
+    });
+    assert.equal(deferredRes.ok, true);
+    assert.equal(deferredRes.finding.resolution_status, 'deferred');
+
+    // E07: Phase transition requires justification and blocks on unresolved/deferred mandatory_review
+    const ep = createTherapeuticEpisode({
+      patientId: pt.id,
+      indicationEn: 'Metabolic Reset',
+      indicationBn: 'মেটাবলিক রিসেট',
+      templateCategory: 'metabolic_nutrition',
+      startDate: '2026-10-01',
+    });
+    const noJust = authorizePhaseTransition({
+      episode: ep,
+      newPhase: 'therapeutic_progression',
+      justification: '   ',
+      clinicianId: 'Dr. Rahman',
+    });
+    assert.equal(noJust.ok, false, 'E07: Empty clinical justification must be rejected');
+
+    const blockedPhase = authorizePhaseTransition({
+      episode: ep,
+      newPhase: 'therapeutic_progression',
+      justification: 'Attempt progression while mandatory review deferred',
+      clinicianId: 'Dr. Rahman',
+      unresolvedFindings: [deferredRes.finding],
+    });
+    assert.equal(blockedPhase.ok, false, 'E07: Deferred mandatory_review must block phase progression');
+
+    // E05: Persistence protections (corrupted record block, stale overwrite, duplicate ID)
+    const obsA = createProvenanceObservation({
+      observation_id: 'obs_dup_1',
+      patient_id: pt.id,
+      visit_id: 'vis_fu_1',
+      domain: 'anthropometry',
+      metric_key: 'weight_kg',
+      label_en: 'Weight',
+      label_bn: 'ওজন',
+      value: 71,
+      unit: 'kg',
+      observation_date: '2026-11-01',
+      source: 'clinician_measured',
+      author_identity: 'Dr. Rahman',
+    });
+    const dupSave = saveLongitudinalPatientRecord({ ...baseRecord, observations: [obsA, obsA] }, storage);
+    assert.equal(dupSave.ok, false, 'E05: Duplicate observation IDs must be rejected');
+
+    const corruptBlocked = saveLongitudinalPatientRecord({ ...baseRecord, corruption_detected: true }, storage);
+    assert.equal(corruptBlocked.ok, false, 'E05: Record flagged corruption_detected must not overwrite storage');
+
+    const goodSave = saveLongitudinalPatientRecord(
+      { ...baseRecord, observations: [obsA], updated_at: '2026-11-01T12:00:00.000Z' },
+      storage
+    );
+    assert.equal(goodSave.ok, true);
+    const staleSave = saveLongitudinalPatientRecord(
+      { ...baseRecord, observations: [obsA], updated_at: '2026-11-01T11:00:00.000Z' },
+      storage
+    );
+    assert.equal(staleSave.ok, false, 'E05: Stale updated_at overwrite must be rejected');
+
+    // E06: Historical revision creates target-visit draft, validates patient & integrity checksum
+    const wrongPtDraft = createRevisedDraftFromHistoricalSnapshot({
+      historicalSnapshot: rxSnap,
+      expectedPatientId: 'other_pt',
+      targetVisitId: 'vis_fu_2',
+      clinicianId: 'Dr. Rahman',
+    });
+    assert.equal(wrongPtDraft.ok, false, 'E06: Cross-patient revision draft must be rejected');
+
+    const tamperedSnap = { ...rxSnap, integrity_checksum: 'tampered_checksum' };
+    const tamperedDraft = createRevisedDraftFromHistoricalSnapshot({
+      historicalSnapshot: tamperedSnap,
+      expectedPatientId: pt.id,
+      targetVisitId: 'vis_fu_2',
+      clinicianId: 'Dr. Rahman',
+    });
+    assert.equal(tamperedDraft.ok, false, 'E06: Tampered historical snapshot checksum must be rejected');
+
+    const validDraft = createRevisedDraftFromHistoricalSnapshot({
+      historicalSnapshot: rxSnap,
+      expectedPatientId: pt.id,
+      targetVisitId: 'vis_fu_2',
+      clinicianId: 'Dr. Rahman',
+    });
+    assert.equal(validDraft.ok, true);
+    assert.equal(validDraft.draftPlan?.visit_id, 'vis_fu_2');
+    assert.equal(validDraft.draftPlan?.is_approved, false);
+
+    // E09: Patient Progress Report stays DRAFT_BLOCKED until explicit authorizePatientProgressReport
+    const summaryClean = buildFollowUpClinicalSummary({
+      patient: pt,
+      visitId: 'vis_fu_1',
+      longitudinalRecord: baseRecord,
+      findings: [],
+    });
+    const blockedReports = buildR10FollowUpReports({ patient: pt, summary: summaryClean });
+    assert.equal(blockedReports.patientReport.release_status, 'DRAFT_BLOCKED', 'E09: Unauthorized patient report must stay DRAFT_BLOCKED');
+
+    const clinicianDec = {
+      decision_id: 'dec_1',
+      patient_id: pt.id,
+      visit_id: 'vis_fu_1',
+      action: 'continue_current_approved' as const,
+      clinician_id: 'Dr. Rahman',
+      clinician_interpretation: 'Stable clinical response',
+      decided_at: '2026-11-01T12:10:00Z',
+    };
+    const authNoSteps = authorizePatientProgressReport({
+      patient: pt,
+      summary: summaryClean,
+      clinicianId: 'clin_1',
+      clinicianName: 'Dr. Rahman',
+      clinicianDecision: clinicianDec,
+      approvedNextStepsEn: [],
+      approvedNextStepsBn: [],
+    });
+    assert.equal(authNoSteps.ok, false, 'E09: Empty next steps must not be auto-populated or authorized');
+
+    const authOk = authorizePatientProgressReport({
+      patient: pt,
+      summary: summaryClean,
+      clinicianId: 'clin_1',
+      clinicianName: 'Dr. Rahman',
+      clinicianDecision: clinicianDec,
+      approvedNextStepsEn: ['Continue current meal timing and hydration'],
+      approvedNextStepsBn: ['বর্তমান খাবারের সময় ও পানি পান চালিয়ে যান'],
+    });
+    assert.equal(authOk.ok, true);
+    const releasedReports = buildR10FollowUpReports({
+      patient: pt,
+      summary: summaryClean,
+      authorizedPatientReport: authOk.report,
+    });
+    assert.equal(releasedReports.patientReport.release_status, 'RELEASED');
   });
 });

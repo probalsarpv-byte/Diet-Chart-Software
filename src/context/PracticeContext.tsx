@@ -6158,6 +6158,18 @@ function createTypedPlanningContextFallback(
     if (!patient?.id || !targetVisitId) {
       return { ok: false, error: 'Active patient and consultation visit are required before final approval.' };
     }
+    const blockingR10Triggers = (r10RecordState?.reassessment_findings || []).filter(
+      f =>
+        f.visit_id === targetVisitId &&
+        (f.resolution_status === 'unresolved' || f.resolution_status === 'deferred') &&
+        (f.approval_impact === 'block_release' || f.approval_impact === 'stale_prescription')
+    );
+    if (blockingR10Triggers.length > 0) {
+      return {
+        ok: false,
+        error: `Unresolved R10 smart reassessment finding(s) block final release: ${blockingR10Triggers.map(t => t.trigger_type).join(', ')}`,
+      };
+    }
     const effectivePatient: PatientProfile = opts?.nextWeeklyPlan
       ? { ...patient, is_diet_plan_dirty: false }
       : patient;
@@ -6331,17 +6343,44 @@ function createTypedPlanningContextFallback(
       const clinicianName = currentClinician?.name || currentClinician?.id || 'Clinician';
       const draftRes = createRevisedDraftFromHistoricalSnapshot({
         historicalSnapshot: snapshot,
+        expectedPatientId: patient?.id,
         targetVisitId,
         clinicianId: clinicianName,
       });
-      if (!draftRes.ok || !draftRes.draftPlan) {
+      if (!draftRes.ok || (!draftRes.draftPlan && !draftRes.draftFlexibleRx)) {
         return { ok: false, error: draftRes.error };
       }
-      setWeeklyDietPlan(draftRes.draftPlan);
-      persistWeeklyPlan(draftRes.draftPlan);
+
+      if (draftRes.draftPlan && patient?.id) {
+        const targetMode = draftRes.draftPlan.authoring_mode || 'automatic';
+        const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
+        const wsSave = saveWorkspaceRecordDurably(
+          container,
+          targetMode,
+          draftRes.draftPlan,
+          { isDirty: true, clinicianModified: true },
+          safeStorage
+        );
+        if (!wsSave.success) {
+          return { ok: false, error: wsSave.error || 'Failed to durably persist revised draft workspace.' };
+        }
+        visitWorkspaceRef.current = wsSave.container;
+        setDietAuthoringModeState(targetMode);
+        setWeeklyDietPlan(wsSave.record?.plan || draftRes.draftPlan);
+      }
+
+      if (draftRes.draftFlexibleRx && patient?.id && draftRes.targetWorkspaceId) {
+        const flexKey = `${patient.id}__${targetVisitId}__${draftRes.targetWorkspaceId}`;
+        const baseMap = safeStorage.getItem<Record<string, R9FlexiblePrescriptionSnapshot>>('shuddho_flexible_rx') || flexibleRxMap;
+        const nextMap = { ...baseMap, [flexKey]: draftRes.draftFlexibleRx };
+        if (!safeStorage.setItem('shuddho_flexible_rx', nextMap)) {
+          return { ok: false, error: 'Failed to persist revised flexible prescription draft.' };
+        }
+        setFlexibleRxMap(nextMap);
+      }
       return { ok: true };
     },
-    [currentVisit, patient?.current_visit_id, currentClinician, persistWeeklyPlan]
+    [currentVisit, patient?.id, patient?.current_visit_id, currentClinician, getActiveWorkspaceContainer, flexibleRxMap]
   );
 
   return (

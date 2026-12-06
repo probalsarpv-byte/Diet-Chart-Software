@@ -500,7 +500,7 @@ export function assembleFinalPatientPrescriptionPackage(options: {
   };
 }
 
-function computeSnapshotIntegrityChecksum(snapshot: Omit<FinalPrescriptionSnapshot, 'integrity_checksum'>): string {
+export function computeSnapshotIntegrityChecksum(snapshot: Omit<FinalPrescriptionSnapshot, 'integrity_checksum'>): string {
   const normalized = JSON.parse(JSON.stringify(snapshot));
   return stableHash(JSON.stringify(normalized));
 }

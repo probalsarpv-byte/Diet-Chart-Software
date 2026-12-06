@@ -329,6 +329,29 @@ export function buildAdaptiveFollowUpQuestions(params: {
   return questions;
 }
 
+export function initializeOrPreserveVisitQuestionnaire(params: {
+  patient: PatientProfile;
+  visitId: string;
+  mode: FollowUpQuestionnaireMode;
+  longitudinalRecord?: LongitudinalPatientRecord | null;
+  previousQuestionnaire?: FollowUpQuestionnaireRecord | null;
+}): { ok: boolean; record: FollowUpQuestionnaireRecord; error?: string } {
+  const existingFinalized = params.longitudinalRecord?.questionnaires.find(
+    q => q.visit_id === params.visitId && q.status === 'finalized'
+  );
+  if (existingFinalized) {
+    return {
+      ok: false,
+      record: existingFinalized,
+      error: 'A finalized questionnaire already exists for this visit and cannot be overwritten. Use clinician-authorized correction.',
+    };
+  }
+  return {
+    ok: true,
+    record: createFollowUpQuestionnaireDraft(params),
+  };
+}
+
 export function createFollowUpQuestionnaireDraft(params: {
   patient: PatientProfile;
   visitId: string;
@@ -365,15 +388,43 @@ export function addManualQuestionToQuestionnaire(
   };
 }
 
-export function recordQuestionnaireAnswer(
+export function validateAndRecordQuestionnaireAnswer(
   record: FollowUpQuestionnaireRecord,
   answer: AdaptiveQuestionAnswer,
   correctionReason?: string
-): FollowUpQuestionnaireRecord {
+): { ok: boolean; record: FollowUpQuestionnaireRecord; error?: string } {
+  const qDef = record.questions.find(q => q.question_id === answer.question_id);
+  if (!qDef) {
+    return { ok: false, record, error: `Unknown question_id: ${answer.question_id}` };
+  }
+  if (qDef.skip_logic) {
+    const depVal = String(record.answers[qDef.skip_logic.depends_on_question_id]?.value ?? '');
+    if (!qDef.skip_logic.show_when_values.includes(depVal)) {
+      return { ok: false, record, error: `Question ${answer.question_id} is hidden by skip logic.` };
+    }
+  }
+  if (
+    answer.answer_status === 'answered' &&
+    (qDef.answer_type === 'numerical' || qDef.answer_type === 'severity') &&
+    (typeof answer.value !== 'number' || !Number.isFinite(answer.value))
+  ) {
+    return { ok: false, record, error: `Invalid numeric value for ${answer.question_id}.` };
+  }
+
   const now = new Date().toISOString();
   const prev = record.answers[answer.question_id];
 
-  // C05: Never silently overwrite previously finalized answers — record explicit correction_history
+  // E03: Finalized answers require explicit correction rationale & clinician identity
+  if (record.status === 'finalized') {
+    if (!correctionReason || !correctionReason.trim() || !answer.answered_by?.trim()) {
+      return {
+        ok: false,
+        record,
+        error: 'Explicit correction rationale and clinician identity are required to amend a finalized questionnaire.',
+      };
+    }
+  }
+
   const nextCorrections = [...record.correction_history];
   if (record.status === 'finalized' && prev && prev.value !== answer.value) {
     nextCorrections.push({
@@ -381,7 +432,7 @@ export function recordQuestionnaireAnswer(
       question_id: answer.question_id,
       previous_value: prev.value,
       new_value: answer.value,
-      reason: correctionReason || 'Post-finalization clinician correction',
+      reason: correctionReason!.trim(),
       corrected_by: answer.answered_by,
       corrected_at: now,
     });
@@ -396,13 +447,41 @@ export function recordQuestionnaireAnswer(
       ? 'partially_completed'
       : 'draft';
 
-  return {
+  const updatedRecord: FollowUpQuestionnaireRecord = {
     ...record,
     status: nextStatus,
     answers: nextAnswers,
     correction_history: nextCorrections,
     updated_at: now,
   };
+
+  // Revalidate required answers if already finalized
+  if (updatedRecord.status === 'finalized') {
+    const missingReq = updatedRecord.questions
+      .filter(q => q.required)
+      .filter(q => {
+        const a = updatedRecord.answers[q.question_id];
+        return !a || a.answer_status === 'skipped';
+      });
+    if (missingReq.length > 0) {
+      return {
+        ok: false,
+        record,
+        error: `Correction cannot leave required question(s) skipped: ${missingReq.map(m => m.question_id).join(', ')}`,
+      };
+    }
+  }
+
+  return { ok: true, record: updatedRecord };
+}
+
+export function recordQuestionnaireAnswer(
+  record: FollowUpQuestionnaireRecord,
+  answer: AdaptiveQuestionAnswer,
+  correctionReason?: string
+): FollowUpQuestionnaireRecord {
+  const res = validateAndRecordQuestionnaireAnswer(record, answer, correctionReason);
+  return res.record;
 }
 
 export function finalizeFollowUpQuestionnaire(

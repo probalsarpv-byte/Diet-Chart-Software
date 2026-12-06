@@ -10,6 +10,8 @@
  */
 
 import { PatientProfile, WeeklyDietPlan } from '../../types';
+import { R4ProtocolStudioData } from '../../types/r4Protocol';
+import { R5MedicationRecord, R5NutritionAdjustmentContract } from '../../types/r5Systems';
 import {
   ApprovalImpactLevel,
   FollowUpQuestionnaireRecord,
@@ -17,10 +19,18 @@ import {
   NutritionInterventionExposure,
   NutritionResponseRecord,
   ReassessmentFinding,
-  ReassessmentTriggerSeverity,
 } from '../../types/r10Longitudinal';
 import { evaluateCrossProtocolSafetyGate } from '../r91/crossProtocolSafetyGate';
 import { computeFinalPrescriptionFingerprint } from '../r91/finalPrescriptionGovernance';
+
+function stableR10Hash(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `r10fp_${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
 
 export function evaluateSmartReassessmentTriggers(params: {
   patient: PatientProfile;
@@ -30,6 +40,9 @@ export function evaluateSmartReassessmentTriggers(params: {
   responseRecord?: NutritionResponseRecord | null;
   exposure?: NutritionInterventionExposure | null;
   weeklyDietPlan?: WeeklyDietPlan | null;
+  medications?: R5MedicationRecord[];
+  r5NutritionContract?: R5NutritionAdjustmentContract | null;
+  r4Protocol?: R4ProtocolStudioData | null;
   previousFindings?: ReassessmentFinding[];
   baselineLabs?: { reported_egfr?: number; potassium?: number; hba1c?: number; phosphorus?: number };
 }): {
@@ -41,19 +54,36 @@ export function evaluateSmartReassessmentTriggers(params: {
   const {
     patient,
     visitId,
+    longitudinalRecord,
     questionnaire,
     responseRecord,
     exposure,
     weeklyDietPlan,
+    medications,
+    r5NutritionContract,
+    r4Protocol,
     previousFindings = [],
     baselineLabs,
   } = params;
 
-  const ctxFingerprint = computeFinalPrescriptionFingerprint({
+  const baseFp = computeFinalPrescriptionFingerprint({
     patient,
     visitId,
     weeklyDietPlan,
+    medications,
+    r5Contract: r5NutritionContract,
+    r4Protocol,
   });
+  const ctxFingerprint = stableR10Hash(
+    JSON.stringify({
+      baseFp,
+      qAnswers: questionnaire?.answers || {},
+      obs: longitudinalRecord.observations
+        .filter(o => o.visit_id === visitId)
+        .map(o => `${o.metric_key}:${o.value_numeric ?? ''}:${o.value_text ?? ''}`),
+      exp: exposure ? `${exposure.diet_adherence_pct ?? ''}:${exposure.medication_adherence_pct ?? ''}:${(exposure.adverse_effects_reported || []).join(',')}` : '',
+    })
+  );
 
   const findings: ReassessmentFinding[] = [];
   const addTrigger = (
@@ -62,9 +92,10 @@ export function evaluateSmartReassessmentTriggers(params: {
     const prev = previousFindings.find(
       p => p.trigger_id === draft.trigger_id && p.context_fingerprint === ctxFingerprint
     );
+    // Deferred mandatory findings MUST NOT be treated as resolved
     const canKeepResolution =
       prev &&
-      prev.resolution_status !== 'unresolved' &&
+      (prev.resolution_status === 'reviewed_mitigated' || prev.resolution_status === 'clinically_justified') &&
       !draft.non_overridable &&
       draft.severity !== 'urgent_escalation';
     findings.push({
@@ -241,8 +272,37 @@ export function evaluateSmartReassessmentTriggers(params: {
     });
   }
 
-  // Reuse existing R9.1 Cross-Protocol Safety Gate so no conflicting rules exist
-  const crossGate = evaluateCrossProtocolSafetyGate({ patient, weeklyDietPlan });
+  // E03/E04: Unknown safety-critical answers must trigger reconciliation rather than implying safety
+  if (questionnaire) {
+    for (const q of questionnaire.questions.filter(x => x.safety_relevance === 'critical')) {
+      const ans = questionnaire.answers[q.question_id];
+      if (ans && ans.answer_status === 'unknown') {
+        addTrigger({
+          trigger_id: `trig_unknown_critical_${q.question_id}_${visitId}`,
+          trigger_type: 'unknown_safety_critical_response',
+          clinical_explanation_en: `Safety-critical follow-up question "${q.question_id}" was marked unknown; clinical reconciliation required rather than assuming safety.`,
+          clinical_explanation_bn: `নিরাপত্তা-সংশ্লিষ্ট প্রশ্ন "${q.question_id}"-এর উত্তর অজানা থাকায় ক্লিনিক্যাল যাচাই আবশ্যক।`,
+          severity: 'mandatory_review',
+          approval_impact: 'review_required',
+          evidence_rationale: `Critical question ${q.question_id} answered as unknown`,
+          affected_components: ['safety_reconciliation'],
+          recommended_action_en: 'Reconcile unknown safety-critical screening item with patient or caregiver.',
+          recommended_action_bn: 'অজানা নিরাপত্তা তথ্য রোগী বা পরিবারের সাথে যাচাই করুন।',
+          selective_domain_target: 'safety_reconciliation',
+          navigation_target: 'followup',
+        });
+      }
+    }
+  }
+
+  // Reuse existing R9.1 Cross-Protocol Safety Gate with full medication, contract & R4 protocol context
+  const crossGate = evaluateCrossProtocolSafetyGate({
+    patient,
+    weeklyDietPlan,
+    medications,
+    r5NutritionContract,
+    r4Protocol,
+  });
   for (const cf of crossGate.findings) {
     if (cf.severity === 'HARD_STOP') {
       addTrigger({
@@ -262,8 +322,10 @@ export function evaluateSmartReassessmentTriggers(params: {
     }
   }
 
-  // Determine highest approval impact across UNRESOLVED triggers
-  const unresolved = findings.filter(f => f.resolution_status === 'unresolved');
+  // Determine highest approval impact across UNRESOLVED or DEFERRED triggers
+  const unresolved = findings.filter(
+    f => f.resolution_status === 'unresolved' || f.resolution_status === 'deferred'
+  );
   let overallImpact: ApprovalImpactLevel = 'none';
   for (const f of unresolved) {
     if (f.approval_impact === 'block_release') {

@@ -271,13 +271,39 @@ export function authorizePhaseTransition(params: {
   clinicianId: string;
   relevantObservationIds?: string[];
   prescriptionRevisionId?: string;
+  unresolvedFindings?: ReassessmentFinding[];
 }): { ok: boolean; episode: TherapeuticEpisodeRecord; error?: string } {
-  const { episode, newPhase, justification, clinicianId, relevantObservationIds = [], prescriptionRevisionId } = params;
+  const {
+    episode,
+    newPhase,
+    justification,
+    clinicianId,
+    relevantObservationIds = [],
+    prescriptionRevisionId,
+    unresolvedFindings = [],
+  } = params;
   if (!clinicianId.trim() || !justification.trim()) {
     return {
       ok: false,
       episode,
-      error: 'Clinician identity and clinical justification are required to authorize a phase transition.',
+      error: 'Clinician identity and actual clinical justification are required to authorize a phase transition.',
+    };
+  }
+  const isAdvancingPhase =
+    newPhase === 'therapeutic_progression' ||
+    newPhase === 'food_reintroduction' ||
+    newPhase === 'maintenance' ||
+    newPhase === 'completion';
+  const blockingSafety = unresolvedFindings.filter(
+    f =>
+      (f.resolution_status === 'unresolved' || f.resolution_status === 'deferred') &&
+      (f.severity === 'urgent_escalation' || f.severity === 'mandatory_review')
+  );
+  if (isAdvancingPhase && blockingSafety.length > 0) {
+    return {
+      ok: false,
+      episode,
+      error: `Cannot progress phase to "${newPhase}" while ${blockingSafety.length} unresolved urgent/mandatory clinical safety finding(s) exist.`,
     };
   }
   const now = new Date().toISOString();

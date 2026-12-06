@@ -10,6 +10,7 @@
 
 import { PatientProfile, WeeklyDietPlan } from '../../types';
 import {
+  AuthorizedPatientProgressReport,
   ClinicalFollowUpDecision,
   FollowUpClinicalSummary,
   FourteenDomainLongitudinalEntry,
@@ -21,7 +22,12 @@ import {
   ReassessmentFinding,
   SevenSystemsLongitudinalLink,
 } from '../../types/r10Longitudinal';
-import { FinalPrescriptionSnapshot } from '../r91/finalPrescriptionGovernance';
+import { R9FlexiblePrescriptionSnapshot } from '../../types/r9Affordability';
+import {
+  computeSnapshotIntegrityChecksum,
+  FinalPrescriptionSnapshot,
+} from '../r91/finalPrescriptionGovernance';
+import { getWorkspaceIdForMode } from '../r91/prescriptionWorkspaceEngine';
 
 const FOURTEEN_DOMAINS: Array<{ id: number; en: string; bn: string }> = [
   { id: 1, en: 'Clinical History & Timeline', bn: 'ক্লিনিক্যাল ইতিহাস ও টাইমলাইন' },
@@ -201,41 +207,104 @@ export function buildFollowUpClinicalSummary(params: {
  */
 export function createRevisedDraftFromHistoricalSnapshot(params: {
   historicalSnapshot: FinalPrescriptionSnapshot;
+  expectedPatientId?: string;
   targetVisitId: string;
   clinicianId: string;
-}): { ok: boolean; draftPlan?: WeeklyDietPlan; error?: string } {
-  const { historicalSnapshot, targetVisitId, clinicianId } = params;
-  const srcPlan = historicalSnapshot.weekly_diet_plan;
-  if (!srcPlan) {
+}): {
+  ok: boolean;
+  draftPlan?: WeeklyDietPlan;
+  draftFlexibleRx?: R9FlexiblePrescriptionSnapshot | null;
+  targetWorkspaceId?: string;
+  error?: string;
+} {
+  const { historicalSnapshot, expectedPatientId, targetVisitId, clinicianId } = params;
+  if (!historicalSnapshot || !historicalSnapshot.patient_id) {
+    return { ok: false, error: 'Missing historical snapshot.' };
+  }
+  if (expectedPatientId && historicalSnapshot.patient_id !== expectedPatientId) {
     return {
       ok: false,
-      error: 'Historical approved snapshot does not contain a structured weekly diet plan to copy.',
+      error: `Cross-patient snapshot mismatch (${historicalSnapshot.patient_id} !== ${expectedPatientId}).`,
     };
   }
-  const now = new Date().toISOString();
-  const cloned: WeeklyDietPlan = JSON.parse(JSON.stringify(srcPlan));
-  const draftPlan: WeeklyDietPlan = {
-    ...cloned,
-    plan_id: `plan_${historicalSnapshot.patient_id}_${targetVisitId}_rev_${Date.now()}`,
-    visit_id: targetVisitId,
-    version: (cloned.version || 1) + 1,
-    status: 'draft',
-    is_approved: false,
-    approved_by: undefined,
-    approved_at: undefined,
-    approval_metadata: undefined,
-    previous_approval: cloned.approval_metadata,
-    source_provenance: {
-      initialization_strategy: 'legacy_migration',
-      source_mode: cloned.authoring_mode || 'automatic',
-      source_prescription_id: cloned.plan_id,
-      created_at: now,
-    },
-    clinician_notes: `Revised draft copied non-destructively from historical revision ${historicalSnapshot.revision_id || historicalSnapshot.snapshot_id} by ${clinicianId}.`,
-    updated_at: now,
-  };
+  if (!historicalSnapshot.integrity_checksum) {
+    return { ok: false, error: 'Historical snapshot is missing integrity checksum.' };
+  }
+  const { integrity_checksum, ...restSnap } = historicalSnapshot;
+  if (computeSnapshotIntegrityChecksum(restSnap) !== integrity_checksum) {
+    return { ok: false, error: 'Historical snapshot failed integrity checksum verification.' };
+  }
 
-  return { ok: true, draftPlan };
+  const srcPlan = historicalSnapshot.weekly_diet_plan;
+  const srcFlex = historicalSnapshot.flexible_prescription;
+  if (!srcPlan && !srcFlex) {
+    return {
+      ok: false,
+      error: 'Historical approved snapshot does not contain a structured or flexible prescription to copy.',
+    };
+  }
+
+  const now = new Date().toISOString();
+  const targetMode = srcPlan?.authoring_mode || 'automatic';
+  const targetWorkspaceId = getWorkspaceIdForMode(historicalSnapshot.patient_id, targetVisitId, targetMode);
+
+  let draftPlan: WeeklyDietPlan | undefined;
+  if (srcPlan) {
+    const cloned: WeeklyDietPlan = JSON.parse(JSON.stringify(srcPlan));
+    draftPlan = {
+      ...cloned,
+      plan_id: `plan_${historicalSnapshot.patient_id}_${targetVisitId}_rev_${Date.now()}`,
+      patient_id: historicalSnapshot.patient_id,
+      visit_id: targetVisitId,
+      workspace_id: targetWorkspaceId,
+      authoring_mode: targetMode,
+      delivery_mode: cloned.delivery_mode || (historicalSnapshot.prescription_mode as any) || 'structured',
+      version: (cloned.version || 1) + 1,
+      status: 'draft',
+      is_approved: false,
+      approved_by: undefined,
+      approved_at: undefined,
+      approval_metadata: undefined,
+      previous_approval: cloned.previous_approval || (cloned.approved_by && cloned.approved_at ? {
+        approved_by: cloned.approved_by,
+        approval_date: cloned.approved_at,
+        version: cloned.version || 1,
+        approval_metadata: cloned.approval_metadata,
+      } : undefined),
+      source_provenance: {
+        initialization_strategy: 'legacy_migration',
+        source_mode: targetMode,
+        source_prescription_id: cloned.plan_id,
+        created_at: now,
+      },
+      clinician_notes: `Revised draft copied non-destructively from historical revision ${historicalSnapshot.revision_id || historicalSnapshot.snapshot_id} by ${clinicianId}.`,
+      updated_at: now,
+    };
+  }
+
+  let draftFlexibleRx: R9FlexiblePrescriptionSnapshot | null = null;
+  if (srcFlex) {
+    const clonedFlex: R9FlexiblePrescriptionSnapshot = JSON.parse(JSON.stringify(srcFlex));
+    draftFlexibleRx = {
+      ...clonedFlex,
+      prescription_id: `flex_${historicalSnapshot.patient_id}_${targetVisitId}_rev_${Date.now()}`,
+      patient_id: historicalSnapshot.patient_id,
+      visit_id: targetVisitId,
+      workspace_id: targetWorkspaceId,
+      authoring_mode: targetMode,
+      version: (clonedFlex.version || 1) + 1,
+      status: 'draft',
+      is_approved: false,
+      approved_by: undefined,
+      approved_at: undefined,
+      approval_role: undefined,
+      approval_notes: undefined,
+      source_plan_id: draftPlan?.plan_id,
+      source_plan_version: draftPlan?.version,
+    };
+  }
+
+  return { ok: true, draftPlan, draftFlexibleRx, targetWorkspaceId };
 }
 
 /**
@@ -307,20 +376,94 @@ export function buildSevenSystemsLongitudinalLinks(
 /**
  * Stage I01 & I02: Clinician Follow-up Report vs U21 Patient-Safe Progress Report
  */
-export function buildR10FollowUpReports(params: {
+function computeProgressReportChecksum(report: Omit<AuthorizedPatientProgressReport, 'integrity_checksum'>): string {
+  const raw = JSON.stringify(report);
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `r10pr_${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export function authorizePatientProgressReport(params: {
   patient: PatientProfile;
   summary: FollowUpClinicalSummary;
-  clinicianApprovedNextStepsEn?: string[];
-  clinicianApprovedNextStepsBn?: string[];
-  approvedBy?: string;
-}) {
+  clinicianId: string;
+  clinicianName: string;
+  clinicianDecision: ClinicalFollowUpDecision;
+  approvedNextStepsEn: string[];
+  approvedNextStepsBn: string[];
+  monitoringInstructionsEn?: string;
+  monitoringInstructionsBn?: string;
+}): { ok: boolean; report?: AuthorizedPatientProgressReport; error?: string } {
   const {
     patient,
     summary,
-    clinicianApprovedNextStepsEn = [],
-    clinicianApprovedNextStepsBn = [],
-    approvedBy,
+    clinicianId,
+    clinicianName,
+    clinicianDecision,
+    approvedNextStepsEn,
+    approvedNextStepsBn,
+    monitoringInstructionsEn = 'Continue recording meal tolerance, hydration, and any new symptoms before your next consultation.',
+    monitoringInstructionsBn = 'পরবর্তী কনসাল্টেশনের আগে খাবারের সহ্যক্ষমতা, পানি পান ও যেকোনো নতুন লক্ষণ নোট করে রাখুন।',
   } = params;
+
+  if (!clinicianId?.trim() || !clinicianName?.trim()) {
+    return { ok: false, error: 'Licensed clinician identity is required to authorize patient progress report.' };
+  }
+  if (!clinicianDecision || !clinicianDecision.decision_id) {
+    return { ok: false, error: 'Explicit clinician follow-up decision is required before patient progress report release.' };
+  }
+  if (!approvedNextStepsEn.some(s => s.trim().length > 0) && !approvedNextStepsBn.some(s => s.trim().length > 0)) {
+    return { ok: false, error: 'Clinician must provide approved next steps (automatic defaults cannot be labeled clinician-approved).' };
+  }
+  const hasBlockingUnresolved = summary.reassessment_findings.some(
+    f => (f.resolution_status === 'unresolved' || f.resolution_status === 'deferred') &&
+      (f.approval_impact === 'block_release' || f.severity === 'urgent_escalation')
+  );
+  if (hasBlockingUnresolved) {
+    return { ok: false, error: 'Unresolved urgent or release-blocking reassessment findings prevent patient progress report release.' };
+  }
+
+  const unsigned: Omit<AuthorizedPatientProgressReport, 'integrity_checksum'> = {
+    report_id: `pr_${patient.id}_${summary.visit_id}_${Date.now()}`,
+    patient_id: patient.id,
+    visit_id: summary.visit_id,
+    clinician_id: clinicianId.trim(),
+    clinician_name: clinicianName.trim(),
+    approved_at: new Date().toISOString(),
+    approved_next_steps_en: approvedNextStepsEn.filter(s => s.trim().length > 0),
+    approved_next_steps_bn: approvedNextStepsBn.filter(s => s.trim().length > 0),
+    progress_highlights_en: summary.calculated_facts.baseline_comparisons
+      .filter(c => c.classification === 'improving' || c.classification === 'stable')
+      .map(c => `${c.label_en}: ${c.classification}`),
+    progress_highlights_bn: summary.calculated_facts.baseline_comparisons
+      .filter(c => c.classification === 'improving' || c.classification === 'stable')
+      .map(c => `${c.label_bn}: ${c.classification === 'improving' ? 'উন্নতির পথে' : 'স্থিতিশীল'}`),
+    monitoring_instructions_en: monitoringInstructionsEn,
+    monitoring_instructions_bn: monitoringInstructionsBn,
+  };
+
+  return {
+    ok: true,
+    report: {
+      ...unsigned,
+      integrity_checksum: computeProgressReportChecksum(unsigned),
+    },
+  };
+}
+
+/**
+ * Stage I01 & I02: Clinician Draft Preview vs Authorized U21 Patient Progress Report
+ * E09: Clinician identity alone NEVER implies approval.
+ */
+export function buildR10FollowUpReports(params: {
+  patient: PatientProfile;
+  summary: FollowUpClinicalSummary;
+  authorizedPatientReport?: AuthorizedPatientProgressReport | null;
+}) {
+  const { patient, summary, authorizedPatientReport } = params;
 
   const clinicianReport = {
     report_type: 'r10_clinician_followup_report' as const,
@@ -328,9 +471,19 @@ export function buildR10FollowUpReports(params: {
     patient_name: patient.name,
     visit_id: summary.visit_id,
     generated_at: summary.generated_at,
-    approved_by: approvedBy || null,
     summary,
   };
+
+  let isValidAuthorized = false;
+  if (
+    authorizedPatientReport &&
+    authorizedPatientReport.patient_id === patient.id &&
+    authorizedPatientReport.visit_id === summary.visit_id &&
+    authorizedPatientReport.integrity_checksum
+  ) {
+    const { integrity_checksum, ...rest } = authorizedPatientReport;
+    isValidAuthorized = computeProgressReportChecksum(rest) === integrity_checksum;
+  }
 
   // U21 Patient Progress Report: strictly NO internal hypotheses, NO unapproved candidates,
   // NO raw internal safety scores, NO causal claims, NO numeric kcal/macro leakage!
@@ -340,21 +493,31 @@ export function buildR10FollowUpReports(params: {
     patient_name: patient.name,
     visit_id: summary.visit_id,
     generated_at: summary.generated_at,
-    approved_by: approvedBy || null,
-    is_approved: Boolean(approvedBy && summary.clinician_decision),
-    progress_highlights_en: summary.calculated_facts.baseline_comparisons
-      .filter(c => c.classification === 'improving' || c.classification === 'stable')
-      .map(c => `${c.label_en}: ${c.classification}`),
-    progress_highlights_bn: summary.calculated_facts.baseline_comparisons
-      .filter(c => c.classification === 'improving' || c.classification === 'stable')
-      .map(c => `${c.label_bn}: ${c.classification === 'improving' ? 'উন্নতির পথে' : 'স্থিতিশীল'}`),
+    approved_by: isValidAuthorized ? authorizedPatientReport!.clinician_name : null,
+    approved_at: isValidAuthorized ? authorizedPatientReport!.approved_at : null,
+    is_approved: isValidAuthorized,
+    release_status: isValidAuthorized ? ('RELEASED' as const) : ('DRAFT_BLOCKED' as const),
+    progress_highlights_en: isValidAuthorized
+      ? authorizedPatientReport!.progress_highlights_en
+      : [],
+    progress_highlights_bn: isValidAuthorized
+      ? authorizedPatientReport!.progress_highlights_bn
+      : [],
     implementation_barriers_reported: summary.calculated_facts.adherence_overview.diet_pct !== null
       ? [`Reported plan adherence: ${summary.calculated_facts.adherence_overview.diet_pct}%`]
       : [],
-    approved_next_steps_en: approvedBy ? clinicianApprovedNextStepsEn : ['Pending clinician sign-off for updated instructions.'],
-    approved_next_steps_bn: approvedBy ? clinicianApprovedNextStepsBn : ['চিকিৎসকের চূড়ান্ত অনুমোদন অপেক্ষমাণ।'],
-    monitoring_instructions_en: 'Continue recording meal tolerance, hydration, and any new symptoms before your next consultation.',
-    monitoring_instructions_bn: 'পরবর্তী কনসাল্টেশনের আগে খাবারের সহ্যক্ষমতা, পানি পান ও যেকোনো নতুন লক্ষণ নোট করে রাখুন।',
+    approved_next_steps_en: isValidAuthorized
+      ? authorizedPatientReport!.approved_next_steps_en
+      : ['Pending explicit clinician decision and authorization for patient release.'],
+    approved_next_steps_bn: isValidAuthorized
+      ? authorizedPatientReport!.approved_next_steps_bn
+      : ['রোগীর রিপোর্ট মুক্তির জন্য চিকিৎসকের চূড়ান্ত সিদ্ধান্ত ও অনুমোদন অপেক্ষমাণ।'],
+    monitoring_instructions_en: isValidAuthorized
+      ? authorizedPatientReport!.monitoring_instructions_en
+      : 'Draft preview only — not yet authorized for patient release.',
+    monitoring_instructions_bn: isValidAuthorized
+      ? authorizedPatientReport!.monitoring_instructions_bn
+      : 'খসড়া প্রিভিউ — এখনো রোগীর জন্য অনুমোদিত নয়।',
   };
 
   return { clinicianReport, patientReport };

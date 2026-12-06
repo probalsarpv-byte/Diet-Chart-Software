@@ -159,39 +159,63 @@ export function resolveHistoricalPrescriptionLink(
   storage: FinalApprovalStorageAdapter,
   patientId: string,
   visitId: string,
-  observationDate?: string
+  observationDate?: string,
+  priorVisitIds?: string[]
 ): HistoricalPrescriptionLink | null {
   if (!patientId || !visitId) return null;
 
-  const revisions = loadFinalPrescriptionRevisionHistory(storage, patientId, visitId)
-    .filter(r => r.integrityValid && r.snapshot);
+  const candidateVisitIds = Array.from(new Set([visitId, ...(priorVisitIds || [])].filter(Boolean)));
+  const obsEndTs = observationDate
+    ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(observationDate) ? `${observationDate}T23:59:59.999Z` : observationDate).getTime()
+    : NaN;
 
-  let matchedSnapshot: FinalPrescriptionSnapshot | null = null;
-  if (revisions.length > 0) {
-    if (observationDate) {
-      const obsTs = new Date(observationDate).getTime();
-      const priorOrSame = revisions
-        .filter(r => {
-          const appTs = new Date(r.snapshot.approved_at).getTime();
-          return Number.isFinite(obsTs) && Number.isFinite(appTs) ? appTs <= obsTs : true;
-        })
-        .sort((a, b) => new Date(b.snapshot.approved_at).getTime() - new Date(a.snapshot.approved_at).getTime());
-      matchedSnapshot = priorOrSame[0]?.snapshot || revisions[revisions.length - 1].snapshot;
+  const validCandidates: Array<{ snapshot: FinalPrescriptionSnapshot; visitId: string }> = [];
+
+  for (const cid of candidateVisitIds) {
+    const revisions = loadFinalPrescriptionRevisionHistory(storage, patientId, cid)
+      .filter(r =>
+        r.integrityValid &&
+        r.snapshot &&
+        r.snapshot.patient_id === patientId &&
+        r.snapshot.visit_id === cid
+      );
+
+    if (revisions.length > 0) {
+      for (const r of revisions) {
+        validCandidates.push({ snapshot: r.snapshot, visitId: cid });
+      }
     } else {
-      matchedSnapshot = revisions[revisions.length - 1].snapshot;
-    }
-  } else {
-    const single = loadPersistedFinalPrescriptionSnapshot(storage, patientId, visitId);
-    if (single.integrityValid && single.snapshot) {
-      matchedSnapshot = single.snapshot;
+      const single = loadPersistedFinalPrescriptionSnapshot(storage, patientId, cid);
+      if (
+        single.integrityValid &&
+        single.snapshot &&
+        single.snapshot.patient_id === patientId &&
+        single.snapshot.visit_id === cid
+      ) {
+        validCandidates.push({ snapshot: single.snapshot, visitId: cid });
+      }
     }
   }
 
-  if (!matchedSnapshot) return null;
+  if (validCandidates.length === 0) return null;
 
+  // E02: Never associate an observation with a prescription approved AFTER the observation date.
+  // Remove unsafe latest-revision fallback when no temporally applicable revision exists.
+  const applicable = validCandidates
+    .filter(c => {
+      if (!observationDate || !Number.isFinite(obsEndTs)) return true;
+      const appTs = new Date(c.snapshot.approved_at).getTime();
+      return Number.isFinite(appTs) && appTs <= obsEndTs;
+    })
+    .sort((a, b) => new Date(b.snapshot.approved_at).getTime() - new Date(a.snapshot.approved_at).getTime());
+
+  const chosen = applicable[0];
+  if (!chosen) return null;
+
+  const matchedSnapshot = chosen.snapshot;
   return {
     patient_id: patientId,
-    visit_id: visitId,
+    visit_id: chosen.visitId,
     workspace_id: matchedSnapshot.workspace_id,
     prescription_id: matchedSnapshot.prescription_id || matchedSnapshot.weekly_diet_plan?.plan_id || matchedSnapshot.flexible_prescription?.prescription_id,
     revision_id: matchedSnapshot.revision_id || matchedSnapshot.snapshot_id,
@@ -218,11 +242,14 @@ export function loadOrMigrateLongitudinalPatient(
 
   if (raw) {
     if (typeof raw !== 'object' || raw.patient_id !== patient.id || !Array.isArray(raw.observations)) {
-      return { record: createEmptyLongitudinalRecord(patient.id), corruptionDetected: true };
+      const corrupted = createEmptyLongitudinalRecord(patient.id);
+      corrupted.corruption_detected = true;
+      return { record: corrupted, corruptionDetected: true };
     }
     return {
       record: {
         ...raw,
+        corruption_detected: false,
         timeline_events: sortTimelineChronologically(raw.timeline_events || []),
       },
       corruptionDetected: false,
@@ -282,6 +309,28 @@ export function loadOrMigrateLongitudinalPatient(
 /**
  * Durably saves a patient's longitudinal record with scope check, duplicate ID protection, and read-back verification.
  */
+function canonicalRecordContentHash(rec: LongitudinalPatientRecord): string {
+  const str = JSON.stringify({
+    patient_id: rec.patient_id,
+    baseline_established: rec.baseline_established,
+    obs: rec.observations.map(o => `${o.observation_id}:${o.value_numeric ?? ''}:${o.value_text ?? ''}:${o.observation_date}`),
+    visits: rec.followup_visits.map(v => `${v.visit_id}:${v.visit_date}`),
+    exp: rec.exposures.map(e => `${e.exposure_id}:${e.diet_adherence_pct ?? ''}`),
+    q: rec.questionnaires.map(q => `${q.record_id}:${q.status}:${Object.keys(q.answers).length}`),
+    archQ: (rec.archived_questionnaires || []).map(q => `${q.record_id}:${q.status}`),
+    trig: rec.reassessment_findings.map(f => `${f.trigger_id}:${f.resolution_status}`),
+    ep: rec.therapeutic_episodes.map(e => `${e.episode_id}:${e.current_phase}:${e.historical_phases.length}`),
+    authReports: (rec.authorized_progress_reports || []).map(r => r.report_id),
+    tl: rec.timeline_events.map(t => t.event_id),
+  });
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `r10_${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 export function saveLongitudinalPatientRecord(
   record: LongitudinalPatientRecord,
   storage: FinalApprovalStorageAdapter = safeStorage
@@ -289,36 +338,105 @@ export function saveLongitudinalPatientRecord(
   if (!record?.patient_id) {
     return { ok: false, record, error: 'Missing patient_id for longitudinal persistence.' };
   }
-
-  // Duplicate observation ID guard & cross-patient guard
-  const seenObs = new Set<string>();
-  for (const obs of record.observations) {
-    if (obs.patient_id !== record.patient_id) {
-      return { ok: false, record, error: `Cross-patient observation contamination blocked (${obs.patient_id} !== ${record.patient_id}).` };
-    }
-    if (seenObs.has(obs.observation_id)) {
-      return { ok: false, record, error: `Duplicate observation_id detected: ${obs.observation_id}` };
-    }
-    seenObs.add(obs.observation_id);
+  if (record.corruption_detected) {
+    return {
+      ok: false,
+      record,
+      error: 'Corrupted longitudinal storage record detected; refusing to overwrite existing data.',
+    };
   }
 
-  for (const v of record.followup_visits) {
-    if (v.patient_id !== record.patient_id) {
-      return { ok: false, record, error: `Cross-patient follow-up visit blocked (${v.patient_id}).` };
+  const checkUniqueAndScope = <T extends { patient_id: string }>(
+    items: T[],
+    idGetter: (item: T) => string,
+    label: string
+  ): string | null => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (item.patient_id !== record.patient_id) {
+        return `Cross-patient ${label} contamination blocked (${item.patient_id} !== ${record.patient_id}).`;
+      }
+      const id = idGetter(item);
+      if (!id) return `Missing ${label} identifier.`;
+      if (seen.has(id)) return `Duplicate ${label} ID detected: ${id}`;
+      seen.add(id);
+    }
+    return null;
+  };
+
+  const errMsg =
+    checkUniqueAndScope(record.observations, o => o.observation_id, 'observation') ||
+    checkUniqueAndScope(record.followup_visits, v => v.visit_id, 'followup_visit') ||
+    checkUniqueAndScope(record.exposures, e => e.exposure_id, 'exposure') ||
+    checkUniqueAndScope(record.questionnaires, q => q.record_id, 'questionnaire') ||
+    checkUniqueAndScope(record.responses, r => r.record_id, 'response') ||
+    checkUniqueAndScope(record.reassessment_findings, f => `${f.trigger_id}:${f.visit_id}`, 'reassessment_finding') ||
+    checkUniqueAndScope(record.therapeutic_episodes, e => e.episode_id, 'therapeutic_episode') ||
+    checkUniqueAndScope(record.timeline_events, t => t.event_id, 'timeline_event') ||
+    checkUniqueAndScope(record.authorized_progress_reports || [], r => r.report_id, 'authorized_progress_report');
+
+  if (errMsg) {
+    return { ok: false, record, error: errMsg };
+  }
+
+  const key = getR10LongitudinalStorageKey(record.patient_id);
+  const previousStored = storage.getItem<LongitudinalPatientRecord>(key);
+  if (previousStored) {
+    if (
+      typeof previousStored !== 'object' ||
+      previousStored.patient_id !== record.patient_id ||
+      !Array.isArray(previousStored.observations)
+    ) {
+      return {
+        ok: false,
+        record,
+        error: 'Existing storage record is corrupted; refusing to overwrite corrupted data.',
+      };
+    }
+    if (previousStored.updated_at && record.updated_at && previousStored.updated_at > record.updated_at) {
+      return {
+        ok: false,
+        record: previousStored,
+        error: 'Stale longitudinal record cannot overwrite a newer verified save.',
+      };
     }
   }
 
   const nextRecord: LongitudinalPatientRecord = {
     ...record,
+    corruption_detected: false,
     timeline_events: sortTimelineChronologically(record.timeline_events),
     updated_at: new Date().toISOString(),
   };
+  const expectedHash = canonicalRecordContentHash(nextRecord);
 
-  const key = getR10LongitudinalStorageKey(record.patient_id);
+  const rollbackToPrevious = (): boolean => {
+    if (previousStored) {
+      const ok = storage.setItem(key, previousStored);
+      const rb = ok ? storage.getItem<LongitudinalPatientRecord>(key) : null;
+      return Boolean(ok && rb && canonicalRecordContentHash(rb) === canonicalRecordContentHash(previousStored));
+    }
+    storage.removeItem?.(key);
+    return storage.getItem(key) === null;
+  };
+
   const wrote = storage.setItem(key, nextRecord);
   const readBack = wrote ? storage.getItem<LongitudinalPatientRecord>(key) : null;
-  if (!wrote || !readBack || readBack.patient_id !== record.patient_id || readBack.updated_at !== nextRecord.updated_at) {
-    return { ok: false, record, error: 'Storage write-verify failed while persisting longitudinal patient record.' };
+  if (
+    !wrote ||
+    !readBack ||
+    readBack.patient_id !== record.patient_id ||
+    readBack.updated_at !== nextRecord.updated_at ||
+    canonicalRecordContentHash(readBack) !== expectedHash
+  ) {
+    const rbOk = rollbackToPrevious();
+    return {
+      ok: false,
+      record: previousStored || record,
+      error: rbOk
+        ? 'Storage write-verify failed; rolled back cleanly to previous verified longitudinal state.'
+        : 'Storage write-verify and rollback failed while persisting longitudinal patient record.',
+    };
   }
 
   return { ok: true, record: readBack };

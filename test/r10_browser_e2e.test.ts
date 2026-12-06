@@ -53,7 +53,16 @@ async function run() {
 
   const port = 4596;
   const server = await createStaticServer(port);
-  const browser = await chromium.launch({ headless: true });
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: 'chrome', headless: true });
+  } catch {
+    try {
+      browser = await chromium.launch({ channel: 'msedge', headless: true });
+    } catch {
+      browser = await chromium.launch({ headless: true });
+    }
+  }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
 
@@ -108,15 +117,24 @@ async function run() {
     const qStatusFin = await page.locator('[data-testid="r10-questionnaire-status"]').innerText();
     check(qStatusFin.includes('finalized'), `U22 Questionnaire finalized cleanly (${qStatusFin})`);
 
-    // U15: Record Weight + Fasting Glucose + Exposure
+    // E03: Re-initializing a finalized questionnaire must be blocked
+    await page.locator('[data-testid="r10-btn-init-questionnaire"]').click();
+    await page.waitForTimeout(250);
+    const qOverwriteBanner = await page.locator('[data-testid="r10-status-banner"]').innerText();
+    check(qOverwriteBanner.length > 0, `E03 Finalized questionnaire overwrite blocked (${qOverwriteBanner})`);
+
+    // U15: Record Weight + Fasting Glucose + Exposure (E01: adherence starts blank, not 80/90)
     await page.locator('[data-testid="r10-tab-response_exposure"]').click();
     await page.waitForTimeout(250);
+    const initDietAdh = await page.locator('[data-testid="r10-input-diet-adh"]').inputValue();
+    const initMedAdh = await page.locator('[data-testid="r10-input-med-adh"]').inputValue();
+    check(initDietAdh === '' && initMedAdh === '', `E01 Adherence inputs start empty without fabricated defaults (diet="${initDietAdh}", med="${initMedAdh}")`);
     await page.locator('[data-testid="r10-input-weight"]').fill('69.5');
     await page.locator('[data-testid="r10-input-fbg"]').fill('118');
     await page.locator('[data-testid="r10-btn-save-observations"]').click();
     await page.waitForTimeout(350);
 
-    // U16: Start Therapeutic Episode & authorize phase transition
+    // U16: Start Therapeutic Episode & authorize phase transition (E07: requires clinical justification)
     await page.locator('[data-testid="r10-tab-phases"]').click();
     await page.waitForTimeout(250);
     await page.locator('[data-testid="r10-btn-create-episode"]').click();
@@ -124,13 +142,26 @@ async function run() {
     const epAuthorizeBtn = page.locator('[data-testid^="r10-btn-authorize-phase-"]').first();
     check((await epAuthorizeBtn.count()) > 0, 'U16 Therapeutic episode created with clinician authorization button');
     await epAuthorizeBtn.click();
+    await page.waitForTimeout(250);
+    const phaseBeforeJust = await page.locator('[data-testid^="r10-ep-phase-"]').first().innerText();
+    check(!phaseBeforeJust.includes('therapeutic_progression'), `E07 Phase transition blocked without clinical justification (${phaseBeforeJust})`);
+    await page.locator('[data-testid^="r10-input-phase-justification-"]').first().fill('Clinician verified metabolic tolerance for progression');
+    await epAuthorizeBtn.click();
     await page.waitForTimeout(300);
     const epPhaseTxt = await page.locator('[data-testid^="r10-ep-phase-"]').first().innerText();
     check(epPhaseTxt.includes('therapeutic_progression'), `U16 Clinician authorized phase transition persisted (${epPhaseTxt})`);
 
-    // U17 & Reports Preview
+    // U17 & Reports Preview (E09: DRAFT_BLOCKED until explicit clinician authorization)
     await page.locator('[data-testid="r10-tab-reports_revisions"]').click();
     await page.waitForTimeout(250);
+    const badgeBefore = await page.locator('[data-testid="r10-progress-release-badge"]').innerText();
+    check(badgeBefore.includes('DRAFT_BLOCKED'), `E09 Patient Progress Report starts DRAFT_BLOCKED (${badgeBefore})`);
+    await page.locator('[data-testid="r10-input-decision-note"]').fill('Continue therapeutic meal plan and monitor morning glucose');
+    await page.locator('[data-testid="r10-input-approved-next-steps"]').fill('Maintain regular hydration\nRecord 3-day fasting glucose');
+    await page.locator('[data-testid="r10-btn-authorize-progress-report"]').click();
+    await page.waitForTimeout(300);
+    const badgeAfter = await page.locator('[data-testid="r10-progress-release-badge"]').innerText();
+    check(badgeAfter.includes('RELEASED'), `E09 Clinician authorized Patient Progress Report released (${badgeAfter})`);
     const ptProgTxt = await page.locator('[data-testid="r10-patient-progress-preview"]').innerText();
     check(!/\bkcal\b/i.test(ptProgTxt), 'U21 Privacy: Patient Progress Report leaks 0 kcal');
 
