@@ -113,7 +113,7 @@ export function runPrecisionOptimization(
     });
   }
 
-  onProgress?.(25, 'Scoring canonical 397-food corpus');
+  onProgress?.(25, 'Scoring canonical food corpus');
   const scored = scoreAllFoodCandidates({ contract, compiled, patient, r9Config, foods });
 
   // Immediate proven infeasibility BEFORE search (e.g. protein_min > protein_max, NPO, locked unsafe food)

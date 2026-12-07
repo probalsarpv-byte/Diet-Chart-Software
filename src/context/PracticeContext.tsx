@@ -2553,7 +2553,7 @@ function createTypedPlanningContextFallback(
           const updatedItems = meal.items.map(item => {
             if (item.id !== itemId) return item;
             const food = foodMap.get(item.food_id);
-            const ratio = food ? food.raw_to_cooked_ratio : 1;
+            const ratio = food?.raw_to_cooked_ratio || 1;
             const per100 = food ? food.per_100g : {
               kcal: (item.kcal / (item.raw_weight_g || 100)) * 100,
               protein_g: (item.protein_g / (item.raw_weight_g || 100)) * 100,
@@ -2665,7 +2665,7 @@ function createTypedPlanningContextFallback(
     }
 
     const rawG = Math.round(alt.raw_weight_g);
-    const cookedG = Math.round(rawG * food.raw_to_cooked_ratio);
+    const cookedG = Math.round(rawG * (food.raw_to_cooked_ratio || 1));
     const display = getCookedDisplay(food, rawG, cookedG);
     const mult = rawG / 100;
     const replacementItem: DietChartMealItem = {
@@ -2847,7 +2847,7 @@ function createTypedPlanningContextFallback(
       return;
     }
 
-    const cookedG = Math.round(rawGrams * food.raw_to_cooked_ratio);
+    const cookedG = Math.round(rawGrams * (food.raw_to_cooked_ratio || 1));
     const display = getCookedDisplay(food, rawGrams, cookedG);
     const mult = rawGrams / 100;
     const status: 'GREEN' | 'YELLOW' = trafficLight.green.some(g => g.id === foodId) ? 'GREEN' : 'YELLOW';
@@ -3799,7 +3799,7 @@ function createTypedPlanningContextFallback(
       const updatedItems = meal.items.map(item => {
         if (item.id !== itemId) return item;
         const food = foodMap.get(item.food_id);
-        const ratio = food ? food.raw_to_cooked_ratio : 1;
+        const ratio = food?.raw_to_cooked_ratio || 1;
         const per100 = food ? food.per_100g : {
           kcal: (item.kcal / (item.raw_weight_g || 100)) * 100,
           protein_g: (item.protein_g / (item.raw_weight_g || 100)) * 100,
@@ -4603,7 +4603,7 @@ function createTypedPlanningContextFallback(
       const updatedItems = meal.items.map(item => {
         if (item.id !== itemId || item.is_recipe_item || item.recipe_reference) return item;
         const rawG = alt.raw_weight_g;
-        const cookedG = Math.round(rawG * food.raw_to_cooked_ratio);
+        const cookedG = Math.round(rawG * (food.raw_to_cooked_ratio || 1));
         const display = getCookedDisplay(food, rawG, cookedG);
         const mult = rawG / 100;
         return {
@@ -4689,7 +4689,7 @@ function createTypedPlanningContextFallback(
       return;
     }
 
-    const cookedG = Math.round(rawGrams * food.raw_to_cooked_ratio);
+    const cookedG = Math.round(rawGrams * (food.raw_to_cooked_ratio || 1));
     const display = getCookedDisplay(food, rawGrams, cookedG);
     const mult = rawGrams / 100;
     const status: 'GREEN' | 'YELLOW' = trafficLight.green.some(g => g.id === foodId) ? 'GREEN' : 'YELLOW';

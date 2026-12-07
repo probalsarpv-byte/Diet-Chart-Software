@@ -37,6 +37,9 @@ export type GlycemicLoad = 'low' | 'medium' | 'high';
 export interface FoodItem {
   id: string;
   code?: string;
+  central_source_code?: string;
+  source_id?: string;
+  source_record_id?: string;
   name_bn: string;
   name_en: string;
   category: FoodCategory;
@@ -63,6 +66,8 @@ export interface FoodItem {
     fiber_g: number | null;
     water_g?: number | null;
     ash_g?: number | null;
+    total_carb_g?: number | null;
+    crude_fibre_g?: number | null;
   };
   micronutrients?: {
     calcium_mg?: number | null;
@@ -76,6 +81,8 @@ export interface FoodItem {
     selenium_mcg?: number | null;
     iodine_mcg?: number | null;
     vitamin_a_mcg?: number | null;
+    retinol_mcg?: number | null;
+    beta_carotene_mcg?: number | null;
     vitamin_d_mcg?: number | null;
     vitamin_e_mg?: number | null;
     vitamin_k_mcg?: number | null;
@@ -86,15 +93,21 @@ export interface FoodItem {
     folate_mcg?: number | null;
     vitamin_b12_mcg?: number | null;
     vitamin_c_mg?: number | null;
+    choline_mg?: number | null;
+    manganese_mg?: number | null;
+    pantothenic_acid_mg?: number | null;
   };
-  raw_to_cooked_ratio: number;
-  glycemic_load: GlycemicLoad;
+  raw_vs_cooked_state?: 'raw' | 'cooked' | 'processed' | 'dry' | 'unknown';
+  raw_to_cooked_ratio?: number | null;
+  glycemic_load?: GlycemicLoad | null;
   estimated_gi?: number | null;
-  pral_score: number;
+  pral_score?: number | null;
   tags: string[];
   prep_note_bn: string;
   prep_note_en: string;
   edible_portion_factor?: number | null;
+  edible_portion_provenance?: string | null;
+  review_status?: 'verified_legacy' | 'central_reviewed' | 'unreviewed_import' | 'flagged_for_review';
   scientific_name?: string;
   source_reference?: string;
   nutrient_provenance?: {

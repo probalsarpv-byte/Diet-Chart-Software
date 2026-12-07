@@ -1,0 +1,4940 @@
+{
+  "f_01_0001": {
+    "central_source_code": "01_0001",
+    "top_level": {
+      "energy_kj": 1360
+    },
+    "annex": {}
+  },
+  "f_01_0002": {
+    "central_source_code": "01_0002",
+    "top_level": {
+      "energy_kj": 1140
+    },
+    "annex": {}
+  },
+  "f_01_0003": {
+    "central_source_code": "01_0003",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.24,
+      "niacin_only_mg": 3.9,
+      "energy_kj": 1150
+    },
+    "annex": {}
+  },
+  "f_01_0004": {
+    "central_source_code": "01_0004",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.42,
+      "energy_kj": 1500
+    },
+    "annex": {}
+  },
+  "f_01_0005": {
+    "central_source_code": "01_0005",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.49,
+      "energy_kj": 1450
+    },
+    "annex": {}
+  },
+  "f_01_0006": {
+    "central_source_code": "01_0006",
+    "top_level": {
+      "beta_carotene_only_mcg": 60,
+      "alpha_tocopherol_mg": 0.05,
+      "niacin_only_mg": 3.2,
+      "energy_kj": 1450
+    },
+    "annex": {}
+  },
+  "f_01_0007": {
+    "central_source_code": "01_0007",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.05,
+      "energy_kj": 1440
+    },
+    "annex": {}
+  },
+  "f_01_0008": {
+    "central_source_code": "01_0008",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.05,
+      "niacin_only_mg": 2.3,
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_01_0009": {
+    "central_source_code": "01_0009",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.2,
+      "energy_kj": 1380
+    },
+    "annex": {}
+  },
+  "f_01_0010": {
+    "central_source_code": "01_0010",
+    "top_level": {
+      "niacin_only_mg": 4,
+      "energy_kj": 1510
+    },
+    "annex": {}
+  },
+  "f_01_0011": {
+    "central_source_code": "01_0011",
+    "top_level": {
+      "niacin_only_mg": 1.2,
+      "energy_kj": 444
+    },
+    "annex": {}
+  },
+  "f_01_0012": {
+    "central_source_code": "01_0012",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.11,
+      "energy_kj": 1454
+    },
+    "annex": {}
+  },
+  "f_01_0013": {
+    "central_source_code": "01_0013",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.07,
+      "niacin_only_mg": 0.8,
+      "energy_kj": 1460
+    },
+    "annex": {}
+  },
+  "f_01_0014": {
+    "central_source_code": "01_0014",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.08,
+      "niacin_only_mg": 1.8,
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_01_0015": {
+    "central_source_code": "01_0015",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.11,
+      "niacin_only_mg": 1.7,
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_01_0016": {
+    "central_source_code": "01_0016",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.04,
+      "niacin_only_mg": 0.6,
+      "energy_kj": 1460
+    },
+    "annex": {}
+  },
+  "f_01_0017": {
+    "central_source_code": "01_0017",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.08,
+      "niacin_only_mg": 1.8,
+      "energy_kj": 1480
+    },
+    "annex": {}
+  },
+  "f_01_0018": {
+    "central_source_code": "01_0018",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.08,
+      "niacin_only_mg": 1.2,
+      "energy_kj": 1480
+    },
+    "annex": {}
+  },
+  "f_01_0019": {
+    "central_source_code": "01_0019",
+    "top_level": {
+      "alpha_tocopherol_mg": 4.92,
+      "energy_kj": 1660
+    },
+    "annex": {}
+  },
+  "f_01_0020": {
+    "central_source_code": "01_0020",
+    "top_level": {
+      "niacin_only_mg": 5,
+      "energy_kj": 1480
+    },
+    "annex": {}
+  },
+  "f_01_0021": {
+    "central_source_code": "01_0021",
+    "top_level": {
+      "energy_kj": 1480
+    },
+    "annex": {}
+  },
+  "f_01_0022": {
+    "central_source_code": "01_0022",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.1,
+      "niacin_only_mg": 3.5,
+      "energy_kj": 1620
+    },
+    "annex": {}
+  },
+  "f_01_0023": {
+    "central_source_code": "01_0023",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.1,
+      "niacin_only_mg": 3.5,
+      "energy_kj": 1540
+    },
+    "annex": {}
+  },
+  "f_01_0024": {
+    "central_source_code": "01_0024",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.11,
+      "energy_kj": 1460
+    },
+    "annex": {}
+  },
+  "f_01_0025": {
+    "central_source_code": "01_0025",
+    "top_level": {
+      "energy_kj": 1460
+    },
+    "annex": {}
+  },
+  "f_01_0026": {
+    "central_source_code": "01_0026",
+    "top_level": {
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_01_0027": {
+    "central_source_code": "01_0027",
+    "top_level": {
+      "niacin_only_mg": 2.9,
+      "energy_kj": 1480
+    },
+    "annex": {}
+  },
+  "f_01_0028": {
+    "central_source_code": "01_0028",
+    "top_level": {
+      "energy_kj": 621
+    },
+    "annex": {}
+  },
+  "f_01_0029": {
+    "central_source_code": "01_0029",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.11,
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_01_0030": {
+    "central_source_code": "01_0030",
+    "top_level": {
+      "energy_kj": 1410
+    },
+    "annex": {}
+  },
+  "f_01_0031": {
+    "central_source_code": "01_0031",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.43,
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_01_0032": {
+    "central_source_code": "01_0032",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.06,
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_01_0033": {
+    "central_source_code": "01_0033",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.9,
+      "niacin_only_mg": 5.5,
+      "energy_kj": 1450
+    },
+    "annex": {}
+  },
+  "f_01_0034": {
+    "central_source_code": "01_0034",
+    "top_level": {
+      "niacin_only_mg": 1,
+      "energy_kj": 1450
+    },
+    "annex": {}
+  },
+  "f_01_0035": {
+    "central_source_code": "01_0035",
+    "top_level": {
+      "beta_carotene_only_mcg": 27,
+      "alpha_tocopherol_mg": 0.13,
+      "niacin_only_mg": 0.3,
+      "energy_kj": 683
+    },
+    "annex": {}
+  },
+  "f_01_0036": {
+    "central_source_code": "01_0036",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.1,
+      "niacin_only_mg": 0.3,
+      "energy_kj": 539
+    },
+    "annex": {}
+  },
+  "f_01_0037": {
+    "central_source_code": "01_0037",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.04,
+      "energy_kj": 464
+    },
+    "annex": {}
+  },
+  "f_01_0038": {
+    "central_source_code": "01_0038",
+    "top_level": {
+      "energy_kj": 473
+    },
+    "annex": {}
+  },
+  "f_01_0039": {
+    "central_source_code": "01_0039",
+    "top_level": {
+      "energy_kj": 475
+    },
+    "annex": {}
+  },
+  "f_01_0040": {
+    "central_source_code": "01_0040",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.04,
+      "energy_kj": 467
+    },
+    "annex": {}
+  },
+  "f_01_0041": {
+    "central_source_code": "01_0041",
+    "top_level": {
+      "energy_kj": 469
+    },
+    "annex": {}
+  },
+  "f_01_0042": {
+    "central_source_code": "01_0042",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.3,
+      "niacin_only_mg": 1.3,
+      "energy_kj": 1040
+    },
+    "annex": {}
+  },
+  "f_01_0043": {
+    "central_source_code": "01_0043",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.05,
+      "energy_kj": 640
+    },
+    "annex": {}
+  },
+  "f_02_0001": {
+    "central_source_code": "02_0001",
+    "top_level": {
+      "niacin_only_mg": 2.4,
+      "energy_kj": 1580
+    },
+    "annex": {}
+  },
+  "f_02_0002": {
+    "central_source_code": "02_0002",
+    "top_level": {
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_02_0003": {
+    "central_source_code": "02_0003",
+    "top_level": {
+      "energy_kj": 1340
+    },
+    "annex": {}
+  },
+  "f_02_0004": {
+    "central_source_code": "02_0004",
+    "top_level": {
+      "niacin_only_mg": 2,
+      "energy_kj": 1490
+    },
+    "annex": {}
+  },
+  "f_02_0005": {
+    "central_source_code": "02_0005",
+    "top_level": {
+      "energy_kj": 1490
+    },
+    "annex": {}
+  },
+  "f_02_0006": {
+    "central_source_code": "02_0006",
+    "top_level": {
+      "energy_kj": 1340
+    },
+    "annex": {}
+  },
+  "f_02_0007": {
+    "central_source_code": "02_0007",
+    "top_level": {
+      "beta_carotene_only_mcg": 60,
+      "niacin_only_mg": 2.9,
+      "energy_kj": 1490
+    },
+    "annex": {}
+  },
+  "f_02_0008": {
+    "central_source_code": "02_0008",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.37,
+      "energy_kj": 1340
+    },
+    "annex": {}
+  },
+  "f_02_0009": {
+    "central_source_code": "02_0009",
+    "top_level": {
+      "energy_kj": 1380
+    },
+    "annex": {}
+  },
+  "f_02_0010": {
+    "central_source_code": "02_0010",
+    "top_level": {
+      "niacin_only_mg": 2.9,
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_02_0011": {
+    "central_source_code": "02_0011",
+    "top_level": {
+      "energy_kj": 1770
+    },
+    "annex": {}
+  },
+  "f_02_0012": {
+    "central_source_code": "02_0012",
+    "top_level": {
+      "energy_kj": 766
+    },
+    "annex": {}
+  },
+  "f_02_0013": {
+    "central_source_code": "02_0013",
+    "top_level": {
+      "energy_kj": 685
+    },
+    "annex": {}
+  },
+  "f_02_0014": {
+    "central_source_code": "02_0014",
+    "top_level": {
+      "beta_carotene_only_mcg": 24,
+      "niacin_only_mg": 0.8,
+      "energy_kj": 602
+    },
+    "annex": {}
+  },
+  "f_02_0015": {
+    "central_source_code": "02_0015",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.16,
+      "energy_kj": 657
+    },
+    "annex": {}
+  },
+  "f_02_0016": {
+    "central_source_code": "02_0016",
+    "top_level": {
+      "energy_kj": 718
+    },
+    "annex": {}
+  },
+  "f_03_0001": {
+    "central_source_code": "03_0001",
+    "top_level": {
+      "beta_carotene_only_mcg": 306,
+      "energy_kj": 91
+    },
+    "annex": {}
+  },
+  "f_03_0002": {
+    "central_source_code": "03_0002",
+    "top_level": {
+      "energy_kj": 228
+    },
+    "annex": {}
+  },
+  "f_03_0003": {
+    "central_source_code": "03_0003",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.51,
+      "niacin_only_mg": 0.5,
+      "energy_kj": 122
+    },
+    "annex": {}
+  },
+  "f_03_0004": {
+    "central_source_code": "03_0004",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.08,
+      "energy_kj": 194
+    },
+    "annex": {}
+  },
+  "f_03_0005": {
+    "central_source_code": "03_0005",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.1,
+      "energy_kj": 100
+    },
+    "annex": {}
+  },
+  "f_03_0006": {
+    "central_source_code": "03_0006",
+    "top_level": {
+      "energy_kj": 209
+    },
+    "annex": {}
+  },
+  "f_03_0007": {
+    "central_source_code": "03_0007",
+    "top_level": {
+      "energy_kj": 101
+    },
+    "annex": {}
+  },
+  "f_03_0008": {
+    "central_source_code": "03_0008",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.55,
+      "energy_kj": 147
+    },
+    "annex": {}
+  },
+  "f_03_0009": {
+    "central_source_code": "03_0009",
+    "top_level": {
+      "energy_kj": 113
+    },
+    "annex": {}
+  },
+  "f_03_0010": {
+    "central_source_code": "03_0010",
+    "top_level": {
+      "beta_carotene_only_mcg": 115,
+      "alpha_tocopherol_mg": 0.29,
+      "energy_kj": 189
+    },
+    "annex": {}
+  },
+  "f_03_0011": {
+    "central_source_code": "03_0011",
+    "top_level": {
+      "beta_carotene_only_mcg": 101,
+      "energy_kj": 160
+    },
+    "annex": {}
+  },
+  "f_03_0012": {
+    "central_source_code": "03_0012",
+    "top_level": {
+      "energy_kj": 72
+    },
+    "annex": {}
+  },
+  "f_03_0013": {
+    "central_source_code": "03_0013",
+    "top_level": {
+      "beta_carotene_only_mcg": 311,
+      "niacin_only_mg": 0.6,
+      "energy_kj": 181
+    },
+    "annex": {}
+  },
+  "f_03_0014": {
+    "central_source_code": "03_0014",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.08,
+      "energy_kj": 623
+    },
+    "annex": {}
+  },
+  "f_03_0015": {
+    "central_source_code": "03_0015",
+    "top_level": {
+      "energy_kj": 41
+    },
+    "annex": {}
+  },
+  "f_03_0016": {
+    "central_source_code": "03_0016",
+    "top_level": {
+      "energy_kj": 129
+    },
+    "annex": {}
+  },
+  "f_03_0017": {
+    "central_source_code": "03_0017",
+    "top_level": {
+      "energy_kj": 142
+    },
+    "annex": {}
+  },
+  "f_03_0018": {
+    "central_source_code": "03_0018",
+    "top_level": {
+      "beta_carotene_only_mcg": 65,
+      "niacin_only_mg": 0.8,
+      "energy_kj": 102
+    },
+    "annex": {}
+  },
+  "f_03_0019": {
+    "central_source_code": "03_0019",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.1,
+      "energy_kj": 121
+    },
+    "annex": {}
+  },
+  "f_03_0020": {
+    "central_source_code": "03_0020",
+    "top_level": {
+      "niacin_only_mg": 0.8,
+      "energy_kj": 103
+    },
+    "annex": {}
+  },
+  "f_03_0021": {
+    "central_source_code": "03_0021",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.1,
+      "niacin_only_mg": 0.2,
+      "energy_kj": 102
+    },
+    "annex": {}
+  },
+  "f_03_0022": {
+    "central_source_code": "03_0022",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.23,
+      "energy_kj": 259
+    },
+    "annex": {}
+  },
+  "f_03_0023": {
+    "central_source_code": "03_0023",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.27,
+      "energy_kj": 164
+    },
+    "annex": {}
+  },
+  "f_03_0024": {
+    "central_source_code": "03_0024",
+    "top_level": {
+      "beta_carotene_only_mcg": 23,
+      "alpha_tocopherol_mg": 0.02,
+      "energy_kj": 249
+    },
+    "annex": {}
+  },
+  "f_03_0025": {
+    "central_source_code": "03_0025",
+    "top_level": {
+      "beta_carotene_only_mcg": 7,
+      "niacin_only_mg": 0.2,
+      "energy_kj": 125
+    },
+    "annex": {}
+  },
+  "f_03_0026": {
+    "central_source_code": "03_0026",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.13,
+      "energy_kj": 384
+    },
+    "annex": {}
+  },
+  "f_03_0027": {
+    "central_source_code": "03_0027",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.14,
+      "energy_kj": 327
+    },
+    "annex": {}
+  },
+  "f_03_0028": {
+    "central_source_code": "03_0028",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.06,
+      "energy_kj": 77
+    },
+    "annex": {}
+  },
+  "f_03_0029": {
+    "central_source_code": "03_0029",
+    "top_level": {
+      "energy_kj": 74
+    },
+    "annex": {}
+  },
+  "f_03_0030": {
+    "central_source_code": "03_0030",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.38,
+      "energy_kj": 96
+    },
+    "annex": {}
+  },
+  "f_03_0031": {
+    "central_source_code": "03_0031",
+    "top_level": {
+      "beta_carotene_only_mcg": 104,
+      "alpha_tocopherol_mg": 0.54,
+      "energy_kj": 66
+    },
+    "annex": {}
+  },
+  "f_03_0032": {
+    "central_source_code": "03_0032",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.03,
+      "energy_kj": 110
+    },
+    "annex": {}
+  },
+  "f_03_0033": {
+    "central_source_code": "03_0033",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.11,
+      "energy_kj": 109
+    },
+    "annex": {}
+  },
+  "f_03_0034": {
+    "central_source_code": "03_0034",
+    "top_level": {
+      "energy_kj": 115
+    },
+    "annex": {}
+  },
+  "f_03_0035": {
+    "central_source_code": "03_0035",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.68,
+      "energy_kj": 181
+    },
+    "annex": {}
+  },
+  "f_03_0036": {
+    "central_source_code": "03_0036",
+    "top_level": {
+      "energy_kj": 119
+    },
+    "annex": {}
+  },
+  "f_03_0037": {
+    "central_source_code": "03_0037",
+    "top_level": {
+      "beta_carotene_only_mcg": 101,
+      "energy_kj": 167
+    },
+    "annex": {}
+  },
+  "f_03_0038": {
+    "central_source_code": "03_0038",
+    "top_level": {
+      "beta_carotene_only_mcg": 70,
+      "niacin_only_mg": 0.6,
+      "energy_kj": 116
+    },
+    "annex": {}
+  },
+  "f_03_0039": {
+    "central_source_code": "03_0039",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 294
+    },
+    "annex": {}
+  },
+  "f_03_0040": {
+    "central_source_code": "03_0040",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.21,
+      "energy_kj": 134
+    },
+    "annex": {}
+  },
+  "f_03_0041": {
+    "central_source_code": "03_0041",
+    "top_level": {
+      "beta_carotene_only_mcg": 7,
+      "niacin_only_mg": 0.1,
+      "energy_kj": 134
+    },
+    "annex": {}
+  },
+  "f_03_0042": {
+    "central_source_code": "03_0042",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.13,
+      "energy_kj": 320
+    },
+    "annex": {}
+  },
+  "f_03_0043": {
+    "central_source_code": "03_0043",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.61,
+      "energy_kj": 120
+    },
+    "annex": {}
+  },
+  "f_03_0044": {
+    "central_source_code": "03_0044",
+    "top_level": {
+      "energy_kj": 99
+    },
+    "annex": {}
+  },
+  "f_03_0045": {
+    "central_source_code": "03_0045",
+    "top_level": {
+      "beta_carotene_only_mcg": 187,
+      "alpha_tocopherol_mg": 0.98,
+      "energy_kj": 124
+    },
+    "annex": {}
+  },
+  "f_03_0046": {
+    "central_source_code": "03_0046",
+    "top_level": {
+      "beta_carotene_only_mcg": 299,
+      "alpha_tocopherol_mg": 0.81,
+      "niacin_only_mg": 1.5,
+      "energy_kj": 526
+    },
+    "annex": {}
+  },
+  "f_03_0047": {
+    "central_source_code": "03_0047",
+    "top_level": {
+      "energy_kj": 147
+    },
+    "annex": {}
+  },
+  "f_03_0048": {
+    "central_source_code": "03_0048",
+    "top_level": {
+      "beta_carotene_only_mcg": 305,
+      "alpha_tocopherol_mg": 0.31,
+      "niacin_only_mg": 0.6,
+      "energy_kj": 540
+    },
+    "annex": {}
+  },
+  "f_04_0001": {
+    "central_source_code": "04_0001",
+    "top_level": {
+      "beta_carotene_only_mcg": 15400,
+      "energy_kj": 370
+    },
+    "annex": {}
+  },
+  "f_04_0002": {
+    "central_source_code": "04_0002",
+    "top_level": {
+      "beta_carotene_only_mcg": 5700,
+      "energy_kj": 240
+    },
+    "annex": {}
+  },
+  "f_04_0003": {
+    "central_source_code": "04_0003",
+    "top_level": {
+      "beta_carotene_only_mcg": 10900,
+      "energy_kj": 214
+    },
+    "annex": {}
+  },
+  "f_04_0004": {
+    "central_source_code": "04_0004",
+    "top_level": {
+      "energy_kj": 131
+    },
+    "annex": {}
+  },
+  "f_04_0005": {
+    "central_source_code": "04_0005",
+    "top_level": {
+      "energy_kj": 104
+    },
+    "annex": {}
+  },
+  "f_04_0006": {
+    "central_source_code": "04_0006",
+    "top_level": {
+      "beta_carotene_only_mcg": 2600,
+      "niacin_only_mg": 1.6,
+      "energy_kj": 194
+    },
+    "annex": {}
+  },
+  "f_04_0007": {
+    "central_source_code": "04_0007",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.5,
+      "energy_kj": 129
+    },
+    "annex": {}
+  },
+  "f_04_0008": {
+    "central_source_code": "04_0008",
+    "top_level": {
+      "beta_carotene_only_mcg": 3810,
+      "energy_kj": 94
+    },
+    "annex": {}
+  },
+  "f_04_0009": {
+    "central_source_code": "04_0009",
+    "top_level": {
+      "beta_carotene_only_mcg": 4280,
+      "niacin_only_mg": 1.4,
+      "energy_kj": 231
+    },
+    "annex": {}
+  },
+  "f_04_0010": {
+    "central_source_code": "04_0010",
+    "top_level": {
+      "beta_carotene_only_mcg": 2370,
+      "energy_kj": 109
+    },
+    "annex": {}
+  },
+  "f_04_0011": {
+    "central_source_code": "04_0011",
+    "top_level": {
+      "beta_carotene_only_mcg": 467,
+      "energy_kj": 179
+    },
+    "annex": {}
+  },
+  "f_04_0012": {
+    "central_source_code": "04_0012",
+    "top_level": {
+      "beta_carotene_only_mcg": 4270,
+      "niacin_only_mg": 1.1,
+      "energy_kj": 259
+    },
+    "annex": {}
+  },
+  "f_04_0013": {
+    "central_source_code": "04_0013",
+    "top_level": {
+      "alpha_tocopherol_mg": 3.36,
+      "energy_kj": 261
+    },
+    "annex": {}
+  },
+  "f_04_0014": {
+    "central_source_code": "04_0014",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.02,
+      "energy_kj": 212
+    },
+    "annex": {}
+  },
+  "f_04_0015": {
+    "central_source_code": "04_0015",
+    "top_level": {
+      "niacin_only_mg": 1.6,
+      "energy_kj": 141
+    },
+    "annex": {}
+  },
+  "f_04_0016": {
+    "central_source_code": "04_0016",
+    "top_level": {
+      "energy_kj": 137
+    },
+    "annex": {}
+  },
+  "f_04_0017": {
+    "central_source_code": "04_0017",
+    "top_level": {
+      "energy_kj": 300
+    },
+    "annex": {}
+  },
+  "f_04_0018": {
+    "central_source_code": "04_0018",
+    "top_level": {
+      "energy_kj": 287
+    },
+    "annex": {}
+  },
+  "f_04_0019": {
+    "central_source_code": "04_0019",
+    "top_level": {
+      "energy_kj": 210
+    },
+    "annex": {}
+  },
+  "f_04_0020": {
+    "central_source_code": "04_0020",
+    "top_level": {
+      "beta_carotene_only_mcg": 2030,
+      "niacin_only_mg": 0.5,
+      "energy_kj": 105
+    },
+    "annex": {}
+  },
+  "f_04_0021": {
+    "central_source_code": "04_0021",
+    "top_level": {
+      "beta_carotene_only_mcg": 3660,
+      "energy_kj": 134
+    },
+    "annex": {}
+  },
+  "f_04_0022": {
+    "central_source_code": "04_0022",
+    "top_level": {
+      "beta_carotene_only_mcg": 1940,
+      "energy_kj": 122
+    },
+    "annex": {}
+  },
+  "f_04_0023": {
+    "central_source_code": "04_0023",
+    "top_level": {
+      "energy_kj": 135
+    },
+    "annex": {}
+  },
+  "f_04_0024": {
+    "central_source_code": "04_0024",
+    "top_level": {
+      "energy_kj": 196
+    },
+    "annex": {}
+  },
+  "f_04_0025": {
+    "central_source_code": "04_0025",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.03,
+      "energy_kj": 107
+    },
+    "annex": {}
+  },
+  "f_04_0026": {
+    "central_source_code": "04_0026",
+    "top_level": {
+      "energy_kj": 185
+    },
+    "annex": {}
+  },
+  "f_04_0027": {
+    "central_source_code": "04_0027",
+    "top_level": {
+      "energy_kj": 189
+    },
+    "annex": {}
+  },
+  "f_04_0028": {
+    "central_source_code": "04_0028",
+    "top_level": {
+      "energy_kj": 185
+    },
+    "annex": {}
+  },
+  "f_04_0029": {
+    "central_source_code": "04_0029",
+    "top_level": {
+      "energy_kj": 206
+    },
+    "annex": {}
+  },
+  "f_04_0030": {
+    "central_source_code": "04_0030",
+    "top_level": {
+      "beta_carotene_only_mcg": 2380,
+      "niacin_only_mg": 0.9,
+      "energy_kj": 179
+    },
+    "annex": {}
+  },
+  "f_04_0031": {
+    "central_source_code": "04_0031",
+    "top_level": {
+      "energy_kj": 206
+    },
+    "annex": {}
+  },
+  "f_04_0032": {
+    "central_source_code": "04_0032",
+    "top_level": {
+      "energy_kj": 155
+    },
+    "annex": {}
+  },
+  "f_04_0033": {
+    "central_source_code": "04_0033",
+    "top_level": {
+      "energy_kj": 123
+    },
+    "annex": {}
+  },
+  "f_04_0034": {
+    "central_source_code": "04_0034",
+    "top_level": {
+      "energy_kj": 232
+    },
+    "annex": {}
+  },
+  "f_04_0035": {
+    "central_source_code": "04_0035",
+    "top_level": {
+      "alpha_tocopherol_mg": 3.7,
+      "energy_kj": 195
+    },
+    "annex": {}
+  },
+  "f_04_0036": {
+    "central_source_code": "04_0036",
+    "top_level": {
+      "beta_carotene_only_mcg": 2410,
+      "niacin_only_mg": 0.4,
+      "energy_kj": 138
+    },
+    "annex": {}
+  },
+  "f_05_0001": {
+    "central_source_code": "05_0001",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.38,
+      "energy_kj": 435
+    },
+    "annex": {}
+  },
+  "f_05_0002": {
+    "central_source_code": "05_0002",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.38,
+      "energy_kj": 427
+    },
+    "annex": {}
+  },
+  "f_05_0003": {
+    "central_source_code": "05_0003",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.43,
+      "energy_kj": 314
+    },
+    "annex": {}
+  },
+  "f_05_0004": {
+    "central_source_code": "05_0004",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.38,
+      "energy_kj": 346
+    },
+    "annex": {}
+  },
+  "f_05_0005": {
+    "central_source_code": "05_0005",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.02,
+      "energy_kj": 281
+    },
+    "annex": {}
+  },
+  "f_05_0006": {
+    "central_source_code": "05_0006",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 409
+    },
+    "annex": {}
+  },
+  "f_05_0007": {
+    "central_source_code": "05_0007",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 443
+    },
+    "annex": {}
+  },
+  "f_05_0008": {
+    "central_source_code": "05_0008",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 441
+    },
+    "annex": {}
+  },
+  "f_05_0009": {
+    "central_source_code": "05_0009",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 415
+    },
+    "annex": {}
+  },
+  "f_05_0010": {
+    "central_source_code": "05_0010",
+    "top_level": {
+      "energy_kj": 410
+    },
+    "annex": {}
+  },
+  "f_05_0011": {
+    "central_source_code": "05_0011",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.67,
+      "energy_kj": 487
+    },
+    "annex": {}
+  },
+  "f_05_0012": {
+    "central_source_code": "05_0012",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.02,
+      "energy_kj": 284
+    },
+    "annex": {}
+  },
+  "f_05_0013": {
+    "central_source_code": "05_0013",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 448
+    },
+    "annex": {}
+  },
+  "f_05_0014": {
+    "central_source_code": "05_0014",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 420
+    },
+    "annex": {}
+  },
+  "f_05_0015": {
+    "central_source_code": "05_0015",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 447
+    },
+    "annex": {}
+  },
+  "f_05_0016": {
+    "central_source_code": "05_0016",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 414
+    },
+    "annex": {}
+  },
+  "f_05_0017": {
+    "central_source_code": "05_0017",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.67,
+      "energy_kj": 478
+    },
+    "annex": {}
+  },
+  "f_05_0018": {
+    "central_source_code": "05_0018",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.67,
+      "energy_kj": 352
+    },
+    "annex": {}
+  },
+  "f_05_0019": {
+    "central_source_code": "05_0019",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.67,
+      "energy_kj": 388
+    },
+    "annex": {}
+  },
+  "f_05_0020": {
+    "central_source_code": "05_0020",
+    "top_level": {
+      "energy_kj": 460
+    },
+    "annex": {}
+  },
+  "f_05_0021": {
+    "central_source_code": "05_0021",
+    "top_level": {
+      "beta_carotene_only_mcg": 32,
+      "alpha_tocopherol_mg": 0.11,
+      "niacin_only_mg": 0.4,
+      "energy_kj": 354
+    },
+    "annex": {}
+  },
+  "f_06_0001": {
+    "central_source_code": "06_0001",
+    "top_level": {
+      "energy_kj": 2290
+    },
+    "annex": {}
+  },
+  "f_06_0002": {
+    "central_source_code": "06_0002",
+    "top_level": {
+      "energy_kj": 2470
+    },
+    "annex": {}
+  },
+  "f_06_0003": {
+    "central_source_code": "06_0003",
+    "top_level": {
+      "energy_kj": 2940
+    },
+    "annex": {}
+  },
+  "f_06_0004": {
+    "central_source_code": "06_0004",
+    "top_level": {
+      "niacin_only_mg": 0.7,
+      "energy_kj": 876
+    },
+    "annex": {}
+  },
+  "f_06_0005": {
+    "central_source_code": "06_0005",
+    "top_level": {
+      "energy_kj": 2680
+    },
+    "annex": {}
+  },
+  "f_06_0006": {
+    "central_source_code": "06_0006",
+    "top_level": {
+      "energy_kj": 1600
+    },
+    "annex": {}
+  },
+  "f_06_0007": {
+    "central_source_code": "06_0007",
+    "top_level": {
+      "energy_kj": 2430
+    },
+    "annex": {}
+  },
+  "f_06_0008": {
+    "central_source_code": "06_0008",
+    "top_level": {
+      "niacin_only_mg": 3.1,
+      "energy_kj": 639
+    },
+    "annex": {}
+  },
+  "f_06_0009": {
+    "central_source_code": "06_0009",
+    "top_level": {
+      "energy_kj": 2060
+    },
+    "annex": {}
+  },
+  "f_06_0010": {
+    "central_source_code": "06_0010",
+    "top_level": {
+      "beta_carotene_only_mcg": 30,
+      "energy_kj": 1440
+    },
+    "annex": {}
+  },
+  "f_06_0011": {
+    "central_source_code": "06_0011",
+    "top_level": {
+      "beta_carotene_only_mcg": 12,
+      "energy_kj": 312
+    },
+    "annex": {}
+  },
+  "f_06_0012": {
+    "central_source_code": "06_0012",
+    "top_level": {
+      "alpha_tocopherol_mg": 5.07,
+      "energy_kj": 2080
+    },
+    "annex": {}
+  },
+  "f_06_0013": {
+    "central_source_code": "06_0013",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.3,
+      "energy_kj": 2380
+    },
+    "annex": {}
+  },
+  "f_06_0014": {
+    "central_source_code": "06_0014",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.18,
+      "energy_kj": 2400
+    },
+    "annex": {}
+  },
+  "f_06_0015": {
+    "central_source_code": "06_0015",
+    "top_level": {
+      "energy_kj": 2330
+    },
+    "annex": {}
+  },
+  "f_06_0016": {
+    "central_source_code": "06_0016",
+    "top_level": {
+      "energy_kj": 2820
+    },
+    "annex": {}
+  },
+  "f_07_0001": {
+    "central_source_code": "07_0001",
+    "top_level": {
+      "beta_carotene_only_mcg": 3710,
+      "energy_kj": 1480
+    },
+    "annex": {}
+  },
+  "f_07_0002": {
+    "central_source_code": "07_0002",
+    "top_level": {
+      "niacin_only_mg": 0.8,
+      "energy_kj": 1090
+    },
+    "annex": {}
+  },
+  "f_07_0003": {
+    "central_source_code": "07_0003",
+    "top_level": {
+      "alpha_tocopherol_mg": 19.71,
+      "niacin_only_mg": 8.7,
+      "energy_kj": 1310
+    },
+    "annex": {}
+  },
+  "f_07_0004": {
+    "central_source_code": "07_0004",
+    "top_level": {
+      "niacin_only_mg": 1.3,
+      "energy_kj": 1010
+    },
+    "annex": {}
+  },
+  "f_07_0005": {
+    "central_source_code": "07_0005",
+    "top_level": {
+      "alpha_tocopherol_mg": 6.04,
+      "niacin_only_mg": 1.3,
+      "energy_kj": 1100
+    },
+    "annex": {}
+  },
+  "f_07_0006": {
+    "central_source_code": "07_0006",
+    "top_level": {
+      "niacin_only_mg": 1.1,
+      "energy_kj": 125
+    },
+    "annex": {}
+  },
+  "f_07_0007": {
+    "central_source_code": "07_0007",
+    "top_level": {
+      "niacin_only_mg": 2.1,
+      "energy_kj": 1390
+    },
+    "annex": {}
+  },
+  "f_07_0008": {
+    "central_source_code": "07_0008",
+    "top_level": {
+      "alpha_tocopherol_mg": 3.33,
+      "niacin_only_mg": 3.6,
+      "energy_kj": 1680
+    },
+    "annex": {}
+  },
+  "f_07_0009": {
+    "central_source_code": "07_0009",
+    "top_level": {
+      "energy_kj": 1360
+    },
+    "annex": {}
+  },
+  "f_07_0010": {
+    "central_source_code": "07_0010",
+    "top_level": {
+      "energy_kj": 1380
+    },
+    "annex": {}
+  },
+  "f_07_0011": {
+    "central_source_code": "07_0011",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.26,
+      "energy_kj": 303
+    },
+    "annex": {}
+  },
+  "f_07_0012": {
+    "central_source_code": "07_0012",
+    "top_level": {
+      "beta_carotene_only_mcg": 1300,
+      "niacin_only_mg": 1.2,
+      "energy_kj": 152
+    },
+    "annex": {}
+  },
+  "f_07_0013": {
+    "central_source_code": "07_0013",
+    "top_level": {
+      "niacin_only_mg": 1.4,
+      "energy_kj": 490
+    },
+    "annex": {}
+  },
+  "f_07_0014": {
+    "central_source_code": "07_0014",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.25,
+      "energy_kj": 272
+    },
+    "annex": {}
+  },
+  "f_07_0015": {
+    "central_source_code": "07_0015",
+    "top_level": {
+      "beta_carotene_only_mcg": 361,
+      "niacin_only_mg": 1.4,
+      "energy_kj": 1720
+    },
+    "annex": {}
+  },
+  "f_07_0016": {
+    "central_source_code": "07_0016",
+    "top_level": {
+      "niacin_only_mg": 1.4,
+      "energy_kj": 1980
+    },
+    "annex": {}
+  },
+  "f_07_0017": {
+    "central_source_code": "07_0017",
+    "top_level": {
+      "niacin_only_mg": 1.1,
+      "energy_kj": 1260
+    },
+    "annex": {}
+  },
+  "f_07_0018": {
+    "central_source_code": "07_0018",
+    "top_level": {
+      "energy_kj": 2160
+    },
+    "annex": {}
+  },
+  "f_07_0019": {
+    "central_source_code": "07_0019",
+    "top_level": {
+      "beta_carotene_only_mcg": 740,
+      "niacin_only_mg": 0.9,
+      "energy_kj": 143
+    },
+    "annex": {}
+  },
+  "f_07_0020": {
+    "central_source_code": "07_0020",
+    "top_level": {
+      "beta_carotene_only_mcg": 15,
+      "alpha_tocopherol_mg": 3.1,
+      "niacin_only_mg": 4.4,
+      "energy_kj": 1400
+    },
+    "annex": {}
+  },
+  "f_08_0001": {
+    "central_source_code": "08_0001",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.05,
+      "niacin_only_mg": 0.1,
+      "energy_kj": 215
+    },
+    "annex": {}
+  },
+  "f_08_0002": {
+    "central_source_code": "08_0002",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.18,
+      "niacin_only_mg": 0.1,
+      "energy_kj": 262
+    },
+    "annex": {}
+  },
+  "f_08_0003": {
+    "central_source_code": "08_0003",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.12,
+      "niacin_only_mg": 0.2,
+      "energy_kj": 259
+    },
+    "annex": {}
+  },
+  "f_08_0004": {
+    "central_source_code": "08_0004",
+    "top_level": {
+      "energy_kj": 400
+    },
+    "annex": {}
+  },
+  "f_08_0005": {
+    "central_source_code": "08_0005",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.1,
+      "niacin_only_mg": 0.9,
+      "energy_kj": 293
+    },
+    "annex": {}
+  },
+  "f_08_0006": {
+    "central_source_code": "08_0006",
+    "top_level": {
+      "niacin_only_mg": 0.6,
+      "energy_kj": 340
+    },
+    "annex": {}
+  },
+  "f_08_0007": {
+    "central_source_code": "08_0007",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.15,
+      "energy_kj": 172
+    },
+    "annex": {}
+  },
+  "f_08_0008": {
+    "central_source_code": "08_0008",
+    "top_level": {
+      "energy_kj": 357
+    },
+    "annex": {}
+  },
+  "f_08_0009": {
+    "central_source_code": "08_0009",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.08,
+      "energy_kj": 1270
+    },
+    "annex": {}
+  },
+  "f_08_0010": {
+    "central_source_code": "08_0010",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.05,
+      "energy_kj": 636
+    },
+    "annex": {}
+  },
+  "f_08_0011": {
+    "central_source_code": "08_0011",
+    "top_level": {
+      "energy_kj": 271
+    },
+    "annex": {}
+  },
+  "f_08_0012": {
+    "central_source_code": "08_0012",
+    "top_level": {
+      "niacin_only_mg": 0.2,
+      "energy_kj": 186
+    },
+    "annex": {}
+  },
+  "f_08_0013": {
+    "central_source_code": "08_0013",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.11,
+      "energy_kj": 168
+    },
+    "annex": {}
+  },
+  "f_08_0014": {
+    "central_source_code": "08_0014",
+    "top_level": {
+      "energy_kj": 398
+    },
+    "annex": {}
+  },
+  "f_08_0015": {
+    "central_source_code": "08_0015",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.73,
+      "energy_kj": 265
+    },
+    "annex": {}
+  },
+  "f_08_0016": {
+    "central_source_code": "08_0016",
+    "top_level": {
+      "niacin_only_mg": 0.3,
+      "energy_kj": 213
+    },
+    "annex": {}
+  },
+  "f_08_0017": {
+    "central_source_code": "08_0017",
+    "top_level": {
+      "beta_carotene_only_mcg": 28,
+      "alpha_tocopherol_mg": 0.11,
+      "niacin_only_mg": 0.9,
+      "energy_kj": 312
+    },
+    "annex": {}
+  },
+  "f_08_0018": {
+    "central_source_code": "08_0018",
+    "top_level": {
+      "beta_carotene_only_mcg": 1110,
+      "niacin_only_mg": 0.2,
+      "energy_kj": 164
+    },
+    "annex": {}
+  },
+  "f_08_0019": {
+    "central_source_code": "08_0019",
+    "top_level": {
+      "niacin_only_mg": 0.4,
+      "energy_kj": 169
+    },
+    "annex": {}
+  },
+  "f_08_0020": {
+    "central_source_code": "08_0020",
+    "top_level": {
+      "beta_carotene_only_mcg": 22,
+      "niacin_only_mg": 0.3,
+      "energy_kj": 149
+    },
+    "annex": {}
+  },
+  "f_08_0021": {
+    "central_source_code": "08_0021",
+    "top_level": {
+      "energy_kj": 254
+    },
+    "annex": {}
+  },
+  "f_08_0022": {
+    "central_source_code": "08_0022",
+    "top_level": {
+      "energy_kj": 234
+    },
+    "annex": {}
+  },
+  "f_08_0023": {
+    "central_source_code": "08_0023",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.22,
+      "niacin_only_mg": 0.2,
+      "energy_kj": 177
+    },
+    "annex": {}
+  },
+  "f_08_0024": {
+    "central_source_code": "08_0024",
+    "top_level": {
+      "energy_kj": 259
+    },
+    "annex": {}
+  },
+  "f_08_0025": {
+    "central_source_code": "08_0025",
+    "top_level": {
+      "beta_carotene_only_mcg": 3510,
+      "energy_kj": 297
+    },
+    "annex": {}
+  },
+  "f_08_0026": {
+    "central_source_code": "08_0026",
+    "top_level": {
+      "beta_carotene_only_mcg": 300,
+      "energy_kj": 348
+    },
+    "annex": {}
+  },
+  "f_08_0027": {
+    "central_source_code": "08_0027",
+    "top_level": {
+      "energy_kj": 73
+    },
+    "annex": {}
+  },
+  "f_08_0028": {
+    "central_source_code": "08_0028",
+    "top_level": {
+      "niacin_only_mg": 0.5,
+      "energy_kj": 435
+    },
+    "annex": {}
+  },
+  "f_08_0029": {
+    "central_source_code": "08_0029",
+    "top_level": {
+      "energy_kj": 67
+    },
+    "annex": {}
+  },
+  "f_08_0030": {
+    "central_source_code": "08_0030",
+    "top_level": {
+      "energy_kj": 38
+    },
+    "annex": {}
+  },
+  "f_08_0031": {
+    "central_source_code": "08_0031",
+    "top_level": {
+      "energy_kj": 186
+    },
+    "annex": {}
+  },
+  "f_08_0032": {
+    "central_source_code": "08_0032",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.18,
+      "energy_kj": 208
+    },
+    "annex": {}
+  },
+  "f_08_0033": {
+    "central_source_code": "08_0033",
+    "top_level": {
+      "niacin_only_mg": 0.2,
+      "energy_kj": 133
+    },
+    "annex": {}
+  },
+  "f_08_0034": {
+    "central_source_code": "08_0034",
+    "top_level": {
+      "beta_carotene_only_mcg": 2500,
+      "niacin_only_mg": 0.3,
+      "energy_kj": 332
+    },
+    "annex": {}
+  },
+  "f_08_0035": {
+    "central_source_code": "08_0035",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.3,
+      "energy_kj": 139
+    },
+    "annex": {}
+  },
+  "f_08_0036": {
+    "central_source_code": "08_0036",
+    "top_level": {
+      "energy_kj": 284
+    },
+    "annex": {}
+  },
+  "f_08_0037": {
+    "central_source_code": "08_0037",
+    "top_level": {
+      "energy_kj": 181
+    },
+    "annex": {}
+  },
+  "f_08_0038": {
+    "central_source_code": "08_0038",
+    "top_level": {
+      "energy_kj": 197
+    },
+    "annex": {}
+  },
+  "f_08_0039": {
+    "central_source_code": "08_0039",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.6,
+      "energy_kj": 283
+    },
+    "annex": {}
+  },
+  "f_08_0040": {
+    "central_source_code": "08_0040",
+    "top_level": {
+      "energy_kj": 159
+    },
+    "annex": {}
+  },
+  "f_08_0041": {
+    "central_source_code": "08_0041",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.09,
+      "energy_kj": 1140
+    },
+    "annex": {}
+  },
+  "f_08_0042": {
+    "central_source_code": "08_0042",
+    "top_level": {
+      "energy_kj": 93
+    },
+    "annex": {}
+  },
+  "f_08_0043": {
+    "central_source_code": "08_0043",
+    "top_level": {
+      "niacin_only_mg": 1.1,
+      "energy_kj": 469
+    },
+    "annex": {}
+  },
+  "f_09_0001": {
+    "central_source_code": "09_0001",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.58,
+      "energy_kj": 1390
+    },
+    "annex": {}
+  },
+  "f_09_0002": {
+    "central_source_code": "09_0002",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.44,
+      "niacin_only_mg": 13.3,
+      "energy_kj": 441
+    },
+    "annex": {}
+  },
+  "f_09_0003": {
+    "central_source_code": "09_0003",
+    "top_level": {
+      "energy_kj": 301
+    },
+    "annex": {}
+  },
+  "f_09_0004": {
+    "central_source_code": "09_0004",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.32,
+      "niacin_only_mg": 13,
+      "energy_kj": 427
+    },
+    "annex": {}
+  },
+  "f_09_0005": {
+    "central_source_code": "09_0005",
+    "top_level": {
+      "niacin_only_mg": 3.5,
+      "energy_kj": 729
+    },
+    "annex": {}
+  },
+  "f_09_0006": {
+    "central_source_code": "09_0006",
+    "top_level": {
+      "niacin_only_mg": 3.5,
+      "energy_kj": 729
+    },
+    "annex": {}
+  },
+  "f_09_0007": {
+    "central_source_code": "09_0007",
+    "top_level": {
+      "beta_carotene_only_mcg": 25,
+      "niacin_only_mg": 0.3,
+      "energy_kj": 582
+    },
+    "annex": {}
+  },
+  "f_09_0008": {
+    "central_source_code": "09_0008",
+    "top_level": {
+      "niacin_only_mg": 0.3,
+      "energy_kj": 395
+    },
+    "annex": {}
+  },
+  "f_09_0009": {
+    "central_source_code": "09_0009",
+    "top_level": {
+      "energy_kj": 446
+    },
+    "annex": {}
+  },
+  "f_09_0010": {
+    "central_source_code": "09_0010",
+    "top_level": {
+      "energy_kj": 339
+    },
+    "annex": {}
+  },
+  "f_09_0011": {
+    "central_source_code": "09_0011",
+    "top_level": {
+      "niacin_only_mg": 0.8,
+      "energy_kj": 340
+    },
+    "annex": {}
+  },
+  "f_09_0012": {
+    "central_source_code": "09_0012",
+    "top_level": {
+      "energy_kj": 400
+    },
+    "annex": {}
+  },
+  "f_09_0013": {
+    "central_source_code": "09_0013",
+    "top_level": {
+      "niacin_only_mg": 0.5,
+      "energy_kj": 512
+    },
+    "annex": {}
+  },
+  "f_09_0014": {
+    "central_source_code": "09_0014",
+    "top_level": {
+      "energy_kj": 398
+    },
+    "annex": {}
+  },
+  "f_09_0015": {
+    "central_source_code": "09_0015",
+    "top_level": {
+      "energy_kj": 433
+    },
+    "annex": {}
+  },
+  "f_09_0016": {
+    "central_source_code": "09_0016",
+    "top_level": {
+      "beta_carotene_only_mcg": 36,
+      "energy_kj": 481
+    },
+    "annex": {}
+  },
+  "f_09_0017": {
+    "central_source_code": "09_0017",
+    "top_level": {
+      "beta_carotene_only_mcg": 74,
+      "niacin_only_mg": 2.6,
+      "energy_kj": 542
+    },
+    "annex": {}
+  },
+  "f_09_0018": {
+    "central_source_code": "09_0018",
+    "top_level": {
+      "beta_carotene_only_mcg": 74,
+      "niacin_only_mg": 2.6,
+      "energy_kj": 581
+    },
+    "annex": {}
+  },
+  "f_09_0019": {
+    "central_source_code": "09_0019",
+    "top_level": {
+      "niacin_only_mg": 1.3,
+      "energy_kj": 405
+    },
+    "annex": {}
+  },
+  "f_09_0020": {
+    "central_source_code": "09_0020",
+    "top_level": {
+      "energy_kj": 374
+    },
+    "annex": {}
+  },
+  "f_09_0021": {
+    "central_source_code": "09_0021",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.17,
+      "energy_kj": 422
+    },
+    "annex": {}
+  },
+  "f_09_0022": {
+    "central_source_code": "09_0022",
+    "top_level": {
+      "beta_carotene_only_mcg": 7,
+      "energy_kj": 478
+    },
+    "annex": {}
+  },
+  "f_09_0023": {
+    "central_source_code": "09_0023",
+    "top_level": {
+      "beta_carotene_only_mcg": 3,
+      "energy_kj": 438
+    },
+    "annex": {}
+  },
+  "f_09_0024": {
+    "central_source_code": "09_0024",
+    "top_level": {
+      "beta_carotene_only_mcg": 5,
+      "energy_kj": 544
+    },
+    "annex": {}
+  },
+  "f_09_0025": {
+    "central_source_code": "09_0025",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.77,
+      "energy_kj": 393
+    },
+    "annex": {}
+  },
+  "f_09_0026": {
+    "central_source_code": "09_0026",
+    "top_level": {
+      "energy_kj": 488
+    },
+    "annex": {}
+  },
+  "f_09_0027": {
+    "central_source_code": "09_0027",
+    "top_level": {
+      "energy_kj": 363
+    },
+    "annex": {}
+  },
+  "f_09_0028": {
+    "central_source_code": "09_0028",
+    "top_level": {
+      "niacin_only_mg": 0.5,
+      "energy_kj": 318
+    },
+    "annex": {}
+  },
+  "f_09_0029": {
+    "central_source_code": "09_0029",
+    "top_level": {
+      "niacin_only_mg": 2,
+      "energy_kj": 1340
+    },
+    "annex": {}
+  },
+  "f_09_0030": {
+    "central_source_code": "09_0030",
+    "top_level": {
+      "alpha_tocopherol_mg": 2.35,
+      "niacin_only_mg": 0.7,
+      "energy_kj": 406
+    },
+    "annex": {}
+  },
+  "f_09_0031": {
+    "central_source_code": "09_0031",
+    "top_level": {
+      "niacin_only_mg": 3.2,
+      "energy_kj": 341
+    },
+    "annex": {}
+  },
+  "f_09_0032": {
+    "central_source_code": "09_0032",
+    "top_level": {
+      "beta_carotene_only_mcg": 11,
+      "niacin_only_mg": 2.6,
+      "energy_kj": 438
+    },
+    "annex": {}
+  },
+  "f_09_0033": {
+    "central_source_code": "09_0033",
+    "top_level": {
+      "energy_kj": 926
+    },
+    "annex": {}
+  },
+  "f_09_0034": {
+    "central_source_code": "09_0034",
+    "top_level": {
+      "energy_kj": 442
+    },
+    "annex": {}
+  },
+  "f_09_0035": {
+    "central_source_code": "09_0035",
+    "top_level": {
+      "niacin_only_mg": 2.3,
+      "energy_kj": 423
+    },
+    "annex": {}
+  },
+  "f_09_0036": {
+    "central_source_code": "09_0036",
+    "top_level": {
+      "energy_kj": 431
+    },
+    "annex": {}
+  },
+  "f_09_0037": {
+    "central_source_code": "09_0037",
+    "top_level": {
+      "energy_kj": 459
+    },
+    "annex": {}
+  },
+  "f_09_0038": {
+    "central_source_code": "09_0038",
+    "top_level": {
+      "niacin_only_mg": 0.5,
+      "energy_kj": 373
+    },
+    "annex": {}
+  },
+  "f_09_0039": {
+    "central_source_code": "09_0039",
+    "top_level": {
+      "niacin_only_mg": 2.3,
+      "energy_kj": 470
+    },
+    "annex": {}
+  },
+  "f_09_0040": {
+    "central_source_code": "09_0040",
+    "top_level": {
+      "energy_kj": 397
+    },
+    "annex": {}
+  },
+  "f_09_0041": {
+    "central_source_code": "09_0041",
+    "top_level": {
+      "energy_kj": 1730
+    },
+    "annex": {}
+  },
+  "f_09_0042": {
+    "central_source_code": "09_0042",
+    "top_level": {
+      "energy_kj": 501
+    },
+    "annex": {}
+  },
+  "f_09_0043": {
+    "central_source_code": "09_0043",
+    "top_level": {
+      "energy_kj": 452
+    },
+    "annex": {}
+  },
+  "f_09_0044": {
+    "central_source_code": "09_0044",
+    "top_level": {
+      "niacin_only_mg": 0.7,
+      "energy_kj": 428
+    },
+    "annex": {}
+  },
+  "f_09_0045": {
+    "central_source_code": "09_0045",
+    "top_level": {
+      "niacin_only_mg": 0.8,
+      "energy_kj": 502
+    },
+    "annex": {}
+  },
+  "f_09_0046": {
+    "central_source_code": "09_0046",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.09,
+      "energy_kj": 255
+    },
+    "annex": {}
+  },
+  "f_09_0047": {
+    "central_source_code": "09_0047",
+    "top_level": {
+      "energy_kj": 676
+    },
+    "annex": {}
+  },
+  "f_09_0048": {
+    "central_source_code": "09_0048",
+    "top_level": {
+      "energy_kj": 417
+    },
+    "annex": {}
+  },
+  "f_09_0049": {
+    "central_source_code": "09_0049",
+    "top_level": {
+      "niacin_only_mg": 1.9,
+      "energy_kj": 471
+    },
+    "annex": {}
+  },
+  "f_09_0050": {
+    "central_source_code": "09_0050",
+    "top_level": {
+      "niacin_only_mg": 3,
+      "energy_kj": 432
+    },
+    "annex": {}
+  },
+  "f_09_0051": {
+    "central_source_code": "09_0051",
+    "top_level": {
+      "energy_kj": 1470
+    },
+    "annex": {}
+  },
+  "f_09_0052": {
+    "central_source_code": "09_0052",
+    "top_level": {
+      "niacin_only_mg": 1.8,
+      "energy_kj": 453
+    },
+    "annex": {}
+  },
+  "f_09_0053": {
+    "central_source_code": "09_0053",
+    "top_level": {
+      "beta_carotene_only_mcg": 7,
+      "energy_kj": 366
+    },
+    "annex": {}
+  },
+  "f_09_0054": {
+    "central_source_code": "09_0054",
+    "top_level": {
+      "beta_carotene_only_mcg": 11,
+      "energy_kj": 431
+    },
+    "annex": {}
+  },
+  "f_09_0055": {
+    "central_source_code": "09_0055",
+    "top_level": {
+      "energy_kj": 388
+    },
+    "annex": {}
+  },
+  "f_09_0056": {
+    "central_source_code": "09_0056",
+    "top_level": {
+      "beta_carotene_only_mcg": 3,
+      "energy_kj": 320
+    },
+    "annex": {}
+  },
+  "f_09_0057": {
+    "central_source_code": "09_0057",
+    "top_level": {
+      "energy_kj": 399
+    },
+    "annex": {}
+  },
+  "f_09_0058": {
+    "central_source_code": "09_0058",
+    "top_level": {
+      "beta_carotene_only_mcg": 4,
+      "energy_kj": 334
+    },
+    "annex": {}
+  },
+  "f_09_0059": {
+    "central_source_code": "09_0059",
+    "top_level": {
+      "energy_kj": 381
+    },
+    "annex": {}
+  },
+  "f_09_0060": {
+    "central_source_code": "09_0060",
+    "top_level": {
+      "beta_carotene_only_mcg": 6,
+      "energy_kj": 444
+    },
+    "annex": {}
+  },
+  "f_09_0061": {
+    "central_source_code": "09_0061",
+    "top_level": {
+      "energy_kj": 341
+    },
+    "annex": {}
+  },
+  "f_09_0062": {
+    "central_source_code": "09_0062",
+    "top_level": {
+      "energy_kj": 517
+    },
+    "annex": {}
+  },
+  "f_09_0063": {
+    "central_source_code": "09_0063",
+    "top_level": {
+      "energy_kj": 396
+    },
+    "annex": {}
+  },
+  "f_09_0064": {
+    "central_source_code": "09_0064",
+    "top_level": {
+      "beta_carotene_only_mcg": 25,
+      "niacin_only_mg": 2,
+      "energy_kj": 384
+    },
+    "annex": {}
+  },
+  "f_09_0065": {
+    "central_source_code": "09_0065",
+    "top_level": {
+      "niacin_only_mg": 0.6,
+      "energy_kj": 423
+    },
+    "annex": {}
+  },
+  "f_09_0066": {
+    "central_source_code": "09_0066",
+    "top_level": {
+      "energy_kj": 405
+    },
+    "annex": {}
+  },
+  "f_09_0067": {
+    "central_source_code": "09_0067",
+    "top_level": {
+      "niacin_only_mg": 2,
+      "energy_kj": 424
+    },
+    "annex": {}
+  },
+  "f_09_0068": {
+    "central_source_code": "09_0068",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.71,
+      "energy_kj": 466
+    },
+    "annex": {}
+  },
+  "f_09_0069": {
+    "central_source_code": "09_0069",
+    "top_level": {
+      "energy_kj": 497
+    },
+    "annex": {}
+  },
+  "f_09_0070": {
+    "central_source_code": "09_0070",
+    "top_level": {
+      "beta_carotene_only_mcg": 64,
+      "niacin_only_mg": 1.7,
+      "energy_kj": 434
+    },
+    "annex": {}
+  },
+  "f_09_0071": {
+    "central_source_code": "09_0071",
+    "top_level": {
+      "beta_carotene_only_mcg": 24,
+      "alpha_tocopherol_mg": 0.5,
+      "niacin_only_mg": 0.4,
+      "energy_kj": 449
+    },
+    "annex": {}
+  },
+  "f_09_0072": {
+    "central_source_code": "09_0072",
+    "top_level": {
+      "beta_carotene_only_mcg": 121,
+      "alpha_tocopherol_mg": 0.89,
+      "niacin_only_mg": 2,
+      "energy_kj": 923
+    },
+    "annex": {}
+  },
+  "f_10_0001": {
+    "central_source_code": "10_0001",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.38,
+      "niacin_only_mg": 13.2,
+      "energy_kj": 547
+    },
+    "annex": {}
+  },
+  "f_10_0002": {
+    "central_source_code": "10_0002",
+    "top_level": {
+      "energy_kj": 436
+    },
+    "annex": {}
+  },
+  "f_10_0003": {
+    "central_source_code": "10_0003",
+    "top_level": {
+      "energy_kj": 860
+    },
+    "annex": {}
+  },
+  "f_10_0004": {
+    "central_source_code": "10_0004",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.28,
+      "niacin_only_mg": 5.5,
+      "energy_kj": 530
+    },
+    "annex": {}
+  },
+  "f_10_0005": {
+    "central_source_code": "10_0005",
+    "top_level": {
+      "niacin_only_mg": 6,
+      "energy_kj": 400
+    },
+    "annex": {}
+  },
+  "f_10_0006": {
+    "central_source_code": "10_0006",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.12,
+      "energy_kj": 447
+    },
+    "annex": {}
+  },
+  "f_10_0007": {
+    "central_source_code": "10_0007",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.24,
+      "energy_kj": 537
+    },
+    "annex": {}
+  },
+  "f_10_0008": {
+    "central_source_code": "10_0008",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.7,
+      "niacin_only_mg": 9.7,
+      "energy_kj": 479
+    },
+    "annex": {}
+  },
+  "f_10_0009": {
+    "central_source_code": "10_0009",
+    "top_level": {
+      "energy_kj": 545
+    },
+    "annex": {}
+  },
+  "f_10_0010": {
+    "central_source_code": "10_0010",
+    "top_level": {
+      "alpha_tocopherol_mg": 1,
+      "niacin_only_mg": 1.2,
+      "energy_kj": 290
+    },
+    "annex": {}
+  },
+  "f_10_0011": {
+    "central_source_code": "10_0011",
+    "top_level": {
+      "niacin_only_mg": 3.8,
+      "energy_kj": 497
+    },
+    "annex": {}
+  },
+  "f_10_0012": {
+    "central_source_code": "10_0012",
+    "top_level": {
+      "energy_kj": 814
+    },
+    "annex": {}
+  },
+  "f_10_0013": {
+    "central_source_code": "10_0013",
+    "top_level": {
+      "energy_kj": 628
+    },
+    "annex": {}
+  },
+  "f_10_0014": {
+    "central_source_code": "10_0014",
+    "top_level": {
+      "niacin_only_mg": 8,
+      "energy_kj": 577
+    },
+    "annex": {}
+  },
+  "f_10_0015": {
+    "central_source_code": "10_0015",
+    "top_level": {
+      "energy_kj": 481
+    },
+    "annex": {}
+  },
+  "f_10_0016": {
+    "central_source_code": "10_0016",
+    "top_level": {
+      "beta_carotene_only_mcg": 66,
+      "alpha_tocopherol_mg": 0.52,
+      "niacin_only_mg": 1.8,
+      "energy_kj": 968
+    },
+    "annex": {}
+  },
+  "f_11_0001": {
+    "central_source_code": "11_0001",
+    "top_level": {
+      "energy_kj": 579
+    },
+    "annex": {}
+  },
+  "f_11_0002": {
+    "central_source_code": "11_0002",
+    "top_level": {
+      "energy_kj": 655
+    },
+    "annex": {}
+  },
+  "f_11_0003": {
+    "central_source_code": "11_0003",
+    "top_level": {
+      "energy_kj": 1350
+    },
+    "annex": {}
+  },
+  "f_11_0004": {
+    "central_source_code": "11_0004",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.39,
+      "energy_kj": 782
+    },
+    "annex": {}
+  },
+  "f_11_0005": {
+    "central_source_code": "11_0005",
+    "top_level": {
+      "energy_kj": 658
+    },
+    "annex": {}
+  },
+  "f_11_0006": {
+    "central_source_code": "11_0006",
+    "top_level": {
+      "energy_kj": 745
+    },
+    "annex": {}
+  },
+  "f_11_0007": {
+    "central_source_code": "11_0007",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.58,
+      "energy_kj": 889
+    },
+    "annex": {}
+  },
+  "f_12_0001": {
+    "central_source_code": "12_0001",
+    "top_level": {
+      "energy_kj": 137
+    },
+    "annex": {}
+  },
+  "f_12_0002": {
+    "central_source_code": "12_0002",
+    "top_level": {
+      "energy_kj": 1440
+    },
+    "annex": {}
+  },
+  "f_12_0003": {
+    "central_source_code": "12_0003",
+    "top_level": {
+      "energy_kj": 396
+    },
+    "annex": {}
+  },
+  "f_12_0004": {
+    "central_source_code": "12_0004",
+    "top_level": {
+      "beta_carotene_only_mcg": 30,
+      "niacin_only_mg": 0.1,
+      "energy_kj": 421
+    },
+    "annex": {}
+  },
+  "f_12_0005": {
+    "central_source_code": "12_0005",
+    "top_level": {
+      "energy_kj": 1520
+    },
+    "annex": {}
+  },
+  "f_12_0006": {
+    "central_source_code": "12_0006",
+    "top_level": {
+      "energy_kj": 2080
+    },
+    "annex": {}
+  },
+  "f_12_0007": {
+    "central_source_code": "12_0007",
+    "top_level": {
+      "energy_kj": 125
+    },
+    "annex": {}
+  },
+  "f_12_0008": {
+    "central_source_code": "12_0008",
+    "top_level": {
+      "energy_kj": 263
+    },
+    "annex": {}
+  },
+  "f_12_0009": {
+    "central_source_code": "12_0009",
+    "top_level": {
+      "energy_kj": 1410
+    },
+    "annex": {}
+  },
+  "f_12_0010": {
+    "central_source_code": "12_0010",
+    "top_level": {
+      "energy_kj": 285
+    },
+    "annex": {}
+  },
+  "f_12_0011": {
+    "central_source_code": "12_0011",
+    "top_level": {
+      "energy_kj": 242
+    },
+    "annex": {}
+  },
+  "f_12_0012": {
+    "central_source_code": "12_0012",
+    "top_level": {
+      "energy_kj": 260
+    },
+    "annex": {}
+  },
+  "f_12_0013": {
+    "central_source_code": "12_0013",
+    "top_level": {
+      "beta_carotene_only_mcg": 20,
+      "niacin_only_mg": 0.3,
+      "energy_kj": 864
+    },
+    "annex": {}
+  },
+  "f_13_0001": {
+    "central_source_code": "13_0001",
+    "top_level": {
+      "niacin_only_mg": 0.04,
+      "energy_kj": 3010
+    },
+    "annex": {}
+  },
+  "f_13_0002": {
+    "central_source_code": "13_0002",
+    "top_level": {
+      "energy_kj": 3700
+    },
+    "annex": {}
+  },
+  "f_13_0003": {
+    "central_source_code": "13_0003",
+    "top_level": {
+      "energy_kj": 3700
+    },
+    "annex": {}
+  },
+  "f_13_0004": {
+    "central_source_code": "13_0004",
+    "top_level": {
+      "energy_kj": 3690
+    },
+    "annex": {}
+  },
+  "f_13_0005": {
+    "central_source_code": "13_0005",
+    "top_level": {
+      "energy_kj": 3700
+    },
+    "annex": {}
+  },
+  "f_13_0006": {
+    "central_source_code": "13_0006",
+    "top_level": {
+      "alpha_tocopherol_mg": 8.5,
+      "energy_kj": 3080
+    },
+    "annex": {}
+  },
+  "f_13_0007": {
+    "central_source_code": "13_0007",
+    "top_level": {
+      "energy_kj": 3010
+    },
+    "annex": {}
+  },
+  "f_13_0008": {
+    "central_source_code": "13_0008",
+    "top_level": {
+      "energy_kj": 3700
+    },
+    "annex": {}
+  },
+  "f_13_0009": {
+    "central_source_code": "13_0009",
+    "top_level": {
+      "energy_kj": 3700
+    },
+    "annex": {}
+  },
+  "f_13_0010": {
+    "central_source_code": "13_0010",
+    "top_level": {
+      "energy_kj": 3700
+    },
+    "annex": {}
+  },
+  "f_13_0011": {
+    "central_source_code": "13_0011",
+    "top_level": {
+      "alpha_tocopherol_mg": 1.4,
+      "energy_kj": 3700
+    },
+    "annex": {}
+  },
+  "f_13_0012": {
+    "central_source_code": "13_0012",
+    "top_level": {
+      "energy_kj": 3700
+    },
+    "annex": {}
+  },
+  "f_14_0001": {
+    "central_source_code": "14_0001",
+    "top_level": {
+      "niacin_only_mg": 0.1,
+      "energy_kj": 83
+    },
+    "annex": {}
+  },
+  "f_14_0002": {
+    "central_source_code": "14_0002",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.02,
+      "niacin_only_mg": 0.3,
+      "energy_kj": 160
+    },
+    "annex": {}
+  },
+  "f_14_0003": {
+    "central_source_code": "14_0003",
+    "top_level": {
+      "niacin_only_mg": 28.2,
+      "energy_kj": 1300
+    },
+    "annex": {}
+  },
+  "f_14_0004": {
+    "central_source_code": "14_0004",
+    "top_level": {
+      "energy_kj": 175
+    },
+    "annex": {}
+  },
+  "f_14_0005": {
+    "central_source_code": "14_0005",
+    "top_level": {
+      "energy_kj": 225
+    },
+    "annex": {}
+  },
+  "f_14_0006": {
+    "central_source_code": "14_0006",
+    "top_level": {
+      "energy_kj": 139
+    },
+    "annex": {}
+  },
+  "f_14_0007": {
+    "central_source_code": "14_0007",
+    "top_level": {
+      "energy_kj": 172
+    },
+    "annex": {}
+  },
+  "f_14_0008": {
+    "central_source_code": "14_0008",
+    "top_level": {
+      "energy_kj": 125
+    },
+    "annex": {}
+  },
+  "f_14_0009": {
+    "central_source_code": "14_0009",
+    "top_level": {
+      "niacin_only_mg": 10.8,
+      "energy_kj": 1250
+    },
+    "annex": {}
+  },
+  "f_14_0010": {
+    "central_source_code": "14_0010",
+    "top_level": {
+      "energy_kj": 0
+    },
+    "annex": {}
+  },
+  "f_15_0001": {
+    "central_source_code": "15_0001",
+    "top_level": {
+      "energy_kj": 731
+    },
+    "annex": {}
+  },
+  "f_15_0002": {
+    "central_source_code": "15_0002",
+    "top_level": {
+      "niacin_only_mg": 0.7,
+      "energy_kj": 175
+    },
+    "annex": {}
+  },
+  "f_15_0003": {
+    "central_source_code": "15_0003",
+    "top_level": {
+      "energy_kj": 1390
+    },
+    "annex": {}
+  },
+  "f_15_0004": {
+    "central_source_code": "15_0004",
+    "top_level": {
+      "energy_kj": 1630
+    },
+    "annex": {}
+  },
+  "f_15_0005": {
+    "central_source_code": "15_0005",
+    "top_level": {
+      "energy_kj": 1500
+    },
+    "annex": {}
+  },
+  "f_15_0006": {
+    "central_source_code": "15_0006",
+    "top_level": {
+      "energy_kj": 365
+    },
+    "annex": {}
+  },
+  "f_15_0007": {
+    "central_source_code": "15_0007",
+    "top_level": {
+      "energy_kj": 0
+    },
+    "annex": {}
+  },
+  "f_15_0008": {
+    "central_source_code": "15_0008",
+    "top_level": {
+      "energy_kj": 1690
+    },
+    "annex": {}
+  },
+  "f_intl_0001": {
+    "central_source_code": "06_USDA_170554",
+    "top_level": {
+      "monounsaturated_fat_g": 2.309,
+      "polyunsaturated_fat_g": 23.665,
+      "cholesterol_mg": 0,
+      "alpha_tocopherol_mg": 0.5,
+      "niacin_only_mg": 8.83,
+      "energy_kj": 2034
+    },
+    "annex": {}
+  },
+  "f_intl_0002": {
+    "central_source_code": "06_USDA_170567",
+    "top_level": {
+      "monounsaturated_fat_g": 31.551,
+      "polyunsaturated_fat_g": 12.329,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.35,
+      "beta_carotene_only_mcg": 1,
+      "alpha_tocopherol_mg": 25.63,
+      "niacin_only_mg": 3.618,
+      "energy_kj": 2423
+    },
+    "annex": {}
+  },
+  "f_intl_0003": {
+    "central_source_code": "01_USDA_173904",
+    "top_level": {
+      "monounsaturated_fat_g": 1.98,
+      "polyunsaturated_fat_g": 2.3,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.99,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.42,
+      "niacin_only_mg": 1.125,
+      "energy_kj": 1586
+    },
+    "annex": {}
+  },
+  "f_intl_0004": {
+    "central_source_code": "13_USDA_171413",
+    "top_level": {
+      "monounsaturated_fat_g": 72.961,
+      "polyunsaturated_fat_g": 10.523,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 14.35,
+      "niacin_only_mg": 0,
+      "energy_kj": 3699
+    },
+    "annex": {}
+  },
+  "f_intl_0005": {
+    "central_source_code": "08_USDA_171705",
+    "top_level": {
+      "monounsaturated_fat_g": 9.799,
+      "polyunsaturated_fat_g": 1.816,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.66,
+      "beta_carotene_only_mcg": 62,
+      "alpha_tocopherol_mg": 2.07,
+      "niacin_only_mg": 1.738,
+      "energy_kj": 670
+    },
+    "annex": {}
+  },
+  "f_intl_0006": {
+    "central_source_code": "01_USDA_168874",
+    "top_level": {
+      "monounsaturated_fat_g": 1.613,
+      "polyunsaturated_fat_g": 3.292,
+      "cholesterol_mg": 0,
+      "beta_carotene_only_mcg": 8,
+      "alpha_tocopherol_mg": 2.44,
+      "niacin_only_mg": 1.52,
+      "energy_kj": 1539
+    },
+    "annex": {}
+  },
+  "f_intl_0007": {
+    "central_source_code": "03_USDA_170379",
+    "top_level": {
+      "monounsaturated_fat_g": 0.031,
+      "polyunsaturated_fat_g": 0.112,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.7,
+      "beta_carotene_only_mcg": 361,
+      "alpha_tocopherol_mg": 0.78,
+      "niacin_only_mg": 0.639,
+      "energy_kj": 141
+    },
+    "annex": {}
+  },
+  "f_intl_0008": {
+    "central_source_code": "03_USDA_170427",
+    "top_level": {
+      "monounsaturated_fat_g": 0.008,
+      "polyunsaturated_fat_g": 0.062,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.4,
+      "beta_carotene_only_mcg": 208,
+      "alpha_tocopherol_mg": 0.37,
+      "niacin_only_mg": 0.48,
+      "energy_kj": 84
+    },
+    "annex": {}
+  },
+  "f_intl_0009": {
+    "central_source_code": "03_USDA_169251",
+    "top_level": {
+      "monounsaturated_fat_g": 0,
+      "polyunsaturated_fat_g": 0.16,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.98,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.01,
+      "niacin_only_mg": 3.607,
+      "energy_kj": 93
+    },
+    "annex": {}
+  },
+  "f_intl_0013": {
+    "central_source_code": "08_USDA_168153",
+    "top_level": {
+      "monounsaturated_fat_g": 0.047,
+      "polyunsaturated_fat_g": 0.287,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 8.99,
+      "beta_carotene_only_mcg": 52,
+      "alpha_tocopherol_mg": 1.46,
+      "niacin_only_mg": 0.341,
+      "energy_kj": 255
+    },
+    "annex": {}
+  },
+  "f_intl_0014": {
+    "central_source_code": "08_USDA_167762",
+    "top_level": {
+      "monounsaturated_fat_g": 0.043,
+      "polyunsaturated_fat_g": 0.155,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.89,
+      "beta_carotene_only_mcg": 7,
+      "alpha_tocopherol_mg": 0.29,
+      "niacin_only_mg": 0.386,
+      "energy_kj": 136
+    },
+    "annex": {}
+  },
+  "f_intl_0015": {
+    "central_source_code": "08_USDA_171711",
+    "top_level": {
+      "monounsaturated_fat_g": 0.047,
+      "polyunsaturated_fat_g": 0.146,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 9.96,
+      "beta_carotene_only_mcg": 32,
+      "alpha_tocopherol_mg": 0.57,
+      "niacin_only_mg": 0.418,
+      "energy_kj": 240
+    },
+    "annex": {}
+  },
+  "f_intl_0016": {
+    "central_source_code": "15_USDA_170273",
+    "top_level": {
+      "monounsaturated_fat_g": 12.781,
+      "polyunsaturated_fat_g": 1.257,
+      "cholesterol_mg": 3,
+      "total_sugars_g": 23.99,
+      "beta_carotene_only_mcg": 19,
+      "alpha_tocopherol_mg": 0.59,
+      "niacin_only_mg": 1.054,
+      "energy_kj": 2504
+    },
+    "annex": {}
+  },
+  "f_usda_168884": {
+    "central_source_code": "01_USDA_168884",
+    "top_level": {
+      "monounsaturated_fat_g": 0.208,
+      "polyunsaturated_fat_g": 0.767,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.98,
+      "beta_carotene_only_mcg": 7,
+      "alpha_tocopherol_mg": 0.85,
+      "niacin_only_mg": 4.27,
+      "energy_kj": 1414
+    },
+    "annex": {}
+  },
+  "f_usda_168914": {
+    "central_source_code": "01_USDA_168914",
+    "top_level": {
+      "monounsaturated_fat_g": 0.026,
+      "polyunsaturated_fat_g": 0.023,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.03,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.03,
+      "niacin_only_mg": 0.072,
+      "energy_kj": 454
+    },
+    "annex": {}
+  },
+  "f_usda_168917": {
+    "central_source_code": "01_USDA_168917",
+    "top_level": {
+      "monounsaturated_fat_g": 0.528,
+      "polyunsaturated_fat_g": 1.078,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.87,
+      "beta_carotene_only_mcg": 3,
+      "alpha_tocopherol_mg": 0.63,
+      "niacin_only_mg": 0.412,
+      "energy_kj": 503
+    },
+    "annex": {}
+  },
+  "f_usda_169699": {
+    "central_source_code": "01_USDA_169699",
+    "top_level": {
+      "monounsaturated_fat_g": 0.089,
+      "polyunsaturated_fat_g": 0.252,
+      "cholesterol_mg": 0,
+      "niacin_only_mg": 3.49,
+      "energy_kj": 1573
+    },
+    "annex": {}
+  },
+  "f_usda_169700": {
+    "central_source_code": "01_USDA_169700",
+    "top_level": {
+      "monounsaturated_fat_g": 0.022,
+      "polyunsaturated_fat_g": 0.064,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.1,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.13,
+      "niacin_only_mg": 0.983,
+      "energy_kj": 469
+    },
+    "annex": {}
+  },
+  "f_usda_169736": {
+    "central_source_code": "01_USDA_169736",
+    "top_level": {
+      "monounsaturated_fat_g": 0.171,
+      "polyunsaturated_fat_g": 0.564,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.67,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.11,
+      "niacin_only_mg": 7.177,
+      "energy_kj": 1553
+    },
+    "annex": {}
+  },
+  "f_usda_169737": {
+    "central_source_code": "01_USDA_169737",
+    "top_level": {
+      "monounsaturated_fat_g": 0.131,
+      "polyunsaturated_fat_g": 0.326,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.56,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.06,
+      "niacin_only_mg": 1.689,
+      "energy_kj": 660
+    },
+    "annex": {}
+  },
+  "f_usda_169742": {
+    "central_source_code": "01_USDA_169742",
+    "top_level": {
+      "monounsaturated_fat_g": 0.175,
+      "polyunsaturated_fat_g": 0.15,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.12,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.11,
+      "niacin_only_mg": 0.221,
+      "energy_kj": 1523
+    },
+    "annex": {}
+  },
+  "f_usda_170284": {
+    "central_source_code": "01_USDA_170284",
+    "top_level": {
+      "monounsaturated_fat_g": 0.149,
+      "polyunsaturated_fat_g": 0.56,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.8,
+      "beta_carotene_only_mcg": 13,
+      "alpha_tocopherol_mg": 0.02,
+      "niacin_only_mg": 4.604,
+      "energy_kj": 1473
+    },
+    "annex": {}
+  },
+  "f_usda_170285": {
+    "central_source_code": "01_USDA_170285",
+    "top_level": {
+      "monounsaturated_fat_g": 0.057,
+      "polyunsaturated_fat_g": 0.214,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.28,
+      "beta_carotene_only_mcg": 5,
+      "alpha_tocopherol_mg": 0.01,
+      "niacin_only_mg": 2.063,
+      "energy_kj": 515
+    },
+    "annex": {}
+  },
+  "f_usda_170286": {
+    "central_source_code": "01_USDA_170286",
+    "top_level": {
+      "monounsaturated_fat_g": 1.04,
+      "polyunsaturated_fat_g": 1.039,
+      "cholesterol_mg": 0,
+      "niacin_only_mg": 7.02,
+      "energy_kj": 1435
+    },
+    "annex": {}
+  },
+  "f_usda_170287": {
+    "central_source_code": "01_USDA_170287",
+    "top_level": {
+      "monounsaturated_fat_g": 0.031,
+      "polyunsaturated_fat_g": 0.098,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.1,
+      "beta_carotene_only_mcg": 1,
+      "alpha_tocopherol_mg": 0.01,
+      "niacin_only_mg": 1,
+      "energy_kj": 347
+    },
+    "annex": {}
+  },
+  "f_usda_170682": {
+    "central_source_code": "01_USDA_170682",
+    "top_level": {
+      "monounsaturated_fat_g": 1.685,
+      "polyunsaturated_fat_g": 2.778,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.69,
+      "beta_carotene_only_mcg": 1,
+      "alpha_tocopherol_mg": 1.19,
+      "niacin_only_mg": 0.923,
+      "energy_kj": 1554
+    },
+    "annex": {}
+  },
+  "f_usda_170683": {
+    "central_source_code": "01_USDA_170683",
+    "top_level": {
+      "alpha_tocopherol_mg": 0.19,
+      "niacin_only_mg": 0.235,
+      "energy_kj": 429
+    },
+    "annex": {}
+  },
+  "f_usda_170686": {
+    "central_source_code": "01_USDA_170686",
+    "top_level": {
+      "monounsaturated_fat_g": 0.188,
+      "polyunsaturated_fat_g": 0.188,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.9,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.09,
+      "niacin_only_mg": 0.94,
+      "energy_kj": 385
+    },
+    "annex": {}
+  },
+  "f_usda_170688": {
+    "central_source_code": "01_USDA_170688",
+    "top_level": {
+      "monounsaturated_fat_g": 0.173,
+      "polyunsaturated_fat_g": 0.541,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.41,
+      "beta_carotene_only_mcg": 5,
+      "alpha_tocopherol_mg": 0.06,
+      "niacin_only_mg": 5.114,
+      "energy_kj": 1431
+    },
+    "annex": {}
+  },
+  "f_usda_172684": {
+    "central_source_code": "01_USDA_172684",
+    "top_level": {
+      "monounsaturated_fat_g": 1.311,
+      "polyunsaturated_fat_g": 0.799,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 3.85,
+      "beta_carotene_only_mcg": 4,
+      "alpha_tocopherol_mg": 0.33,
+      "niacin_only_mg": 3.805,
+      "energy_kj": 1084
+    },
+    "annex": {}
+  },
+  "f_usda_172688": {
+    "central_source_code": "01_USDA_172688",
+    "top_level": {
+      "monounsaturated_fat_g": 0.62,
+      "polyunsaturated_fat_g": 1.592,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.34,
+      "beta_carotene_only_mcg": 2,
+      "alpha_tocopherol_mg": 2.66,
+      "niacin_only_mg": 4.438,
+      "energy_kj": 1055
+    },
+    "annex": {}
+  },
+  "f_usda_173905": {
+    "central_source_code": "01_USDA_173905",
+    "top_level": {
+      "monounsaturated_fat_g": 0.435,
+      "polyunsaturated_fat_g": 0.559,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.27,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.08,
+      "niacin_only_mg": 0.225,
+      "energy_kj": 297
+    },
+    "annex": {}
+  },
+  "f_usda_174288": {
+    "central_source_code": "01_USDA_174288",
+    "top_level": {
+      "monounsaturated_fat_g": 1.504,
+      "polyunsaturated_fat_g": 2.983,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 10.85,
+      "beta_carotene_only_mcg": 25,
+      "alpha_tocopherol_mg": 0.83,
+      "niacin_only_mg": 1.762,
+      "energy_kj": 1619
+    },
+    "annex": {}
+  },
+  "f_usda_168411": {
+    "central_source_code": "02_USDA_168411",
+    "top_level": {
+      "monounsaturated_fat_g": 1.282,
+      "polyunsaturated_fat_g": 2.156,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.18,
+      "beta_carotene_only_mcg": 175,
+      "alpha_tocopherol_mg": 0.68,
+      "niacin_only_mg": 0.915,
+      "energy_kj": 507
+    },
+    "annex": {}
+  },
+  "f_usda_172425": {
+    "central_source_code": "02_USDA_172425",
+    "top_level": {
+      "monounsaturated_fat_g": 0.129,
+      "polyunsaturated_fat_g": 0.75,
+      "cholesterol_mg": 0,
+      "niacin_only_mg": 2.8,
+      "energy_kj": 1435
+    },
+    "annex": {}
+  },
+  "f_usda_172475": {
+    "central_source_code": "02_USDA_172475",
+    "top_level": {
+      "monounsaturated_fat_g": 1.925,
+      "polyunsaturated_fat_g": 4.921,
+      "cholesterol_mg": 0,
+      "niacin_only_mg": 0.381,
+      "energy_kj": 603
+    },
+    "annex": {}
+  },
+  "f_usda_172476": {
+    "central_source_code": "02_USDA_172476",
+    "top_level": {
+      "monounsaturated_fat_g": 1.056,
+      "polyunsaturated_fat_g": 2.699,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.62,
+      "alpha_tocopherol_mg": 0.01,
+      "niacin_only_mg": 0.195,
+      "energy_kj": 317
+    },
+    "annex": {}
+  },
+  "f_usda_173734": {
+    "central_source_code": "02_USDA_173734",
+    "top_level": {
+      "monounsaturated_fat_g": 0.123,
+      "polyunsaturated_fat_g": 0.61,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.12,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.21,
+      "niacin_only_mg": 1.955,
+      "energy_kj": 1425
+    },
+    "annex": {}
+  },
+  "f_usda_173735": {
+    "central_source_code": "02_USDA_173735",
+    "top_level": {
+      "monounsaturated_fat_g": 0.047,
+      "polyunsaturated_fat_g": 0.231,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.32,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.87,
+      "niacin_only_mg": 0.505,
+      "energy_kj": 552
+    },
+    "annex": {}
+  },
+  "f_usda_173744": {
+    "central_source_code": "02_USDA_173744",
+    "top_level": {
+      "monounsaturated_fat_g": 0.082,
+      "polyunsaturated_fat_g": 0.586,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.1,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.21,
+      "niacin_only_mg": 2.11,
+      "energy_kj": 1408
+    },
+    "annex": {}
+  },
+  "f_usda_173758": {
+    "central_source_code": "02_USDA_173758",
+    "top_level": {
+      "monounsaturated_fat_g": 0.106,
+      "polyunsaturated_fat_g": 0.542,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 6.9,
+      "beta_carotene_only_mcg": 30,
+      "alpha_tocopherol_mg": 0.39,
+      "niacin_only_mg": 2.075,
+      "energy_kj": 1406
+    },
+    "annex": {}
+  },
+  "f_usda_173759": {
+    "central_source_code": "02_USDA_173759",
+    "top_level": {
+      "monounsaturated_fat_g": 0.044,
+      "polyunsaturated_fat_g": 0.225,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 3.3,
+      "beta_carotene_only_mcg": 9,
+      "alpha_tocopherol_mg": 0.28,
+      "niacin_only_mg": 0.495,
+      "energy_kj": 484
+    },
+    "annex": {}
+  },
+  "f_usda_174272": {
+    "central_source_code": "02_USDA_174272",
+    "top_level": {
+      "monounsaturated_fat_g": 3.205,
+      "polyunsaturated_fat_g": 4.3,
+      "cholesterol_mg": 0,
+      "niacin_only_mg": 2.64,
+      "energy_kj": 803
+    },
+    "annex": {}
+  },
+  "f_usda_174289": {
+    "central_source_code": "02_USDA_174289",
+    "top_level": {
+      "monounsaturated_fat_g": 5.34,
+      "polyunsaturated_fat_g": 8.812,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.62,
+      "beta_carotene_only_mcg": 12,
+      "alpha_tocopherol_mg": 1.54,
+      "niacin_only_mg": 1.024,
+      "energy_kj": 992
+    },
+    "annex": {}
+  },
+  "f_usda_175194": {
+    "central_source_code": "02_USDA_175194",
+    "top_level": {
+      "monounsaturated_fat_g": 0.039,
+      "polyunsaturated_fat_g": 0.275,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.32,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.03,
+      "niacin_only_mg": 0.578,
+      "energy_kj": 532
+    },
+    "annex": {}
+  },
+  "f_usda_175200": {
+    "central_source_code": "02_USDA_175200",
+    "top_level": {
+      "monounsaturated_fat_g": 0.133,
+      "polyunsaturated_fat_g": 0.235,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.34,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.94,
+      "niacin_only_mg": 0.318,
+      "energy_kj": 600
+    },
+    "annex": {}
+  },
+  "f_usda_175203": {
+    "central_source_code": "02_USDA_175203",
+    "top_level": {
+      "monounsaturated_fat_g": 0.031,
+      "polyunsaturated_fat_g": 0.152,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.34,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.94,
+      "niacin_only_mg": 0.14,
+      "energy_kj": 581
+    },
+    "annex": {}
+  },
+  "f_usda_168389": {
+    "central_source_code": "03_USDA_168389",
+    "top_level": {
+      "monounsaturated_fat_g": 0,
+      "polyunsaturated_fat_g": 0.05,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.88,
+      "beta_carotene_only_mcg": 449,
+      "alpha_tocopherol_mg": 1.13,
+      "niacin_only_mg": 0.978,
+      "energy_kj": 85
+    },
+    "annex": {}
+  },
+  "f_usda_168409": {
+    "central_source_code": "03_USDA_168409",
+    "top_level": {
+      "monounsaturated_fat_g": 0.005,
+      "polyunsaturated_fat_g": 0.032,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.67,
+      "beta_carotene_only_mcg": 45,
+      "alpha_tocopherol_mg": 0.03,
+      "niacin_only_mg": 0.098,
+      "energy_kj": 65
+    },
+    "annex": {}
+  },
+  "f_usda_168424": {
+    "central_source_code": "03_USDA_168424",
+    "top_level": {
+      "monounsaturated_fat_g": 0.007,
+      "polyunsaturated_fat_g": 0.048,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.6,
+      "beta_carotene_only_mcg": 22,
+      "alpha_tocopherol_mg": 0.48,
+      "niacin_only_mg": 0.4,
+      "energy_kj": 113
+    },
+    "annex": {}
+  },
+  "f_usda_168580": {
+    "central_source_code": "03_USDA_168580",
+    "top_level": {
+      "monounsaturated_fat_g": 0.031,
+      "polyunsaturated_fat_g": 0.123,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.11,
+      "beta_carotene_only_mcg": 29,
+      "alpha_tocopherol_mg": 0,
+      "niacin_only_mg": 4.956,
+      "energy_kj": 139
+    },
+    "annex": {}
+  },
+  "f_usda_169094": {
+    "central_source_code": "03_USDA_169094",
+    "top_level": {
+      "monounsaturated_fat_g": 7.652,
+      "polyunsaturated_fat_g": 0.629,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 198,
+      "alpha_tocopherol_mg": 1.65,
+      "niacin_only_mg": 0.037,
+      "energy_kj": 485
+    },
+    "annex": {}
+  },
+  "f_usda_169141": {
+    "central_source_code": "03_USDA_169141",
+    "top_level": {
+      "monounsaturated_fat_g": 0.011,
+      "polyunsaturated_fat_g": 0.145,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 3.63,
+      "beta_carotene_only_mcg": 380,
+      "alpha_tocopherol_mg": 0.46,
+      "niacin_only_mg": 0.614,
+      "energy_kj": 147
+    },
+    "annex": {}
+  },
+  "f_usda_169242": {
+    "central_source_code": "03_USDA_169242",
+    "top_level": {
+      "total_sugars_g": 2.38,
+      "niacin_only_mg": 3.877,
+      "energy_kj": 141
+    },
+    "annex": {}
+  },
+  "f_usda_169246": {
+    "central_source_code": "03_USDA_169246",
+    "top_level": {
+      "monounsaturated_fat_g": 0.004,
+      "polyunsaturated_fat_g": 0.166,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 3.9,
+      "beta_carotene_only_mcg": 1000,
+      "alpha_tocopherol_mg": 0.92,
+      "niacin_only_mg": 0.4,
+      "energy_kj": 255
+    },
+    "annex": {}
+  },
+  "f_usda_169250": {
+    "central_source_code": "03_USDA_169250",
+    "top_level": {
+      "monounsaturated_fat_g": 0.02,
+      "polyunsaturated_fat_g": 0.02,
+      "cholesterol_mg": 0,
+      "beta_carotene_only_mcg": 0,
+      "niacin_only_mg": 0.4,
+      "energy_kj": 311
+    },
+    "annex": {}
+  },
+  "f_usda_169255": {
+    "central_source_code": "03_USDA_169255",
+    "top_level": {
+      "monounsaturated_fat_g": 0.044,
+      "polyunsaturated_fat_g": 0.296,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.5,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.02,
+      "niacin_only_mg": 4.494,
+      "energy_kj": 92
+    },
+    "annex": {}
+  },
+  "f_usda_169291": {
+    "central_source_code": "03_USDA_169291",
+    "top_level": {
+      "monounsaturated_fat_g": 0.011,
+      "polyunsaturated_fat_g": 0.091,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.5,
+      "beta_carotene_only_mcg": 120,
+      "alpha_tocopherol_mg": 0.12,
+      "niacin_only_mg": 0.451,
+      "energy_kj": 70
+    },
+    "annex": {}
+  },
+  "f_usda_169383": {
+    "central_source_code": "03_USDA_169383",
+    "top_level": {
+      "cholesterol_mg": 0,
+      "beta_carotene_only_mcg": 120,
+      "niacin_only_mg": 0.89,
+      "energy_kj": 112
+    },
+    "annex": {}
+  },
+  "f_usda_169967": {
+    "central_source_code": "03_USDA_169967",
+    "top_level": {
+      "monounsaturated_fat_g": 0.04,
+      "polyunsaturated_fat_g": 0.17,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.39,
+      "beta_carotene_only_mcg": 929,
+      "alpha_tocopherol_mg": 1.45,
+      "niacin_only_mg": 0.553,
+      "energy_kj": 146
+    },
+    "annex": {}
+  },
+  "f_usda_169977": {
+    "central_source_code": "03_USDA_169977",
+    "top_level": {
+      "monounsaturated_fat_g": 0.012,
+      "polyunsaturated_fat_g": 0.08,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 3.83,
+      "beta_carotene_only_mcg": 670,
+      "alpha_tocopherol_mg": 0.11,
+      "niacin_only_mg": 0.418,
+      "energy_kj": 130
+    },
+    "annex": {}
+  },
+  "f_usda_169988": {
+    "central_source_code": "03_USDA_169988",
+    "top_level": {
+      "monounsaturated_fat_g": 0.032,
+      "polyunsaturated_fat_g": 0.079,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.34,
+      "beta_carotene_only_mcg": 270,
+      "alpha_tocopherol_mg": 0.27,
+      "niacin_only_mg": 0.32,
+      "energy_kj": 57
+    },
+    "annex": {}
+  },
+  "f_usda_170108": {
+    "central_source_code": "03_USDA_170108",
+    "top_level": {
+      "monounsaturated_fat_g": 0.007,
+      "polyunsaturated_fat_g": 0.156,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.2,
+      "beta_carotene_only_mcg": 1624,
+      "alpha_tocopherol_mg": 1.58,
+      "niacin_only_mg": 0.979,
+      "energy_kj": 111
+    },
+    "annex": {}
+  },
+  "f_usda_170383": {
+    "central_source_code": "03_USDA_170383",
+    "top_level": {
+      "monounsaturated_fat_g": 0.023,
+      "polyunsaturated_fat_g": 0.153,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.2,
+      "beta_carotene_only_mcg": 450,
+      "alpha_tocopherol_mg": 0.88,
+      "niacin_only_mg": 0.745,
+      "energy_kj": 179
+    },
+    "annex": {}
+  },
+  "f_usda_168421": {
+    "central_source_code": "04_USDA_168421",
+    "top_level": {
+      "monounsaturated_fat_g": 0.104,
+      "polyunsaturated_fat_g": 0.673,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.99,
+      "beta_carotene_only_mcg": 2873,
+      "alpha_tocopherol_mg": 0.66,
+      "niacin_only_mg": 1.18,
+      "energy_kj": 148
+    },
+    "annex": {}
+  },
+  "f_usda_169247": {
+    "central_source_code": "04_USDA_169247",
+    "top_level": {
+      "monounsaturated_fat_g": 0.012,
+      "polyunsaturated_fat_g": 0.16,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.19,
+      "beta_carotene_only_mcg": 5226,
+      "alpha_tocopherol_mg": 0.13,
+      "niacin_only_mg": 0.313,
+      "energy_kj": 72
+    },
+    "annex": {}
+  },
+  "f_usda_169248": {
+    "central_source_code": "04_USDA_169248",
+    "top_level": {
+      "monounsaturated_fat_g": 0.006,
+      "polyunsaturated_fat_g": 0.074,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.97,
+      "beta_carotene_only_mcg": 299,
+      "alpha_tocopherol_mg": 0.18,
+      "niacin_only_mg": 0.123,
+      "energy_kj": 58
+    },
+    "annex": {}
+  },
+  "f_usda_169249": {
+    "central_source_code": "04_USDA_169249",
+    "top_level": {
+      "monounsaturated_fat_g": 0.006,
+      "polyunsaturated_fat_g": 0.082,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.78,
+      "beta_carotene_only_mcg": 4443,
+      "alpha_tocopherol_mg": 0.22,
+      "niacin_only_mg": 0.375,
+      "energy_kj": 62
+    },
+    "annex": {}
+  },
+  "f_usda_169387": {
+    "central_source_code": "04_USDA_169387",
+    "top_level": {
+      "monounsaturated_fat_g": 0.049,
+      "polyunsaturated_fat_g": 0.319,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.05,
+      "beta_carotene_only_mcg": 1424,
+      "alpha_tocopherol_mg": 0.43,
+      "niacin_only_mg": 0.305,
+      "energy_kj": 105
+    },
+    "annex": {}
+  },
+  "f_usda_170390": {
+    "central_source_code": "04_USDA_170390",
+    "top_level": {
+      "monounsaturated_fat_g": 0.015,
+      "polyunsaturated_fat_g": 0.096,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.18,
+      "beta_carotene_only_mcg": 2681,
+      "alpha_tocopherol_mg": 0.09,
+      "niacin_only_mg": 0.5,
+      "energy_kj": 55
+    },
+    "annex": {}
+  },
+  "f_usda_169985": {
+    "central_source_code": "05_USDA_169985",
+    "top_level": {
+      "monounsaturated_fat_g": 0.075,
+      "polyunsaturated_fat_g": 0.048,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.7,
+      "beta_carotene_only_mcg": 8,
+      "alpha_tocopherol_mg": 0.19,
+      "niacin_only_mg": 0.854,
+      "energy_kj": 667
+    },
+    "annex": {}
+  },
+  "f_usda_170073": {
+    "central_source_code": "05_USDA_170073",
+    "top_level": {
+      "monounsaturated_fat_g": 0.005,
+      "polyunsaturated_fat_g": 0.043,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.8,
+      "beta_carotene_only_mcg": 13,
+      "alpha_tocopherol_mg": 0.46,
+      "niacin_only_mg": 0.2,
+      "energy_kj": 159
+    },
+    "annex": {}
+  },
+  "f_usda_168588": {
+    "central_source_code": "06_USDA_168588",
+    "top_level": {
+      "monounsaturated_fat_g": 32.445,
+      "polyunsaturated_fat_g": 13.613,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.43,
+      "beta_carotene_only_mcg": 1,
+      "alpha_tocopherol_mg": 24.21,
+      "niacin_only_mg": 3.155,
+      "energy_kj": 2568
+    },
+    "annex": {}
+  },
+  "f_usda_170148": {
+    "central_source_code": "06_USDA_170148",
+    "top_level": {
+      "monounsaturated_fat_g": 5.4,
+      "polyunsaturated_fat_g": 38.1,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.5,
+      "beta_carotene_only_mcg": 7,
+      "alpha_tocopherol_mg": 0.8,
+      "niacin_only_mg": 9.2,
+      "energy_kj": 2313
+    },
+    "annex": {}
+  },
+  "f_usda_170158": {
+    "central_source_code": "06_USDA_170158",
+    "top_level": {
+      "monounsaturated_fat_g": 33.076,
+      "polyunsaturated_fat_g": 12.955,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.86,
+      "beta_carotene_only_mcg": 1,
+      "alpha_tocopherol_mg": 23.9,
+      "niacin_only_mg": 3.637,
+      "energy_kj": 2502
+    },
+    "annex": {}
+  },
+  "f_usda_170178": {
+    "central_source_code": "06_USDA_170178",
+    "top_level": {
+      "monounsaturated_fat_g": 58.877,
+      "polyunsaturated_fat_g": 1.502,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.57,
+      "alpha_tocopherol_mg": 0.54,
+      "niacin_only_mg": 2.473,
+      "energy_kj": 3004
+    },
+    "annex": {}
+  },
+  "f_usda_170182": {
+    "central_source_code": "06_USDA_170182",
+    "top_level": {
+      "monounsaturated_fat_g": 40.801,
+      "polyunsaturated_fat_g": 21.614,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 3.97,
+      "beta_carotene_only_mcg": 29,
+      "alpha_tocopherol_mg": 1.4,
+      "niacin_only_mg": 1.167,
+      "energy_kj": 2889
+    },
+    "annex": {}
+  },
+  "f_usda_170189": {
+    "central_source_code": "06_USDA_170189",
+    "top_level": {
+      "monounsaturated_fat_g": 20.302,
+      "polyunsaturated_fat_g": 23.564,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.49,
+      "beta_carotene_only_mcg": 40,
+      "alpha_tocopherol_mg": 0.25,
+      "niacin_only_mg": 5.45,
+      "energy_kj": 2489
+    },
+    "annex": {}
+  },
+  "f_usda_170569": {
+    "central_source_code": "06_USDA_170569",
+    "top_level": {
+      "monounsaturated_fat_g": 23.879,
+      "polyunsaturated_fat_g": 24.399,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.33,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 5.65,
+      "niacin_only_mg": 0.295,
+      "energy_kj": 2757
+    },
+    "annex": {}
+  },
+  "f_usda_170581": {
+    "central_source_code": "06_USDA_170581",
+    "top_level": {
+      "monounsaturated_fat_g": 45.652,
+      "polyunsaturated_fat_g": 7.92,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.34,
+      "beta_carotene_only_mcg": 11,
+      "alpha_tocopherol_mg": 15.03,
+      "niacin_only_mg": 1.8,
+      "energy_kj": 2629
+    },
+    "annex": {}
+  },
+  "f_usda_172470": {
+    "central_source_code": "06_USDA_172470",
+    "top_level": {
+      "monounsaturated_fat_g": 25.941,
+      "polyunsaturated_fat_g": 12.535,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 10.49,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 9.1,
+      "niacin_only_mg": 13.112,
+      "energy_kj": 2501
+    },
+    "annex": {}
+  },
+  "f_usda_170416": {
+    "central_source_code": "07_USDA_170416",
+    "top_level": {
+      "monounsaturated_fat_g": 0.295,
+      "polyunsaturated_fat_g": 0.124,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.85,
+      "beta_carotene_only_mcg": 5054,
+      "alpha_tocopherol_mg": 0.75,
+      "niacin_only_mg": 1.313,
+      "energy_kj": 151
+    },
+    "annex": {}
+  },
+  "f_usda_170924": {
+    "central_source_code": "07_USDA_170924",
+    "top_level": {
+      "monounsaturated_fat_g": 8.782,
+      "polyunsaturated_fat_g": 3.056,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.76,
+      "beta_carotene_only_mcg": 11,
+      "alpha_tocopherol_mg": 25.24,
+      "niacin_only_mg": 3.26,
+      "energy_kj": 1359
+    },
+    "annex": {}
+  },
+  "f_usda_170926": {
+    "central_source_code": "07_USDA_170926",
+    "top_level": {
+      "monounsaturated_fat_g": 0.479,
+      "polyunsaturated_fat_g": 0.929,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 3.39,
+      "beta_carotene_only_mcg": 18,
+      "alpha_tocopherol_mg": 0,
+      "niacin_only_mg": 9.62,
+      "energy_kj": 1404
+    },
+    "annex": {}
+  },
+  "f_usda_170938": {
+    "central_source_code": "07_USDA_170938",
+    "top_level": {
+      "monounsaturated_fat_g": 0.47,
+      "polyunsaturated_fat_g": 1.19,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.71,
+      "beta_carotene_only_mcg": 2264,
+      "alpha_tocopherol_mg": 7.48,
+      "niacin_only_mg": 4.94,
+      "energy_kj": 1156
+    },
+    "annex": {}
+  },
+  "f_usda_171325": {
+    "central_source_code": "07_USDA_171325",
+    "top_level": {
+      "monounsaturated_fat_g": 0.115,
+      "polyunsaturated_fat_g": 0.178,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 2.43,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.67,
+      "niacin_only_mg": 0.796,
+      "energy_kj": 1386
+    },
+    "annex": {}
+  },
+  "f_usda_171328": {
+    "central_source_code": "07_USDA_171328",
+    "top_level": {
+      "monounsaturated_fat_g": 0.716,
+      "polyunsaturated_fat_g": 1.369,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.09,
+      "beta_carotene_only_mcg": 1007,
+      "alpha_tocopherol_mg": 18.26,
+      "niacin_only_mg": 4.64,
+      "energy_kj": 1107
+    },
+    "annex": {}
+  },
+  "f_usda_171333": {
+    "central_source_code": "07_USDA_171333",
+    "top_level": {
+      "monounsaturated_fat_g": 3.014,
+      "polyunsaturated_fat_g": 2.339,
+      "cholesterol_mg": 0,
+      "niacin_only_mg": 1,
+      "energy_kj": 1387
+    },
+    "annex": {}
+  },
+  "f_usda_172232": {
+    "central_source_code": "07_USDA_172232",
+    "top_level": {
+      "monounsaturated_fat_g": 0.088,
+      "polyunsaturated_fat_g": 0.389,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.3,
+      "beta_carotene_only_mcg": 3142,
+      "alpha_tocopherol_mg": 0.8,
+      "niacin_only_mg": 0.902,
+      "energy_kj": 94
+    },
+    "annex": {}
+  },
+  "f_usda_167755": {
+    "central_source_code": "08_USDA_167755",
+    "top_level": {
+      "monounsaturated_fat_g": 0.064,
+      "polyunsaturated_fat_g": 0.375,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.42,
+      "beta_carotene_only_mcg": 12,
+      "alpha_tocopherol_mg": 0.87,
+      "niacin_only_mg": 0.598,
+      "energy_kj": 220
+    },
+    "annex": {}
+  },
+  "f_usda_167759": {
+    "central_source_code": "08_USDA_167759",
+    "top_level": {
+      "monounsaturated_fat_g": 0.521,
+      "polyunsaturated_fat_g": 0.011,
+      "cholesterol_mg": 0,
+      "niacin_only_mg": 0.2,
+      "energy_kj": 347
+    },
+    "annex": {}
+  },
+  "f_usda_168162": {
+    "central_source_code": "08_USDA_168162",
+    "top_level": {
+      "monounsaturated_fat_g": 0.053,
+      "polyunsaturated_fat_g": 0.062,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 38.13,
+      "beta_carotene_only_mcg": 394,
+      "alpha_tocopherol_mg": 0.43,
+      "niacin_only_mg": 1.882,
+      "energy_kj": 1006
+    },
+    "annex": {}
+  },
+  "f_usda_169092": {
+    "central_source_code": "08_USDA_169092",
+    "top_level": {
+      "monounsaturated_fat_g": 0.003,
+      "polyunsaturated_fat_g": 0.081,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 7.86,
+      "beta_carotene_only_mcg": 2020,
+      "alpha_tocopherol_mg": 0.05,
+      "niacin_only_mg": 0.734,
+      "energy_kj": 141
+    },
+    "annex": {}
+  },
+  "f_usda_169105": {
+    "central_source_code": "08_USDA_169105",
+    "top_level": {
+      "monounsaturated_fat_g": 0.06,
+      "polyunsaturated_fat_g": 0.065,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 10.58,
+      "beta_carotene_only_mcg": 155,
+      "alpha_tocopherol_mg": 0.2,
+      "niacin_only_mg": 0.376,
+      "energy_kj": 223
+    },
+    "annex": {}
+  },
+  "f_usda_169108": {
+    "central_source_code": "08_USDA_169108",
+    "top_level": {
+      "monounsaturated_fat_g": 0.086,
+      "polyunsaturated_fat_g": 0.411,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 11.2,
+      "beta_carotene_only_mcg": 743,
+      "alpha_tocopherol_mg": 0.02,
+      "niacin_only_mg": 1.5,
+      "energy_kj": 406
+    },
+    "annex": {}
+  },
+  "f_usda_169118": {
+    "central_source_code": "08_USDA_169118",
+    "top_level": {
+      "monounsaturated_fat_g": 0.084,
+      "polyunsaturated_fat_g": 0.094,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 9.75,
+      "beta_carotene_only_mcg": 14,
+      "alpha_tocopherol_mg": 0.12,
+      "niacin_only_mg": 0.161,
+      "energy_kj": 239
+    },
+    "annex": {}
+  },
+  "f_usda_169913": {
+    "central_source_code": "08_USDA_169913",
+    "top_level": {
+      "monounsaturated_fat_g": 0.041,
+      "polyunsaturated_fat_g": 0.207,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 8.1,
+      "beta_carotene_only_mcg": 9,
+      "alpha_tocopherol_mg": 0.87,
+      "niacin_only_mg": 0.62,
+      "energy_kj": 180
+    },
+    "annex": {}
+  },
+  "f_usda_169928": {
+    "central_source_code": "08_USDA_169928",
+    "top_level": {
+      "monounsaturated_fat_g": 0.067,
+      "polyunsaturated_fat_g": 0.086,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 8.39,
+      "beta_carotene_only_mcg": 162,
+      "alpha_tocopherol_mg": 0.73,
+      "niacin_only_mg": 0.806,
+      "energy_kj": 165
+    },
+    "annex": {}
+  },
+  "f_usda_169949": {
+    "central_source_code": "08_USDA_169949",
+    "top_level": {
+      "monounsaturated_fat_g": 0.134,
+      "polyunsaturated_fat_g": 0.044,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 9.92,
+      "beta_carotene_only_mcg": 190,
+      "alpha_tocopherol_mg": 0.26,
+      "niacin_only_mg": 0.417,
+      "energy_kj": 192
+    },
+    "annex": {}
+  },
+  "f_usda_171697": {
+    "central_source_code": "08_USDA_171697",
+    "top_level": {
+      "monounsaturated_fat_g": 0.17,
+      "polyunsaturated_fat_g": 0.077,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 9.24,
+      "beta_carotene_only_mcg": 1094,
+      "alpha_tocopherol_mg": 0.89,
+      "niacin_only_mg": 0.6,
+      "energy_kj": 201
+    },
+    "annex": {}
+  },
+  "f_usda_171719": {
+    "central_source_code": "08_USDA_171719",
+    "top_level": {
+      "monounsaturated_fat_g": 0.047,
+      "polyunsaturated_fat_g": 0.052,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 12.82,
+      "beta_carotene_only_mcg": 38,
+      "alpha_tocopherol_mg": 0.07,
+      "niacin_only_mg": 0.154,
+      "energy_kj": 263
+    },
+    "annex": {}
+  },
+  "f_usda_173941": {
+    "central_source_code": "08_USDA_173941",
+    "top_level": {
+      "monounsaturated_fat_g": 0.074,
+      "polyunsaturated_fat_g": 0.074,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 53.44,
+      "beta_carotene_only_mcg": 2163,
+      "alpha_tocopherol_mg": 4.33,
+      "niacin_only_mg": 2.589,
+      "energy_kj": 1009
+    },
+    "annex": {}
+  },
+  "f_usda_173946": {
+    "central_source_code": "08_USDA_173946",
+    "top_level": {
+      "monounsaturated_fat_g": 0.047,
+      "polyunsaturated_fat_g": 0.28,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 4.88,
+      "beta_carotene_only_mcg": 128,
+      "alpha_tocopherol_mg": 1.17,
+      "niacin_only_mg": 0.646,
+      "energy_kj": 181
+    },
+    "annex": {}
+  },
+  "f_usda_174665": {
+    "central_source_code": "08_USDA_174665",
+    "top_level": {
+      "monounsaturated_fat_g": 0.159,
+      "polyunsaturated_fat_g": 0.345,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 47.92,
+      "beta_carotene_only_mcg": 6,
+      "alpha_tocopherol_mg": 0.35,
+      "niacin_only_mg": 0.619,
+      "energy_kj": 1041
+    },
+    "annex": {}
+  },
+  "f_usda_174673": {
+    "central_source_code": "08_USDA_174673",
+    "top_level": {
+      "monounsaturated_fat_g": 0.02,
+      "polyunsaturated_fat_g": 0.036,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 6.89,
+      "beta_carotene_only_mcg": 686,
+      "alpha_tocopherol_mg": 0.13,
+      "niacin_only_mg": 0.204,
+      "energy_kj": 176
+    },
+    "annex": {}
+  },
+  "f_usda_171955": {
+    "central_source_code": "09_USDA_171955",
+    "top_level": {
+      "monounsaturated_fat_g": 0.094,
+      "polyunsaturated_fat_g": 0.231,
+      "cholesterol_mg": 43,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.64,
+      "niacin_only_mg": 2.063,
+      "energy_kj": 343
+    },
+    "annex": {}
+  },
+  "f_usda_171978": {
+    "central_source_code": "09_USDA_171978",
+    "top_level": {
+      "monounsaturated_fat_g": 0.253,
+      "polyunsaturated_fat_g": 0.528,
+      "cholesterol_mg": 40,
+      "total_sugars_g": 0.62,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.85,
+      "niacin_only_mg": 0.925,
+      "energy_kj": 213
+    },
+    "annex": {}
+  },
+  "f_usda_173717": {
+    "central_source_code": "09_USDA_173717",
+    "top_level": {
+      "monounsaturated_fat_g": 1.979,
+      "polyunsaturated_fat_g": 1.507,
+      "cholesterol_mg": 59,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 2.34,
+      "niacin_only_mg": 5.567,
+      "energy_kj": 589
+    },
+    "annex": {}
+  },
+  "f_usda_174204": {
+    "central_source_code": "09_USDA_174204",
+    "top_level": {
+      "monounsaturated_fat_g": 0.192,
+      "polyunsaturated_fat_g": 0.387,
+      "cholesterol_mg": 78,
+      "niacin_only_mg": 2.7,
+      "energy_kj": 364
+    },
+    "annex": {}
+  },
+  "f_usda_174208": {
+    "central_source_code": "09_USDA_174208",
+    "top_level": {
+      "monounsaturated_fat_g": 0.22,
+      "polyunsaturated_fat_g": 0.296,
+      "cholesterol_mg": 127,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.87,
+      "niacin_only_mg": 1.591,
+      "energy_kj": 324
+    },
+    "annex": {}
+  },
+  "f_usda_174223": {
+    "central_source_code": "09_USDA_174223",
+    "top_level": {
+      "monounsaturated_fat_g": 0.107,
+      "polyunsaturated_fat_g": 0.524,
+      "cholesterol_mg": 233,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 1.2,
+      "niacin_only_mg": 2.175,
+      "energy_kj": 385
+    },
+    "annex": {}
+  },
+  "f_usda_175139": {
+    "central_source_code": "09_USDA_175139",
+    "top_level": {
+      "monounsaturated_fat_g": 3.869,
+      "polyunsaturated_fat_g": 5.148,
+      "cholesterol_mg": 142,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 2.04,
+      "niacin_only_mg": 5.245,
+      "energy_kj": 871
+    },
+    "annex": {}
+  },
+  "f_usda_175167": {
+    "central_source_code": "09_USDA_175167",
+    "top_level": {
+      "monounsaturated_fat_g": 3.77,
+      "polyunsaturated_fat_g": 3.886,
+      "cholesterol_mg": 55,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 3.55,
+      "niacin_only_mg": 8.672,
+      "energy_kj": 871
+    },
+    "annex": {}
+  },
+  "f_usda_175168": {
+    "central_source_code": "09_USDA_175168",
+    "top_level": {
+      "monounsaturated_fat_g": 4.181,
+      "polyunsaturated_fat_g": 4.553,
+      "cholesterol_mg": 63,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 1.14,
+      "niacin_only_mg": 8.045,
+      "energy_kj": 861
+    },
+    "annex": {}
+  },
+  "f_usda_171477": {
+    "central_source_code": "10_USDA_171477",
+    "top_level": {
+      "monounsaturated_fat_g": 1.24,
+      "polyunsaturated_fat_g": 0.77,
+      "cholesterol_mg": 85,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.27,
+      "niacin_only_mg": 13.712,
+      "energy_kj": 690
+    },
+    "annex": {}
+  },
+  "f_usda_171496": {
+    "central_source_code": "10_USDA_171496",
+    "top_level": {
+      "monounsaturated_fat_g": 0.626,
+      "polyunsaturated_fat_g": 0.528,
+      "cholesterol_mg": 80,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.06,
+      "niacin_only_mg": 11.75,
+      "energy_kj": 617
+    },
+    "annex": {}
+  },
+  "f_usda_172388": {
+    "central_source_code": "10_USDA_172388",
+    "top_level": {
+      "monounsaturated_fat_g": 3.361,
+      "polyunsaturated_fat_g": 1.695,
+      "cholesterol_mg": 133,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.18,
+      "niacin_only_mg": 6.208,
+      "energy_kj": 750
+    },
+    "annex": {}
+  },
+  "f_usda_172419": {
+    "central_source_code": "10_USDA_172419",
+    "top_level": {
+      "monounsaturated_fat_g": 1.28,
+      "polyunsaturated_fat_g": 1.17,
+      "cholesterol_mg": 70,
+      "niacin_only_mg": 8.2,
+      "energy_kj": 561
+    },
+    "annex": {}
+  },
+  "f_usda_172183": {
+    "central_source_code": "11_USDA_172183",
+    "top_level": {
+      "monounsaturated_fat_g": 0,
+      "polyunsaturated_fat_g": 0,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.71,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0,
+      "niacin_only_mg": 0.105,
+      "energy_kj": 216
+    },
+    "annex": {}
+  },
+  "f_usda_172191": {
+    "central_source_code": "11_USDA_172191",
+    "top_level": {
+      "monounsaturated_fat_g": 4.324,
+      "polyunsaturated_fat_g": 1.324,
+      "cholesterol_mg": 844,
+      "total_sugars_g": 0.4,
+      "beta_carotene_only_mcg": 11,
+      "alpha_tocopherol_mg": 1.08,
+      "niacin_only_mg": 0.15,
+      "energy_kj": 663
+    },
+    "annex": {}
+  },
+  "f_usda_170845": {
+    "central_source_code": "12_USDA_170845",
+    "top_level": {
+      "monounsaturated_fat_g": 6.573,
+      "polyunsaturated_fat_g": 0.765,
+      "cholesterol_mg": 79,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 57,
+      "alpha_tocopherol_mg": 0.19,
+      "niacin_only_mg": 0.104,
+      "energy_kj": 1249
+    },
+    "annex": {}
+  },
+  "f_usda_170848": {
+    "central_source_code": "12_USDA_170848",
+    "top_level": {
+      "monounsaturated_fat_g": 7.515,
+      "polyunsaturated_fat_g": 0.569,
+      "cholesterol_mg": 68,
+      "total_sugars_g": 0.11,
+      "beta_carotene_only_mcg": 66,
+      "alpha_tocopherol_mg": 0.22,
+      "niacin_only_mg": 0.271,
+      "energy_kj": 1641
+    },
+    "annex": {}
+  },
+  "f_usda_170851": {
+    "central_source_code": "12_USDA_170851",
+    "top_level": {
+      "monounsaturated_fat_g": 2.659,
+      "polyunsaturated_fat_g": 0.445,
+      "cholesterol_mg": 49,
+      "total_sugars_g": 0.27,
+      "beta_carotene_only_mcg": 33,
+      "alpha_tocopherol_mg": 0.11,
+      "niacin_only_mg": 0.137,
+      "energy_kj": 627
+    },
+    "annex": {}
+  },
+  "f_usda_171284": {
+    "central_source_code": "12_USDA_171284",
+    "top_level": {
+      "monounsaturated_fat_g": 0.893,
+      "polyunsaturated_fat_g": 0.092,
+      "cholesterol_mg": 13,
+      "total_sugars_g": 4.66,
+      "beta_carotene_only_mcg": 5,
+      "alpha_tocopherol_mg": 0.06,
+      "niacin_only_mg": 0.075,
+      "energy_kj": 257
+    },
+    "annex": {}
+  },
+  "f_usda_171304": {
+    "central_source_code": "12_USDA_171304",
+    "top_level": {
+      "monounsaturated_fat_g": 2.136,
+      "polyunsaturated_fat_g": 0.469,
+      "cholesterol_mg": 13,
+      "total_sugars_g": 4,
+      "beta_carotene_only_mcg": 7,
+      "alpha_tocopherol_mg": 0.01,
+      "niacin_only_mg": 0.208,
+      "energy_kj": 406
+    },
+    "annex": {}
+  },
+  "f_usda_173418": {
+    "central_source_code": "12_USDA_173418",
+    "top_level": {
+      "monounsaturated_fat_g": 8.907,
+      "polyunsaturated_fat_g": 1.483,
+      "cholesterol_mg": 101,
+      "total_sugars_g": 3.76,
+      "beta_carotene_only_mcg": 59,
+      "alpha_tocopherol_mg": 0.86,
+      "niacin_only_mg": 0.091,
+      "energy_kj": 1466
+    },
+    "annex": {}
+  },
+  "f_usda_173420": {
+    "central_source_code": "12_USDA_173420",
+    "top_level": {
+      "monounsaturated_fat_g": 4.623,
+      "polyunsaturated_fat_g": 0.591,
+      "cholesterol_mg": 89,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 3,
+      "alpha_tocopherol_mg": 0.18,
+      "niacin_only_mg": 0.991,
+      "energy_kj": 1107
+    },
+    "annex": {}
+  },
+  "f_usda_171013": {
+    "central_source_code": "13_USDA_171013",
+    "top_level": {
+      "monounsaturated_fat_g": 39.3,
+      "polyunsaturated_fat_g": 35,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 32.3,
+      "niacin_only_mg": 0,
+      "energy_kj": 3699
+    },
+    "annex": {}
+  },
+  "f_usda_171017": {
+    "central_source_code": "13_USDA_171017",
+    "top_level": {
+      "monounsaturated_fat_g": 45.4,
+      "polyunsaturated_fat_g": 40.1,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 41.08,
+      "niacin_only_mg": 0,
+      "energy_kj": 3699
+    },
+    "annex": {}
+  },
+  "f_usda_171029": {
+    "central_source_code": "13_USDA_171029",
+    "top_level": {
+      "monounsaturated_fat_g": 27.576,
+      "polyunsaturated_fat_g": 54.677,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 14.3,
+      "niacin_only_mg": 0,
+      "energy_kj": 3766
+    },
+    "annex": {}
+  },
+  "f_usda_171412": {
+    "central_source_code": "13_USDA_171412",
+    "top_level": {
+      "monounsaturated_fat_g": 6.332,
+      "polyunsaturated_fat_g": 1.702,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.11,
+      "niacin_only_mg": 0,
+      "energy_kj": 3730
+    },
+    "annex": {}
+  },
+  "f_usda_172336": {
+    "central_source_code": "13_USDA_172336",
+    "top_level": {
+      "monounsaturated_fat_g": 63.276,
+      "polyunsaturated_fat_g": 28.142,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 17.46,
+      "niacin_only_mg": 0,
+      "energy_kj": 3699
+    },
+    "annex": {}
+  },
+  "f_usda_173430": {
+    "central_source_code": "13_USDA_173430",
+    "top_level": {
+      "monounsaturated_fat_g": 23.43,
+      "polyunsaturated_fat_g": 3.01,
+      "cholesterol_mg": 215,
+      "total_sugars_g": 0.06,
+      "beta_carotene_only_mcg": 158,
+      "alpha_tocopherol_mg": 2.32,
+      "niacin_only_mg": 0.042,
+      "energy_kj": 2999
+    },
+    "annex": {}
+  },
+  "f_usda_173573": {
+    "central_source_code": "13_USDA_173573",
+    "top_level": {
+      "monounsaturated_fat_g": 70.554,
+      "polyunsaturated_fat_g": 13.486,
+      "niacin_only_mg": 0,
+      "energy_kj": 3699
+    },
+    "annex": {}
+  },
+  "f_usda_171890": {
+    "central_source_code": "14_USDA_171890",
+    "top_level": {
+      "monounsaturated_fat_g": 0.015,
+      "polyunsaturated_fat_g": 0.001,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.01,
+      "niacin_only_mg": 0.191,
+      "energy_kj": 2
+    },
+    "annex": {}
+  },
+  "f_usda_171917": {
+    "central_source_code": "14_USDA_171917",
+    "top_level": {
+      "monounsaturated_fat_g": 0,
+      "polyunsaturated_fat_g": 0,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0,
+      "niacin_only_mg": 0.03,
+      "energy_kj": 4
+    },
+    "annex": {}
+  },
+  "f_usda_173227": {
+    "central_source_code": "14_USDA_173227",
+    "top_level": {
+      "monounsaturated_fat_g": 0.001,
+      "polyunsaturated_fat_g": 0.004,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0,
+      "niacin_only_mg": 0,
+      "energy_kj": 4
+    },
+    "annex": {}
+  },
+  "f_usda_174832": {
+    "central_source_code": "14_USDA_174832",
+    "top_level": {
+      "monounsaturated_fat_g": 0.59,
+      "polyunsaturated_fat_g": 0.24,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.81,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 6.33,
+      "niacin_only_mg": 0.07,
+      "energy_kj": 65
+    },
+    "annex": {}
+  },
+  "f_usda_169593": {
+    "central_source_code": "15_USDA_169593",
+    "top_level": {
+      "monounsaturated_fat_g": 4.57,
+      "polyunsaturated_fat_g": 0.44,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 1.75,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0.1,
+      "niacin_only_mg": 2.185,
+      "energy_kj": 952
+    },
+    "annex": {}
+  },
+  "f_usda_172234": {
+    "central_source_code": "15_USDA_172234",
+    "top_level": {
+      "monounsaturated_fat_g": 2.182,
+      "polyunsaturated_fat_g": 0.774,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.92,
+      "beta_carotene_only_mcg": 51,
+      "alpha_tocopherol_mg": 0.36,
+      "niacin_only_mg": 0.565,
+      "energy_kj": 253
+    },
+    "annex": {}
+  },
+  "f_usda_172241": {
+    "central_source_code": "15_USDA_172241",
+    "top_level": {
+      "total_sugars_g": 14.95,
+      "energy_kj": 369
+    },
+    "annex": {}
+  },
+  "f_usda_173469": {
+    "central_source_code": "15_USDA_173469",
+    "top_level": {
+      "monounsaturated_fat_g": 0,
+      "polyunsaturated_fat_g": 0,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.4,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0,
+      "niacin_only_mg": 0,
+      "energy_kj": 90
+    },
+    "annex": {}
+  },
+  "f_usda_174277": {
+    "central_source_code": "15_USDA_174277",
+    "top_level": {
+      "monounsaturated_fat_g": 0.088,
+      "polyunsaturated_fat_g": 0.263,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 0.4,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0,
+      "niacin_only_mg": 2.196,
+      "energy_kj": 222
+    },
+    "annex": {}
+  },
+  "f_usda_174531": {
+    "central_source_code": "15_USDA_174531",
+    "top_level": {
+      "monounsaturated_fat_g": 0.002,
+      "polyunsaturated_fat_g": 0.003,
+      "cholesterol_mg": 0,
+      "total_sugars_g": 3.64,
+      "beta_carotene_only_mcg": 0,
+      "alpha_tocopherol_mg": 0,
+      "niacin_only_mg": 2.313,
+      "energy_kj": 146
+    },
+    "annex": {}
+  }
+}

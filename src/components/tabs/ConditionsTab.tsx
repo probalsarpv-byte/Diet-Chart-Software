@@ -428,10 +428,16 @@ export const ConditionsTab: React.FC = () => {
                     F: {food.per_100g.fat_g}g
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-500 font-medium">
-                    GL: {food.glycemic_load}
+                    GL: {food.glycemic_load ?? 'Unknown'}
                   </span>
-                  <span className={`px-1.5 py-0.5 rounded font-medium ${food.pral_score < 0 ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'}`}>
-                    PRAL: {food.pral_score}
+                  <span className={`px-1.5 py-0.5 rounded font-medium ${
+                    food.pral_score === null || food.pral_score === undefined
+                      ? 'bg-muted text-muted-foreground'
+                      : food.pral_score < 0
+                      ? 'bg-emerald-500/10 text-emerald-500'
+                      : 'bg-rose-500/10 text-rose-500'
+                  }`}>
+                    PRAL: {food.pral_score ?? 'N/A'}
                   </span>
                   {food.secondary_categories?.length ? (
                     <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold">

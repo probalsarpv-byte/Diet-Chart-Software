@@ -9,6 +9,7 @@
  */
 
 import foodsData from '../../data/foods.json';
+import databaseManifest from '../../data/food-composition/databaseManifest.json';
 import type { FoodItem, PatientProfile, WeeklyDietPlan } from '../../types';
 import type { R4ProtocolStudioData } from '../../types/r4Protocol';
 import type { R5MedicationRecord, R5NutritionAdjustmentContract } from '../../types/r5Systems';
@@ -51,28 +52,36 @@ export function computeFoodCompositionVersionDigest(foodPool: FoodItem[] = ALL_F
   if (cached && cached.len === foodPool.length) {
     return cached.digest;
   }
-  const serialized = foodPool
-    .map(f =>
-      [
-        f.id,
-        f.per_100g?.kcal ?? 'null',
-        f.per_100g?.protein_g ?? 'null',
-        f.per_100g?.carbs_g ?? 'null',
-        f.per_100g?.fat_g ?? 'null',
-        f.per_100g?.saturated_fat_g ?? 'null',
-        f.micronutrients?.potassium_mg ?? 'null',
-        f.micronutrients?.phosphorus_mg ?? 'null',
-        f.micronutrients?.sodium_mg ?? 'null',
-        f.micronutrients?.vitamin_k_mcg ?? 'null',
-        f.micronutrients?.vitamin_b12_mcg ?? 'null',
-        f.edible_portion_factor ?? 1,
-        f.raw_to_cooked_ratio ?? 1,
-        f.nutrient_provenance?.baseline_source || '',
-        f.nutrient_provenance?.supplemented_source || '',
-      ].join('|')
-    )
-    .sort()
-    .join(';');
+  const manifestPrefix =
+    foodPool === ALL_FOODS_DEFAULT
+      ? `manifest:${databaseManifest.databaseVersion}:${databaseManifest.sourceCommitSha}:${databaseManifest.runtimeFoodsSha256}||`
+      : `custom_pool:${foodPool.length}||`;
+  const serialized =
+    manifestPrefix +
+    foodPool
+      .map(f =>
+        [
+          f.id,
+          f.central_source_code || '',
+          f.per_100g?.kcal ?? 'null',
+          f.per_100g?.protein_g ?? 'null',
+          f.per_100g?.carbs_g ?? 'null',
+          f.per_100g?.fat_g ?? 'null',
+          f.per_100g?.saturated_fat_g ?? 'null',
+          f.micronutrients?.potassium_mg ?? 'null',
+          f.micronutrients?.phosphorus_mg ?? 'null',
+          f.micronutrients?.sodium_mg ?? 'null',
+          f.micronutrients?.vitamin_k_mcg ?? 'null',
+          f.micronutrients?.vitamin_b12_mcg ?? 'null',
+          f.edible_portion_factor ?? 'null',
+          f.raw_to_cooked_ratio ?? 'null',
+          f.review_status || '',
+          f.nutrient_provenance?.baseline_source || '',
+          f.nutrient_provenance?.supplemented_source || '',
+        ].join('|')
+      )
+      .sort()
+      .join(';');
   const digest = stableHash(serialized);
   FOOD_POOL_DIGEST_CACHE.set(foodPool, { len: foodPool.length, digest });
   return digest;
