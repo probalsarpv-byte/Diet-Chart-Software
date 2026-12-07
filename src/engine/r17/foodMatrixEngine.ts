@@ -20,8 +20,10 @@ const MATRIX_REGISTRY = new Map(
 );
 
 export function getCanonicalFoodDatabaseStats(foods: FoodItem[] = foodsData as unknown as FoodItem[]) {
-  const baselineCount = foods.filter(f => !String(f.id).startsWith('f_int_')).length;
-  const internationalCount = foods.filter(f => String(f.id).startsWith('f_int_')).length;
+  const internationalCount = foods.filter(
+    f => String(f.id).startsWith('f_intl_') || String(f.id).startsWith('f_usda_')
+  ).length;
+  const baselineCount = foods.length - internationalCount;
   return {
     total_foods: foods.length,
     baseline_bangladesh_foods: baselineCount,

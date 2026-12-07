@@ -438,7 +438,7 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
                     <div className="text-[11px] font-mono text-muted-foreground flex flex-wrap items-center gap-1.5">
                       <span>{selectedFood.id}</span>
                       {selectedFood.central_source_code && <span>· Code: {selectedFood.central_source_code}</span>}
-                      <span>· {selectedFood.source_id || selectedFoodMeta?.source_version}</span>
+                      <span>· {selectedFood.source_id === 'BD_FCT_2013' ? 'FCTB (BD_FCT_2013)' : (selectedFood.source_id || selectedFoodMeta?.source_version)}</span>
                       <span>· {selectedFoodMeta?.food_state.toUpperCase()} ({selectedFoodMeta?.measurement_basis})</span>
                       <span>
                         · EPF: {selectedFood.edible_portion_factor ?? 'Unknown'}
