@@ -57,6 +57,19 @@ function stableHash(input: string): string {
 }
 
 export function computeSandboxSessionChecksum(session: Omit<SandboxSession, 'integrity_checksum'>): string {
+  const stripAlt = (plan?: WeeklyDietPlan | null) =>
+    plan
+      ? {
+          ...plan,
+          days: (plan.days || []).map(d => ({
+            ...d,
+            meals: (d.meals || []).map(m => ({
+              ...m,
+              items: (m.items || []).map(it => ({ ...it, alternatives: [] })),
+            })),
+          })),
+        }
+      : null;
   const payload = {
     sandbox_id: session.sandbox_id,
     schema_version: session.schema_version,
@@ -69,7 +82,7 @@ export function computeSandboxSessionChecksum(session: Omit<SandboxSession, 'int
     clinician_id: session.clinician_id,
     classification: session.classification,
     operations: session.operations,
-    candidate_plan: session.candidate_plan,
+    candidate_plan: stripAlt(session.candidate_plan),
     candidate_r4_protocol: session.candidate_r4_protocol ?? null,
     candidate_flexible_rx: session.candidate_flexible_rx ?? null,
     candidate_r9_config: session.candidate_r9_config ?? null,

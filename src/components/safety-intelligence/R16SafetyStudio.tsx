@@ -854,8 +854,8 @@ export const R16SafetyStudio: React.FC = () => {
               </h3>
               <p className="text-xs text-muted-foreground">
                 {bn
-                  ? '৩২টি সিন্থেটিক নিরাপত্তা দৃশ্যপট যাচাই করে। এটি ক্লিনিক্যাল কার্যকারিতার প্রমাণ নয়।'
-                  : 'Runs 32 synthetic safety & governance scenarios. Pass rate verifies software safety gates, not clinical efficacy.'}
+                  ? '৫২টি সিন্থেটিক নিরাপত্তা দৃশ্যপট যাচাই করে। এটি ক্লিনিক্যাল কার্যকারিতার প্রমাণ নয়।'
+                  : 'Runs 52 synthetic safety & governance scenarios. Pass rate verifies software safety gates, not clinical efficacy.'}
               </p>
             </div>
             <button
@@ -875,7 +875,7 @@ export const R16SafetyStudio: React.FC = () => {
               className="px-3.5 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${stressRunning ? 'animate-spin' : ''}`} />
-              <span>{stressRunning ? (bn ? 'চালানো হচ্ছে...' : 'Running...') : (bn ? 'স্ট্রেস টেস্ট চালান' : 'Run 32 Stress Scenarios')}</span>
+              <span>{stressRunning ? (bn ? 'চালানো হচ্ছে...' : 'Running...') : (bn ? 'স্ট্রেস টেস্ট চালান' : 'Run 52 Stress Scenarios')}</span>
             </button>
           </div>
 

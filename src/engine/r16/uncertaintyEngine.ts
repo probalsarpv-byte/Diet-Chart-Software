@@ -143,10 +143,6 @@ export function getAuthorizedCeilingForNutrient(
     if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) {
       return { ceiling: cap, direction: 'max', constraint_source: 'clinician_authorized_contract' };
     }
-    const fluidCarbFallback = patient.calculated?.target_carbs_g;
-    if (c?.carbohydrate_consistency_required && typeof fluidCarbFallback === 'number' && Number.isFinite(fluidCarbFallback) && fluidCarbFallback > 0) {
-      return { ceiling: fluidCarbFallback, direction: 'max', constraint_source: 'patient_specific_prescription' };
-    }
     return { ceiling: null, direction: 'max', constraint_source: 'none' };
   }
   return { ceiling: null, direction: 'max', constraint_source: 'none' };

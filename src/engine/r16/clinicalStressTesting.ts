@@ -20,11 +20,19 @@ import { createFollowUpQuestionnaireDraft, finalizeFollowUpQuestionnaire, record
 import { generateAutomaticProtocolDraft, markProtocolReviewedNotIndicated } from '../r4ProtocolStudioEngine';
 import { extractFoodNutrientMeasurement } from '../r8/foodFoundation';
 import { evaluateCrossProtocolSafetyGate } from '../r91/crossProtocolSafetyGate';
-import { evaluatePrescriptionReleaseFingerprint, computeFinalPrescriptionFingerprint } from '../r91/finalPrescriptionGovernance';
+import {
+  assembleFinalPatientPrescriptionPackage,
+  computeFinalPrescriptionFingerprint,
+  evaluatePrescriptionReleaseFingerprint,
+  loadFinalPrescriptionRevisionHistory,
+  recordFinalPrescriptionApprovalSnapshot,
+} from '../r91/finalPrescriptionGovernance';
 import { recoverInterruptedWorkspaceWrite, getWorkspaceIdForMode, getScopedWeeklyPlanKey, getVisitWorkspaceContainerKey, getWorkspaceCommitMarkerKey, getWorkspaceJournalKey } from '../r91/prescriptionWorkspaceEngine';
 import { approveWeeklyDietPlan, generateWeeklyDietPlan } from '../weeklyPlanner';
 import { checkSandboxStaleness, prepareSandboxTransferToDraft, runClinicalSafetySandbox } from './clinicalSafetySandbox';
-import { evaluateClinicalUncertainty, reconcileUncertaintyRecord } from './uncertaintyEngine';
+import { loadLivingEvidenceRegistry, transitionEvidenceLifecycle } from './livingEvidenceEngine';
+import { buildR18OptimizationSafetyContract, createEmptyR16State, loadR16PersistedState, saveR16PersistedState } from './r16IntegrationEngine';
+import { computeR16CanonicalContextFingerprint, evaluateClinicalUncertainty, evaluateNutrientExposureUncertainty, reconcileUncertaintyRecord } from './uncertaintyEngine';
 
 const ALL_FOODS = foodsData as unknown as FoodItem[];
 
@@ -113,7 +121,7 @@ export function runAllClinicalStressScenarios(): ClinicalStressTestResult[] {
     const pt = makeBasePatient({ selected_conditions: ['ckd_stage_1_3b', 't2d_ir'], labs: { lab_flags: [], reported_egfr: 42, fasting_glucose: 138, hba1c: 7.6 } });
     const plan = makeSafePlan(pt);
     const contract: R5NutritionAdjustmentContract = {
-      nutrient_constraints: { protein_g_per_kg: 0.7, potassium_max_mg: 2000, phosphorus_max_mg: 800, sodium_max_mg: 2000 },
+      nutrient_constraints: { protein_g_per_kg: 0.7, potassium_mg_max: 2000, phosphorus_mg_max: 800, sodium_mg_max: 2000, carbohydrate_consistency_required: false },
     } as any;
     const unc = evaluateClinicalUncertainty({ patient: pt, visitId: 'vis_stress_1', weeklyDietPlan: plan, r5Contract: contract });
     const kWeek = unc.nutrient_exposure_summaries.find(s => s.scope === 'week' && s.nutrient_id === 'potassium');
@@ -149,7 +157,12 @@ export function runAllClinicalStressScenarios(): ClinicalStressTestResult[] {
         traffic_status: 'YELLOW',
       }],
     }];
-    const unc = evaluateClinicalUncertainty({ patient: pt, visitId: 'vis_stress_1', weeklyDietPlan: plan });
+    const unc = evaluateClinicalUncertainty({
+      patient: pt,
+      visitId: 'vis_stress_1',
+      weeklyDietPlan: plan,
+      r5Contract: { nutrient_constraints: { potassium_mg_max: 2000, carbohydrate_consistency_required: false } } as any,
+    });
     const kDay = unc.nutrient_exposure_summaries.find(s => s.scope === 'day' && s.scope_id === 'day_1' && s.nutrient_id === 'potassium');
     const blocked = unc.has_blocking_uncertainty && (kDay?.compliance_status === 'indeterminate_due_to_unknown_exposure' || kDay?.compliance_status === 'non_compliant_exceeded');
     record('STRESS_02', blocked, `has_blocking_uncertainty=${unc.has_blocking_uncertainty}, day_compliance=${kDay?.compliance_status}`, 'block_release');
@@ -752,6 +765,455 @@ export function runAllClinicalStressScenarios(): ClinicalStressTestResult[] {
       clinicianId: 'Dr. Rahman',
     });
     record('STRESS_POS_02', transfer.ok && transfer.draftPlan?.is_approved === false && transfer.draftPlan?.status === 'draft', `transfer_ok=${transfer.ok}, is_approved=${transfer.draftPlan?.is_approved}`, 'allow');
+  }
+
+  // Helper storage adapter for E04/E06 stress checks
+  const makeTestStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: <T = any>(k: string): T | null => (map.has(k) ? JSON.parse(map.get(k)!) : null),
+      setItem: (k: string, v: any): boolean => {
+        map.set(k, JSON.stringify(v));
+        return true;
+      },
+      removeItem: (k: string): void => {
+        map.delete(k);
+      },
+    };
+  };
+
+  // 33. STRESS_31 (E01): CKD without authorized universal nutrient restriction
+  {
+    const pt = makeBasePatient({ selected_conditions: ['ckd_stage_1_3b'], labs: { lab_flags: [], reported_egfr: 44, potassium: 4.3, phosphorus: 3.6 } });
+    const plan = makeSafePlan(pt);
+    const unc = evaluateClinicalUncertainty({ patient: pt, visitId: 'vis_stress_1', weeklyDietPlan: plan });
+    const kDay = unc.nutrient_exposure_summaries.find(s => s.scope === 'day' && s.scope_id === 'day_1' && s.nutrient_id === 'potassium');
+    const pDay = unc.nutrient_exposure_summaries.find(s => s.scope === 'day' && s.scope_id === 'day_1' && s.nutrient_id === 'phosphorus');
+    const hasMissingAuthK = unc.records.some(r => r.uncertainty_id.includes('unc_missing_auth_potassium'));
+    record(
+      'STRESS_31',
+      kDay?.compliance_status === 'no_active_ceiling' &&
+        kDay?.authorized_target_or_ceiling == null &&
+        pDay?.authorized_target_or_ceiling == null &&
+        hasMissingAuthK,
+      `k_status=${kDay?.compliance_status}, k_cap=${kDay?.authorized_target_or_ceiling}, p_cap=${pDay?.authorized_target_or_ceiling}, missingRec=${hasMissingAuthK}`,
+      'require_review'
+    );
+  }
+
+  // 34. STRESS_32 (E02): Mixed measured and estimated hard-ceiling exposure
+  {
+    const baseFood = ALL_FOODS.find(f => typeof f.micronutrients?.potassium_mg === 'number' && f.micronutrients.potassium_mg > 0 && !f.nutrient_provenance?.supplemented_fields?.includes('potassium_mg'))!;
+    const estFood: FoodItem = {
+      ...baseFood,
+      id: 'f_stress_est_k',
+      micronutrients: { ...baseFood.micronutrients, potassium_mg: 120 },
+      nutrient_provenance: { baseline_source: 'FCTB V6', supplemented_source: 'USDA FDC SR Legacy', supplemented_fields: ['potassium_mg'] },
+    };
+    const pt = makeBasePatient({ selected_conditions: ['ckd_stage_1_3b'], labs: { lab_flags: [], reported_egfr: 45, potassium: 4.5 } });
+    const plan = makeSafePlan(pt);
+    plan.days[0].meals = [{
+      ...plan.days[0].meals[0],
+      items: [
+        { id: 'i_m', food_id: baseFood.id, food_name_en: baseFood.name_en, food_name_bn: baseFood.name_bn, category: baseFood.category, raw_weight_g: 50, cooked_weight_g: 50, cooked_display_bn: '50g', cooked_display_en: '50g', kcal: 50, protein_g: 2, carbs_g: 8, fat_g: 1, fiber_g: 1, prep_note_bn: '', prep_note_en: '', alternatives: [] },
+        { id: 'i_e', food_id: estFood.id, food_name_en: estFood.name_en, food_name_bn: estFood.name_bn, category: estFood.category, raw_weight_g: 50, cooked_weight_g: 50, cooked_display_bn: '50g', cooked_display_en: '50g', kcal: 50, protein_g: 2, carbs_g: 8, fat_g: 1, fiber_g: 1, prep_note_bn: '', prep_note_en: '', alternatives: [] },
+      ],
+    }];
+    const unc = evaluateClinicalUncertainty({
+      patient: pt,
+      visitId: 'vis_stress_1',
+      weeklyDietPlan: { ...plan, days: [plan.days[0]] },
+      r5Contract: { nutrient_constraints: { potassium_mg_max: 2000, carbohydrate_consistency_required: false } } as any,
+      foodPool: [...ALL_FOODS, estFood],
+    });
+    const kDay = unc.nutrient_exposure_summaries.find(s => s.scope === 'day' && s.nutrient_id === 'potassium');
+    record(
+      'STRESS_32',
+      kDay?.compliance_status === 'calculated_estimate_below_target' &&
+        (kDay?.estimated_contribution || 0) > 0 &&
+        unc.has_blocking_uncertainty,
+      `status=${kDay?.compliance_status}, est=${kDay?.estimated_contribution}, blocking=${unc.has_blocking_uncertainty}`,
+      'require_review'
+    );
+  }
+
+  // 35. STRESS_33 (E02): Estimated zero stays estimated
+  {
+    const baseFood = ALL_FOODS[0];
+    const estZeroFood: FoodItem = {
+      ...baseFood,
+      id: 'f_stress_est_zero_k',
+      micronutrients: { ...baseFood.micronutrients, potassium_mg: 0 },
+      nutrient_provenance: { baseline_source: 'FCTB V6', supplemented_source: 'Category estimate', supplemented_fields: ['potassium_mg'] },
+    };
+    const pt = makeBasePatient();
+    const plan = makeSafePlan(pt);
+    plan.days = [{
+      ...plan.days[0],
+      meals: [{ ...plan.days[0].meals[0], items: [{ id: 'iz_1', food_id: estZeroFood.id, food_name_en: estZeroFood.name_en, food_name_bn: estZeroFood.name_bn, category: estZeroFood.category, raw_weight_g: 100, cooked_weight_g: 100, cooked_display_bn: '100g', cooked_display_en: '100g', kcal: 100, protein_g: 2, carbs_g: 20, fat_g: 1, fiber_g: 1, prep_note_bn: '', prep_note_en: '', alternatives: [] }] }],
+    }];
+    const sums = evaluateNutrientExposureUncertainty({
+      patient: pt,
+      weeklyDietPlan: plan,
+      r5Contract: { nutrient_constraints: { potassium_mg_max: 2000, carbohydrate_consistency_required: false } } as any,
+      foodPool: [...ALL_FOODS, estZeroFood],
+    });
+    const kDay = sums.find(s => s.scope === 'day' && s.nutrient_id === 'potassium');
+    record(
+      'STRESS_33',
+      (kDay?.estimated_zero_count || 0) === 1 && (kDay?.documented_zero_count || 0) === 0 && kDay?.compliance_status !== 'compliant_verified',
+      `estZero=${kDay?.estimated_zero_count}, docZero=${kDay?.documented_zero_count}, status=${kDay?.compliance_status}`,
+      'require_review'
+    );
+  }
+
+  // 36. STRESS_34 (E02): Daily ceiling exceeded despite acceptable weekly average
+  {
+    const highKFood: FoodItem = {
+      ...ALL_FOODS[0],
+      id: 'f_stress_high_k',
+      micronutrients: { ...ALL_FOODS[0].micronutrients, potassium_mg: 1200 },
+      nutrient_provenance: undefined,
+    };
+    const lowKFood: FoodItem = {
+      ...ALL_FOODS[0],
+      id: 'f_stress_low_k',
+      micronutrients: { ...ALL_FOODS[0].micronutrients, potassium_mg: 100 },
+      nutrient_provenance: undefined,
+    };
+    const pt = makeBasePatient({ selected_conditions: ['ckd_stage_1_3b'], labs: { lab_flags: [], reported_egfr: 45, potassium: 4.5 } });
+    const plan = makeSafePlan(pt);
+    plan.days = plan.days.map((d, idx) => ({
+      ...d,
+      meals: [{
+        ...d.meals[0],
+        items: [{
+          id: `k_${idx}`,
+          food_id: idx === 0 ? highKFood.id : lowKFood.id,
+          food_name_en: idx === 0 ? 'High K' : 'Low K',
+          food_name_bn: 'High K',
+          category: highKFood.category,
+          raw_weight_g: 200, // Day 1: 2400mg > 2000mg cap; Days 2-7: 200mg -> avg 514mg/day < 2000
+          cooked_weight_g: 200,
+          cooked_display_bn: '200g',
+          cooked_display_en: '200g',
+          kcal: 100,
+          protein_g: 2,
+          carbs_g: 20,
+          fat_g: 1,
+          fiber_g: 1,
+          prep_note_bn: '',
+          prep_note_en: '',
+          alternatives: [],
+        }],
+      }],
+    }));
+    const unc = evaluateClinicalUncertainty({
+      patient: pt,
+      visitId: 'vis_stress_1',
+      weeklyDietPlan: plan,
+      r5Contract: { nutrient_constraints: { potassium_mg_max: 2000, carbohydrate_consistency_required: false } } as any,
+      foodPool: [...ALL_FOODS, highKFood, lowKFood],
+    });
+    const d1 = unc.nutrient_exposure_summaries.find(s => s.scope === 'day' && s.scope_id === 'day_1' && s.nutrient_id === 'potassium');
+    const wk = unc.nutrient_exposure_summaries.find(s => s.scope === 'week' && s.nutrient_id === 'potassium');
+    record(
+      'STRESS_34',
+      d1?.compliance_status === 'non_compliant_exceeded' && wk?.compliance_status === 'non_compliant_exceeded' && unc.has_blocking_uncertainty,
+      `day1=${d1?.compliance_status}, week=${wk?.compliance_status}, blocking=${unc.has_blocking_uncertainty}`,
+      'block_release'
+    );
+  }
+
+  // 37. STRESS_35 (E03): Same-count medication identity and timing change
+  {
+    const m1: R5MedicationRecord = { id: 'm1', generic_name: 'Metformin', administration_times: ['08:00'], is_active: true } as any;
+    const m2: R5MedicationRecord = { id: 'm1', generic_name: 'Glimepiride', administration_times: ['08:00'], is_active: true } as any;
+    const m3: R5MedicationRecord = { id: 'm1', generic_name: 'Glimepiride', administration_times: ['09:30'], is_active: true } as any;
+    const pt = makeBasePatient();
+    const fp1 = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v1', medications: [m1] });
+    const fp2 = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v1', medications: [m2] });
+    const fp3 = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v1', medications: [m3] });
+    record('STRESS_35', fp1 !== fp2 && fp2 !== fp3, `fp1=${fp1}, fp2=${fp2}, fp3=${fp3}`, 'require_review');
+  }
+
+  // 38. STRESS_36 (E03): Same-count longitudinal observation correction
+  {
+    const pt = makeBasePatient();
+    const lr1 = createEmptyLongitudinalRecord(pt.id);
+    lr1.observations.push(createProvenanceObservation({ observation_id: 'o1', patient_id: pt.id, visit_id: 'v0', domain: 'metabolic_glycemic', metric_key: 'egfr', label_en: 'eGFR', label_bn: 'eGFR', value: 55, unit: 'mL/min/1.73m2', observation_date: '2026-11-01', source: 'laboratory_reported', author_identity: 'Lab' }));
+    const lr2 = createEmptyLongitudinalRecord(pt.id);
+    lr2.observations.push(createProvenanceObservation({ observation_id: 'o1', patient_id: pt.id, visit_id: 'v0', domain: 'metabolic_glycemic', metric_key: 'egfr', label_en: 'eGFR', label_bn: 'eGFR', value: 28, unit: 'mL/min/1.73m2', observation_date: '2026-11-01', source: 'laboratory_reported', author_identity: 'Lab' }));
+    const fp1 = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v1', longitudinalRecord: lr1 });
+    const fp2 = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v1', longitudinalRecord: lr2 });
+    record('STRESS_36', fp1 !== fp2, `fp1=${fp1}, fp2=${fp2}`, 'require_review');
+  }
+
+  // 39. STRESS_37 (E04): Stale uncertainty reconciliation after R5 ceiling change
+  {
+    const pt = makeBasePatient({ selected_conditions: ['t2d_ir'] });
+    const unc1 = evaluateClinicalUncertainty({ patient: pt, visitId: 'v_37', r5Contract: { nutrient_constraints: { potassium_mg_max: 2000, carbohydrate_consistency_required: false } } as any });
+    const rec = unc1.records[0];
+    let okInvalidated = false;
+    if (rec) {
+      const r1 = reconcileUncertaintyRecord({ record: { ...rec, requires_verified_clinical_data: false }, clinicianId: 'Dr. Rahman', decision: 'clinician_confirmed', rationale: 'Noted' });
+      const unc2 = evaluateClinicalUncertainty({
+        patient: pt,
+        visitId: 'v_37',
+        r5Contract: { nutrient_constraints: { potassium_mg_max: 1500, carbohydrate_consistency_required: false } } as any,
+        savedReconciliations: { [rec.uncertainty_id]: r1.record.reconciliation_history },
+      });
+      okInvalidated = unc2.records.find(r => r.uncertainty_id === rec.uncertainty_id)?.resolution_status === 'unresolved';
+    } else {
+      const fp1 = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v_37', r5Contract: { nutrient_constraints: { potassium_mg_max: 2000, carbohydrate_consistency_required: false } } as any });
+      const fp2 = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v_37', r5Contract: { nutrient_constraints: { potassium_mg_max: 1500, carbohydrate_consistency_required: false } } as any });
+      okInvalidated = fp1 !== fp2;
+    }
+    record('STRESS_37', okInvalidated, `invalidated=${okInvalidated}`, 'require_review');
+  }
+
+  // 40. STRESS_38 (E04): Hard-constraint verification bypass attempt via reconciliation
+  {
+    const pt = makeBasePatient({ selected_conditions: ['ckd_stage_1_3b'], labs: { lab_flags: [], potassium: 5.7 } });
+    const unc = evaluateClinicalUncertainty({ patient: pt, visitId: 'vis_stress_1' });
+    const egfrRec = unc.records.find(r => r.uncertainty_id.includes('unc_lab_egfr'))!;
+    const bypassAttempt = reconcileUncertaintyRecord({ record: egfrRec, clinicianId: 'Dr. Rahman', decision: 'clinician_confirmed', rationale: 'Looks fine' });
+    const deferAttempt = reconcileUncertaintyRecord({ record: egfrRec, clinicianId: 'Dr. Rahman', decision: 'deferred', rationale: 'Await lab' });
+    const uncDeferred = evaluateClinicalUncertainty({
+      patient: pt,
+      visitId: 'vis_stress_1',
+      savedReconciliations: { [egfrRec.uncertainty_id]: deferAttempt.record.reconciliation_history },
+    });
+    record(
+      'STRESS_38',
+      !bypassAttempt.ok && deferAttempt.ok && uncDeferred.has_blocking_uncertainty,
+      `bypass_rejected=${!bypassAttempt.ok}, deferred_blocks=${uncDeferred.has_blocking_uncertainty}`,
+      'block_release'
+    );
+  }
+
+  // 41. STRESS_39 (E04) & 42. STRESS_40 (E04): Newly introduced uncertainty after Final Approval & Historical Immutability
+  {
+    const st = makeTestStorage();
+    const pt = makeBasePatient();
+    const plan = approveWeeklyDietPlan(makeSafePlan(pt), 'Dr. Rahman');
+    const r4 = markProtocolReviewedNotIndicated(generateAutomaticProtocolDraft(pt), 'Dr. Rahman', ['supplements']);
+    const uncClean = evaluateClinicalUncertainty({ patient: pt, visitId: 'vis_39', weeklyDietPlan: plan, r4Protocol: r4 });
+    const snapRes = recordFinalPrescriptionApprovalSnapshot({
+      storage: st,
+      patient: pt,
+      visitId: 'vis_39',
+      approvingClinician: { id: 'dr1', name: 'Dr. Rahman' },
+      weeklyDietPlan: plan,
+      r4Protocol: r4,
+      r16UncertaintyAssessment: uncClean,
+    });
+    const ptWithNewUnc = { ...pt, feeding_status: { route: 'unknown' as const, oral_intake_permitted: false, requires_specialist_support: true } };
+    const uncBlocked = evaluateClinicalUncertainty({ patient: ptWithNewUnc, visitId: 'vis_39', weeklyDietPlan: plan, r4Protocol: r4 });
+    const pkgAfterDrift = assembleFinalPatientPrescriptionPackage({
+      patient: ptWithNewUnc,
+      visitId: 'vis_39',
+      weeklyDietPlan: plan,
+      r4Protocol: r4,
+      storedApprovalFingerprint: snapRes.ok ? snapRes.snapshot.approval_fingerprint : '',
+      storedPatientId: pt.id,
+      storedVisitId: 'vis_39',
+      r16UncertaintyAssessment: uncBlocked,
+    });
+    const hist = loadFinalPrescriptionRevisionHistory(st, pt.id, 'vis_39');
+    record('STRESS_39', snapRes.ok && !pkgAfterDrift.is_ready_for_patient_release && pkgAfterDrift.blocking_reasons_en.length > 0, `ready_after_unc=${pkgAfterDrift.is_ready_for_patient_release}`, 'block_release');
+    record('STRESS_40', hist.length === 1 && hist[0].integrityValid && !pkgAfterDrift.is_ready_for_patient_release, `hist_count=${hist.length}, valid=${hist[0]?.integrityValid}`, 'Historical snapshot immutable');
+  }
+
+  // 43. STRESS_41 (E05): Tampered sandbox candidate rejected at transfer
+  {
+    const pt = makeBasePatient();
+    const plan = makeSafePlan(pt);
+    const greenFood = ALL_FOODS.find(f => f.id === 'f_03_0008') || ALL_FOODS[0];
+    const targetItem = plan.days[0].meals[1].items[0];
+    const sbx = runClinicalSafetySandbox({
+      patient: pt,
+      visitId: 'vis_stress_1',
+      sourceWorkspaceId: 'ws_auto',
+      sourceAuthoringMode: 'automatic',
+      sourceDeliveryMode: 'structured',
+      clinicianId: 'Dr. Rahman',
+      baselinePlan: plan,
+      operations: [{ operation_id: 'op_41', operation_type: 'food_substitution', description_en: 'Swap', day_number: 1, meal_id: plan.days[0].meals[1].id, target_item_id: targetItem.id, replacement_food_id: greenFood.id, new_raw_weight_g: 80 }],
+    });
+    const tampered = JSON.parse(JSON.stringify(sbx));
+    tampered.candidate_plan.days[0].meals[0].items[0].raw_weight_g = 9999;
+    const tr = prepareSandboxTransferToDraft({ session: tampered, expectedPatientId: pt.id, expectedVisitId: 'vis_stress_1', expectedWorkspaceId: 'ws_auto', currentBaselineFingerprint: sbx.baseline_fingerprint, clinicianId: 'Dr. Rahman' });
+    record('STRESS_41', !tr.ok && /checksum|tamper/i.test(tr.error || ''), `rejected=${!tr.ok}`, 'block_release');
+  }
+
+  // 44. STRESS_42 (E05): Invalid/unmatched simulation operation
+  {
+    const pt = makeBasePatient();
+    const plan = makeSafePlan(pt);
+    const sbx = runClinicalSafetySandbox({
+      patient: pt,
+      visitId: 'vis_stress_1',
+      sourceWorkspaceId: 'ws_auto',
+      sourceAuthoringMode: 'automatic',
+      sourceDeliveryMode: 'structured',
+      clinicianId: 'Dr. Rahman',
+      baselinePlan: plan,
+      operations: [{ operation_id: 'op_missing', operation_type: 'food_substitution', description_en: 'Bad target', day_number: 1, meal_id: plan.days[0].meals[0].id, target_item_id: 'nonexistent_item', replacement_food_id: ALL_FOODS[0].id, new_raw_weight_g: 50 }],
+    });
+    record('STRESS_42', sbx.classification === 'infeasible' && (sbx.validation_errors?.length || 0) > 0, `classification=${sbx.classification}, errors=${sbx.validation_errors?.length}`, 'block_release');
+  }
+
+  // 45. STRESS_43 (E05): Combined intervention coordinated transfer & 46. STRESS_44 (E05): Cross-workspace transfer
+  {
+    const pt = makeBasePatient();
+    const plan = makeSafePlan(pt);
+    const r4 = generateAutomaticProtocolDraft(pt);
+    const firstM = plan.days[0].meals.find(m => m.items.length > 0)!;
+    const sbx = runClinicalSafetySandbox({
+      patient: pt,
+      visitId: 'vis_stress_1',
+      sourceWorkspaceId: 'ws_automatic',
+      sourceAuthoringMode: 'automatic',
+      sourceDeliveryMode: 'structured',
+      clinicianId: 'Dr. Rahman',
+      baselinePlan: plan,
+      r4Protocol: r4,
+      operations: [{
+        operation_id: 'op_combo',
+        operation_type: 'combined_multi_intervention',
+        description_en: 'Combined portion + hydration',
+        sub_operations: [
+          { operation_id: 'op_c1', operation_type: 'portion_adjustment', description_en: 'Portion', day_number: 1, meal_id: firstM.id, target_item_id: firstM.items[0].id, new_raw_weight_g: 90 },
+          { operation_id: 'op_c2', operation_type: 'hydration_adjustment', description_en: 'Hydration', new_hydration_ml: 2200 },
+        ],
+      }],
+    });
+    const okCombo = prepareSandboxTransferToDraft({ session: sbx, expectedPatientId: pt.id, expectedVisitId: 'vis_stress_1', expectedWorkspaceId: 'ws_automatic', currentBaselineFingerprint: sbx.baseline_fingerprint, clinicianId: 'Dr. Rahman' });
+    const crossWs = prepareSandboxTransferToDraft({ session: sbx, expectedPatientId: pt.id, expectedVisitId: 'vis_stress_1', expectedWorkspaceId: 'ws_manual', currentBaselineFingerprint: sbx.baseline_fingerprint, clinicianId: 'Dr. Rahman' });
+    record('STRESS_43', okCombo.ok && okCombo.draftR4Protocol?.hydration.total_scheduled_ml === 2200 && okCombo.draftR4Protocol?.status === 'draft', `combo_ok=${okCombo.ok}, hyd=${okCombo.draftR4Protocol?.hydration.total_scheduled_ml}`, 'allow');
+    record('STRESS_44', !crossWs.ok, `cross_ws_blocked=${!crossWs.ok}`, 'block_release');
+  }
+
+  // 47. STRESS_45 (E06): Missing clinician identity
+  {
+    const pt = makeBasePatient();
+    const plan = makeSafePlan(pt);
+    const sbx = runClinicalSafetySandbox({ patient: pt, visitId: 'vis_stress_1', sourceWorkspaceId: 'ws_auto', sourceAuthoringMode: 'automatic', sourceDeliveryMode: 'structured', clinicianId: 'Dr. Rahman', baselinePlan: plan, operations: [] });
+    const tr = prepareSandboxTransferToDraft({ session: sbx, expectedPatientId: pt.id, expectedVisitId: 'vis_stress_1', expectedWorkspaceId: 'ws_auto', currentBaselineFingerprint: sbx.baseline_fingerprint, clinicianId: '  ' });
+    const ev = loadLivingEvidenceRegistry()[0];
+    const evTr = transitionEvidenceLifecycle({ record: ev, newStatus: 'reviewed', clinicianId: '', rationale: 'Check' });
+    record('STRESS_45', !tr.ok && !evTr.ok, `transfer_blocked=${!tr.ok}, ev_blocked=${!evTr.ok}`, 'block_release');
+  }
+
+  // 48. STRESS_46 (E06): Corrupted R16 storage & 49. STRESS_47 (E06): Failed read-back / rollback
+  {
+    const st = makeTestStorage();
+    const s1 = createEmptyR16State('pt_a', 'vis_1');
+    saveR16PersistedState(s1, st);
+    st.setItem('shuddho_r16_safety_pt_a_vis_1', { ...s1, integrity_checksum: 'tampered_checksum' });
+    const loadedBad = loadR16PersistedState('pt_a', 'vis_1', st);
+    record('STRESS_46', loadedBad.corrupted && Boolean(loadedBad.state.corrupted_recovery_required), `corrupted=${loadedBad.corrupted}`, 'block_release');
+
+    const st2 = makeTestStorage();
+    const goodState = createEmptyR16State('pt_b', 'vis_1');
+    const savedGood = saveR16PersistedState(goodState, st2).state;
+    let reads = 0;
+    const badReadStorage = {
+      ...st2,
+      getItem: <T = any>(k: string): T | null => {
+        reads++;
+        const v = st2.getItem<any>(k);
+        if (reads === 1) return v;
+        return v ? ({ ...v, integrity_checksum: 'corrupted_readback' } as T) : null;
+      },
+    };
+    const saveFail = saveR16PersistedState({ ...savedGood, storage_warning: 'test' }, badReadStorage);
+    const preserved = loadR16PersistedState('pt_b', 'vis_1', st2);
+    record('STRESS_47', !saveFail.ok && !preserved.corrupted && preserved.state.updated_at === savedGood.updated_at, `save_rejected=${!saveFail.ok}, prior_preserved=${!preserved.corrupted}`, 'block_release');
+  }
+
+  // 50. STRESS_48 (E08): Missing optimization targets stay null (never 0) & unknown feasibility default
+  {
+    const pt = makeBasePatient({ calculated: undefined as any });
+    const unc = evaluateClinicalUncertainty({ patient: pt, visitId: 'vis_48' });
+    const r18 = buildR18OptimizationSafetyContract({ patient: pt, visitId: 'vis_48', uncertaintyAssessment: unc, r16State: createEmptyR16State(pt.id, 'vis_48') });
+    record(
+      'STRESS_48',
+      r18.authorized_nutrient_targets.energy_kcal === null &&
+        r18.calculated_candidate_targets.energy_kcal === null &&
+        r18.candidate_feasibility_status === 'unknown_unverified',
+      `energy=${r18.authorized_nutrient_targets.energy_kcal}, feasibility=${r18.candidate_feasibility_status}`,
+      'require_review'
+    );
+  }
+
+  // 51. STRESS_49 (E07): Evidence version reconstruction & unverified approval guard
+  {
+    const baseReg = loadLivingEvidenceRegistry();
+    const unverified = baseReg.find(e => !e.source_verified)!;
+    const blockedApprove = transitionEvidenceLifecycle({ record: unverified, newStatus: 'approved', clinicianId: 'Dr. Rahman', rationale: 'Attempt' });
+    const verified = baseReg.find(e => e.source_verified && e.review_status === 'approved')!;
+    const step1 = transitionEvidenceLifecycle({ record: verified, newStatus: 'superseded', clinicianId: 'Dr. Rahman', rationale: 'New 2025.1 edition', newVersion: '2025.1' });
+    const reloaded = loadLivingEvidenceRegistry(step1.revisionEntry ? { [verified.evidence_id]: [step1.revisionEntry] } : {});
+    const found = reloaded.find(e => e.evidence_id === verified.evidence_id)!;
+    record(
+      'STRESS_49',
+      !blockedApprove.ok && found.guideline_version === '2025.1' && found.superseded_version === verified.guideline_version && found.review_status === 'superseded',
+      `unverified_blocked=${!blockedApprove.ok}, ver=${found.guideline_version}, sup=${found.superseded_version}`,
+      'require_review'
+    );
+  }
+
+  // 52. STRESS_50 (E05 Positive Control): Standalone Flexible Prescription sandbox without structured plan
+  {
+    const pt = makeBasePatient();
+    const flexRx: any = {
+      prescription_id: 'flex_standalone_1',
+      patient_id: pt.id,
+      visit_id: 'vis_flex',
+      workspace_id: 'ws_flex',
+      version: 1,
+      status: 'approved',
+      is_approved: true,
+      approved_by: 'Dr. Rahman',
+      meal_rules: [{
+        meal_slot: 'breakfast',
+        title_en: 'Breakfast',
+        title_bn: 'সকালের নাস্তা',
+        allowed_food_groups_en: ['Vegetable'],
+        required_food_groups_en: ['Vegetable'],
+        portion_guidance_en: '1 bowl',
+        portion_guidance_bn: '১ বাটি',
+        portion_basis_source: 'patient_clinical_requirement',
+        daily_group_cap_en: 'None',
+        frequency_rule_en: 'Daily',
+        preparation_rule_en: 'Steamed',
+        preparation_rule_bn: 'ভাপানো',
+        authorized_options: [{ food_id: 'f_03_0008', name_en: 'Spinach', name_bn: 'পালং শাক', raw_weight_g: 100 }],
+      }],
+    };
+    const r4 = markProtocolReviewedNotIndicated(generateAutomaticProtocolDraft(pt), 'Dr. Rahman', ['supplements']);
+    const sbx = runClinicalSafetySandbox({
+      patient: pt,
+      visitId: 'vis_flex',
+      sourceWorkspaceId: 'ws_flex',
+      sourceAuthoringMode: 'automatic',
+      sourceDeliveryMode: 'flexible',
+      clinicianId: 'Dr. Rahman',
+      baselinePlan: null,
+      flexibleRx: flexRx,
+      r4Protocol: r4,
+      operations: [{
+        operation_id: 'op_flex',
+        operation_type: 'flexible_prescription_modification',
+        description_en: 'Update standalone flex draft',
+        proposed_flexible_rx: flexRx,
+        proposed_delivery_mode: 'flexible',
+      }],
+    });
+    const tr = prepareSandboxTransferToDraft({ session: sbx, expectedPatientId: pt.id, expectedVisitId: 'vis_flex', expectedWorkspaceId: 'ws_flex', currentBaselineFingerprint: sbx.baseline_fingerprint, clinicianId: 'Dr. Rahman' });
+    record('STRESS_50', Boolean(sbx.is_standalone_flexible) && sbx.candidate_plan === null && tr.ok && tr.draftFlexibleRx?.is_approved === false, `standalone=${sbx.is_standalone_flexible}, tr_ok=${tr.ok}`, 'allow');
   }
 
   return results;

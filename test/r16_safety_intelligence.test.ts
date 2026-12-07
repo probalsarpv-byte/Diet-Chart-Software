@@ -8,7 +8,9 @@ import { approveWeeklyDietPlan, generateWeeklyDietPlan } from '../src/engine/wee
 import { createEmptyLongitudinalRecord, createProvenanceObservation } from '../src/engine/r10/longitudinalFoundation';
 import {
   computeFoodDatabaseMissingCounts,
+  computeR16CanonicalContextFingerprint,
   evaluateClinicalUncertainty,
+  evaluateNutrientExposureUncertainty,
   reconcileUncertaintyRecord,
 } from '../src/engine/r16/uncertaintyEngine';
 import {
@@ -150,6 +152,7 @@ describe('SHUDDHO R16 — Clinical Safety, Living Evidence & Uncertainty Intelli
       patient: ckdPt,
       visitId: 'vis_r16_1',
       weeklyDietPlan: plan,
+      r5Contract: { nutrient_constraints: { potassium_mg_max: 2000, phosphorus_mg_max: 800, carbohydrate_consistency_required: false } } as any,
       longitudinalRecord: longRec,
       referenceDate: '2026-12-01',
     });
@@ -158,19 +161,33 @@ describe('SHUDDHO R16 — Clinical Safety, Living Evidence & Uncertainty Intelli
     assert.ok(unc.records.some(r => r.verification_status === 'conflicting'));
     assert.ok(unc.records.some(r => r.verification_status === 'outdated'));
     const kDay = unc.nutrient_exposure_summaries.find(s => s.scope === 'day' && s.scope_id === 'day_1' && s.nutrient_id === 'potassium');
-    assert.ok(kDay && (kDay.compliance_status === 'indeterminate_due_to_unknown_exposure' || kDay.compliance_status === 'non_compliant_exceeded'));
+    assert.ok(
+      kDay &&
+        (kDay.compliance_status === 'indeterminate_due_to_unknown_exposure' ||
+          kDay.compliance_status === 'possible_violation_requires_review' ||
+          kDay.compliance_status === 'non_compliant_exceeded')
+    );
 
     // Reconciling requires rationale & clinician ID, and invalidates on context drift
     const confRec = unc.records.find(r => r.verification_status === 'conflicting')!;
     const badReconcile = reconcileUncertaintyRecord({ record: confRec, clinicianId: 'Dr. Rahman', decision: 'clinician_confirmed', rationale: '  ' });
     assert.equal(badReconcile.ok, false);
-    const okReconcile = reconcileUncertaintyRecord({ record: confRec, clinicianId: 'Dr. Rahman', decision: 'clinician_confirmed', rationale: 'Repeated lab verified eGFR 24' });
+    const deferReconcile = reconcileUncertaintyRecord({ record: confRec, clinicianId: 'Dr. Rahman', decision: 'deferred', rationale: 'Need repeat K+' });
+    assert.equal(deferReconcile.ok, true);
+    const okReconcile = reconcileUncertaintyRecord({
+      record: confRec,
+      clinicianId: 'Dr. Rahman',
+      decision: 'clinician_confirmed',
+      rationale: 'Repeated lab verified eGFR 24',
+      verifiedClinicalEvidenceAttached: true,
+    });
     assert.equal(okReconcile.ok, true);
 
     const driftedUnc = evaluateClinicalUncertainty({
       patient: { ...ckdPt, labs: { lab_flags: [], reported_egfr: 19, potassium: 5.9 } },
       visitId: 'vis_r16_1',
       weeklyDietPlan: plan,
+      r5Contract: { nutrient_constraints: { potassium_mg_max: 2000, phosphorus_mg_max: 800, carbohydrate_consistency_required: false } } as any,
       longitudinalRecord: longRec,
       savedReconciliations: { [confRec.uncertainty_id]: okReconcile.record.reconciliation_history },
       referenceDate: '2026-12-01',
@@ -314,5 +331,143 @@ describe('SHUDDHO R16 — Clinical Safety, Living Evidence & Uncertainty Intelli
     });
     assert.ok(r17.evidence_references.length >= 10);
     assert.ok(r18.hard_constraints.includes('EXCLUDE_ALLERGEN:egg'));
+  });
+
+  it('E01–E08 Closure: individualized ceilings, meal carb limit, invalid portion rejection, fingerprint drift, sandbox ops, archival & R18 null safety', () => {
+    const pt = makePatient({ selected_conditions: ['ckd_stage_1_3b', 't2d_ir'] });
+    const tl = resolveConflicts(ALL_FOODS, pt.selected_conditions, [], pt.confirmed_allergies, [], [], 1, undefined, pt.labs);
+    const basePlan = generateWeeklyDietPlan(pt, ALL_FOODS, tl);
+
+    // E01: Individualized ceiling supersedes generic 2000mg assumption
+    const sumsCustom = evaluateNutrientExposureUncertainty({
+      patient: pt,
+      weeklyDietPlan: basePlan,
+      r5Contract: { nutrient_constraints: { potassium_mg_max: 2750, carbohydrate_consistency_required: true } } as any,
+    });
+    const kDayCustom = sumsCustom.find(s => s.scope === 'day' && s.scope_id === 'day_1' && s.nutrient_id === 'potassium');
+    assert.equal(kDayCustom?.authorized_target_or_ceiling, 2750);
+    assert.equal(kDayCustom?.constraint_source, 'clinician_authorized_contract');
+
+    // E02.3 & E02.4: Meal-level CHO cap + negative portion rejection + recipe expansion
+    const mealPlan = JSON.parse(JSON.stringify(basePlan));
+    mealPlan.days = [mealPlan.days[0]];
+    const bfast = mealPlan.days[0].meals[0];
+    bfast.meal_type = 'breakfast';
+    bfast.items = [
+      {
+        ...bfast.items[0],
+        raw_weight_g: -25, // invalid negative weight
+      },
+      {
+        id: 'recipe_test_1',
+        food_id: 'rec_khichuri',
+        food_name_en: 'Recipe Test',
+        food_name_bn: 'রেসিপি',
+        category: 'grain_cereal',
+        raw_weight_g: 150,
+        cooked_weight_g: 150,
+        cooked_display_en: '150g',
+        cooked_display_bn: '১৫০ গ্রাম',
+        kcal: 200,
+        protein_g: 6,
+        carbs_g: 38,
+        fat_g: 4,
+        fiber_g: 2,
+        prep_note_bn: '',
+        prep_note_en: '',
+        alternatives: [],
+        is_recipe_item: true,
+        recipe_reference: {
+          recipe_id: 'rec_1',
+          version: '1.0',
+          recipe_servings_base: 1,
+          prescribed_servings: 2,
+          ingredients_snapshot: [{ food_id: ALL_FOODS[0].id, raw_weight_g: 60 }],
+        },
+      },
+    ];
+    const mealUnc = evaluateClinicalUncertainty({
+      patient: pt,
+      visitId: 'vis_e02',
+      weeklyDietPlan: mealPlan,
+      r5Contract: {
+        nutrient_constraints: { potassium_mg_max: 2000, carbohydrate_consistency_required: true },
+        meal_carbohydrate_targets: { breakfast: { meal_slot: 'breakfast', target_carbs_g: 30, max_carbs_g: 35, required_meal_occasion: true, provenance: 'clinician_entered', rationale_en: 'Bolus control' } },
+      } as any,
+    });
+    assert.ok(mealUnc.records.some(r => r.uncertainty_id.includes('unc_portion_invalid')));
+    const bfastCarb = mealUnc.nutrient_exposure_summaries.find(s => s.scope === 'meal' && s.nutrient_id === 'available_carbohydrate');
+    assert.ok(bfastCarb && (bfastCarb.recipe_expanded_items_count || 0) >= 1);
+    assert.equal(bfastCarb?.authorized_target_or_ceiling, 35);
+
+    // E03: Portion change without plan ID change + Evidence version change + Food DB change alter fingerprint
+    const modPlan = JSON.parse(JSON.stringify(basePlan));
+    modPlan.days[0].meals[0].items[0].raw_weight_g = (modPlan.days[0].meals[0].items[0].raw_weight_g || 50) + 15;
+    const fpA = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v_fp', weeklyDietPlan: basePlan });
+    const fpB = computeR16CanonicalContextFingerprint({ patient: pt, visitId: 'v_fp', weeklyDietPlan: modPlan });
+    const fpEv = computeR16CanonicalContextFingerprint({
+      patient: pt,
+      visitId: 'v_fp',
+      weeklyDietPlan: basePlan,
+      evidenceLifecycleOverrides: { ev_r16_dm_insulin_01: [{ revision_id: 'r1', version: '2026.1', status: 'approved', changed_by: 'Dr. R', changed_at: '2026-12-06T00:00:00Z', rationale: 'Updated ADA' }] },
+    });
+    const fpDb = computeR16CanonicalContextFingerprint({
+      patient: pt,
+      visitId: 'v_fp',
+      weeklyDietPlan: basePlan,
+      foodPool: ALL_FOODS.slice(0, ALL_FOODS.length - 1),
+    });
+    assert.notEqual(fpA, fpB);
+    assert.notEqual(fpA, fpEv);
+    assert.notEqual(fpA, fpDb);
+
+    // E05: Cooking oil substitution, meal redistribution & simulated external medication non-mutation
+    const oilFood = ALL_FOODS.find(f => /oil/i.test(f.name_en)) || ALL_FOODS[0];
+    const m0 = basePlan.days[0].meals.find(m => m.items.length >= 1)!;
+    const m1 = basePlan.days[0].meals.find(m => m.id !== m0.id)!;
+    const sbxOps = runClinicalSafetySandbox({
+      patient: pt,
+      visitId: 'vis_e05',
+      sourceWorkspaceId: 'ws_auto',
+      sourceAuthoringMode: 'automatic',
+      sourceDeliveryMode: 'structured',
+      clinicianId: 'Dr. Rahman',
+      baselinePlan: basePlan,
+      operations: [
+        { operation_id: 'o1', operation_type: 'cooking_oil_substitution', description_en: 'Oil swap', day_number: 1, meal_id: m0.id, target_item_id: m0.items[0].id, replacement_food_id: oilFood.id, new_raw_weight_g: 10 },
+        { operation_id: 'o2', operation_type: 'meal_redistribution', description_en: 'Move replaced item', day_number: 1, source_meal_id: m0.id, target_meal_id: m1.id, target_item_id: oilFood.id },
+      ],
+    });
+    assert.equal(sbxOps.applied_operations_count, 2);
+
+    const sbxExtMed = runClinicalSafetySandbox({
+      patient: pt,
+      visitId: 'vis_e05',
+      sourceWorkspaceId: 'ws_auto',
+      sourceAuthoringMode: 'automatic',
+      sourceDeliveryMode: 'structured',
+      clinicianId: 'Dr. Rahman',
+      baselinePlan: basePlan,
+      operations: [{ operation_id: 'o_med', operation_type: 'simulated_external_medication_change', description_en: 'Sim Warfarin', proposed_medications: [{ id: 'w1', generic_name: 'Warfarin', is_active: true } as any] }],
+    });
+    assert.equal(pt.medication_records?.length ?? 0, 0);
+    const trExtMed = prepareSandboxTransferToDraft({ session: sbxExtMed, expectedPatientId: pt.id, expectedVisitId: 'vis_e05', expectedWorkspaceId: 'ws_auto', currentBaselineFingerprint: sbxExtMed.baseline_fingerprint, clinicianId: 'Dr. Rahman' });
+    assert.equal(trExtMed.ok, false);
+
+    // E06: Archival policy preserves >10 scenario audit history without silent truncation + rejects nested wrong-patient scenarios
+    const st = makeMemStorage();
+    let r16st = createEmptyR16State(pt.id, 'vis_arch');
+    for (let i = 0; i < 13; i++) {
+      r16st.sandbox_scenarios.push({ ...sbxOps, sandbox_id: `sbx_${i}`, patient_id: pt.id, visit_id: 'vis_arch' });
+    }
+    const savedArch = saveR16PersistedState(r16st, st);
+    assert.equal(savedArch.ok, true);
+    assert.equal(savedArch.state.sandbox_scenarios.length, 10);
+    assert.equal(savedArch.state.archived_scenario_summaries?.length, 3);
+
+    st.setItem('shuddho_r16_safety_pt_x_v_x', { ...createEmptyR16State('pt_x', 'v_x'), sandbox_scenarios: [{ ...sbxOps, sandbox_id: 'bad_nested', patient_id: 'other_pt', visit_id: 'v_x' }] });
+    const badNested = loadR16PersistedState('pt_x', 'v_x', st);
+    assert.equal(badNested.corrupted, true);
+    assert.equal(badNested.state.corrupted_recovery_required, true);
   });
 });

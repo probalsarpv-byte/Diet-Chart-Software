@@ -174,7 +174,7 @@ async function run() {
     await page.locator('[data-testid="r16-btn-run-stress"]').click();
     await page.locator('[data-testid="r16-stress-results-list"]').waitFor({ state: 'visible', timeout: 90000 });
     const stressTxt = await page.locator('[data-testid="r16-stress-results-list"]').innerText();
-    check(stressTxt.includes('32/32 PASSED'), 'U34 Stress Tests UI reports 32/32 PASSED');
+    check(stressTxt.includes('52/52 PASSED'), 'U34 Stress Tests UI reports 52/52 PASSED');
 
     // Reload persistence check
     await page.reload({ waitUntil: 'networkidle' });
