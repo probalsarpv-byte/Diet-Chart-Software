@@ -52,8 +52,10 @@ export const ReportTab: React.FC = () => {
     dniResult, 
     candidateSupplements, 
     activeR9Config,
+    selectedClinicalR9Config,
     r9PriceSnapshot,
     activeFlexibleRx,
+    selectedClinicalFlexibleRx,
     language, 
     setLanguage,
     clinicalSafetyEvaluation,
@@ -87,7 +89,12 @@ export const ReportTab: React.FC = () => {
     setReportStudioMode,
     setReportReleaseGate,
     finalApprovalSnapshot,
-    approveFinalPatientPrescription
+    approveFinalPatientPrescription,
+    r16UncertaintyAssessment,
+    r16CorruptionDetected,
+    r16CorruptionReason,
+    r10LongitudinalRecord,
+    sharedEvidenceOverrides
   } = usePractice();
 
   // Primary studio mode: Clinician (U20) or Patient (U21)
@@ -242,9 +249,9 @@ export const ReportTab: React.FC = () => {
       r4Protocol: effectiveR4ProtocolForReport,
       supplements: [],
       candidateSupplements: isCurrentActiveVisit ? candidateSupplements : undefined,
-      r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
+      r9Config: isCurrentActiveVisit ? selectedClinicalR9Config : undefined,
       r9PriceSnapshot: isCurrentActiveVisit ? r9PriceSnapshot : undefined,
-      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
+      flexiblePrescription: isCurrentActiveVisit ? selectedClinicalFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
       r9Household: isCurrentActiveVisit ? activeHousehold : undefined,
       patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : (historicalImmutableSnapshot?.approved_recipes || undefined),
       recipeRecoveryRequired: isCurrentActiveVisit ? recipeRecoveryRequired : false,
@@ -252,20 +259,43 @@ export const ReportTab: React.FC = () => {
       structuredLabEntries: structuredLabsForVisit,
       finalApprovalClinicianName: (isCurrentActiveVisit ? finalApprovalSnapshot?.approved_by_name : historicalImmutableSnapshot?.approved_by_name) || undefined,
     });
-  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, historicalImmutableSnapshot, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, activeR9Config, r9PriceSnapshot, activeFlexibleRx, activeHousehold, patientRecipeHistory, recipeRecoveryRequired, r7LabSummaryForReport, structuredLabsForVisit, finalApprovalSnapshot]);
+  }, [effectivePatientForReport, effectiveDietChart, effectiveWeeklyDietPlan, dniResult, trafficLight, activeReportVisit, isCurrentActiveVisit, historicalImmutableSnapshot, clinicalSafetyEvaluation, isDietPlanDirty, r5NutritionContract, effectiveMedicationsForReport, effectiveR4ProtocolForReport, candidateSupplements, selectedClinicalR9Config, r9PriceSnapshot, selectedClinicalFlexibleRx, activeHousehold, patientRecipeHistory, recipeRecoveryRequired, r7LabSummaryForReport, structuredLabsForVisit, finalApprovalSnapshot]);
 
-  // Authoritative Release Eligibility derived directly from Master Prescription Composer
-  const releaseEligibility = useMemo(() => ({
-    isEligible: Boolean(patientPayload.is_released) && !(isCurrentActiveVisit && isR4ProtocolDirty),
-    blockingReasons: [
-      ...(patientPayload.release_eligibility?.blocking_reasons_en || []),
-      ...(isCurrentActiveVisit && isR4ProtocolDirty ? ['Protocol Studio contains unsaved/unapproved edits; re-approve before release.'] : [])
-    ],
-    blockingReasons_bn: [
-      ...(patientPayload.release_eligibility?.blocking_reasons_bn || []),
-      ...(isCurrentActiveVisit && isR4ProtocolDirty ? ['প্রোটোকল স্টুডিওতে অসংরক্ষিত পরিবর্তন রয়েছে; বিতরণের আগে পুনরায় অনুমোদন করুন।'] : [])
-    ]
-  }), [patientPayload, isCurrentActiveVisit, isR4ProtocolDirty]);
+  // Authoritative Release Eligibility derived directly from Master Prescription Composer + R16 Safety Gate (E04/E06)
+  const releaseEligibility = useMemo(() => {
+    const r16BlocksEn = isCurrentActiveVisit && r16UncertaintyAssessment.has_blocking_uncertainty
+      ? r16UncertaintyAssessment.blocking_reasons_en
+      : [];
+    const r16BlocksBn = isCurrentActiveVisit && r16UncertaintyAssessment.has_blocking_uncertainty
+      ? r16UncertaintyAssessment.blocking_reasons_bn
+      : [];
+    const corruptEn = isCurrentActiveVisit && r16CorruptionDetected
+      ? [r16CorruptionReason || 'Corrupted R16 clinical safety storage state requires recovery before patient release.']
+      : [];
+    const corruptBn = isCurrentActiveVisit && r16CorruptionDetected
+      ? ['R16 নিরাপত্তা স্টোরেজে ত্রুটি পাওয়া গেছে; রোগীর প্রেসক্রিপশন প্রকাশের আগে পুনরুদ্ধার প্রয়োজন।']
+      : [];
+
+    return {
+      isEligible:
+        Boolean(patientPayload.is_released) &&
+        !(isCurrentActiveVisit && isR4ProtocolDirty) &&
+        !(isCurrentActiveVisit && r16UncertaintyAssessment.has_blocking_uncertainty) &&
+        !(isCurrentActiveVisit && r16CorruptionDetected),
+      blockingReasons: [
+        ...(patientPayload.release_eligibility?.blocking_reasons_en || []),
+        ...(isCurrentActiveVisit && isR4ProtocolDirty ? ['Protocol Studio contains unsaved/unapproved edits; re-approve before release.'] : []),
+        ...r16BlocksEn,
+        ...corruptEn
+      ],
+      blockingReasons_bn: [
+        ...(patientPayload.release_eligibility?.blocking_reasons_bn || []),
+        ...(isCurrentActiveVisit && isR4ProtocolDirty ? ['প্রোটোকল স্টুডিওতে অসংরক্ষিত পরিবর্তন রয়েছে; বিতরণের আগে পুনরায় অনুমোদন করুন।'] : []),
+        ...r16BlocksBn,
+        ...corruptBn
+      ]
+    };
+  }, [patientPayload, isCurrentActiveVisit, isR4ProtocolDirty, r16UncertaintyAssessment, r16CorruptionDetected, r16CorruptionReason]);
 
   // R9.1-E Centralized Final Patient Prescription Package & Context Fingerprint Governance (W17, W18)
   const activeSnapshotForGovernance = isCurrentActiveVisit ? finalApprovalSnapshot : historicalImmutableSnapshot;
@@ -277,11 +307,11 @@ export const ReportTab: React.FC = () => {
       patient: effectivePatientForReport,
       visitId: targetVisitId || 'vis_current',
       weeklyDietPlan: effectiveWeeklyDietPlan,
-      flexiblePrescription: isCurrentActiveVisit ? activeFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
+      flexiblePrescription: isCurrentActiveVisit ? selectedClinicalFlexibleRx : (historicalImmutableSnapshot?.flexible_prescription || undefined),
       r4Protocol: effectiveR4ProtocolForReport,
       medications: effectiveMedicationsForReport,
       r5Contract: isCurrentActiveVisit ? r5NutritionContract : undefined,
-      r9Config: isCurrentActiveVisit ? activeR9Config : undefined,
+      r9Config: isCurrentActiveVisit ? selectedClinicalR9Config : undefined,
       r7LabSummary: r7LabSummaryForReport,
       patientRecipeHistory: isCurrentActiveVisit ? patientRecipeHistory : (historicalImmutableSnapshot?.approved_recipes || undefined),
       storedApprovalFingerprint: activeSnapshotForGovernance?.approval_fingerprint || null,
@@ -289,7 +319,10 @@ export const ReportTab: React.FC = () => {
       storedVisitId: activeSnapshotForGovernance?.visit_id || null,
       approvedByName: activeSnapshotForGovernance?.approved_by_name || null,
       approvedAt: activeSnapshotForGovernance?.approved_at || null,
-      releaseEligibility
+      releaseEligibility,
+      r16UncertaintyAssessment: isCurrentActiveVisit ? r16UncertaintyAssessment : null,
+      longitudinalRecord: isCurrentActiveVisit ? r10LongitudinalRecord : null,
+      evidenceLifecycleOverrides: isCurrentActiveVisit ? sharedEvidenceOverrides : undefined
     });
   }, [
     effectivePatientForReport,
@@ -298,13 +331,17 @@ export const ReportTab: React.FC = () => {
     isCurrentActiveVisit,
     historicalImmutableSnapshot,
     activeSnapshotForGovernance,
-    activeFlexibleRx,
+    selectedClinicalFlexibleRx,
     effectiveR4ProtocolForReport,
     effectiveMedicationsForReport,
     r5NutritionContract,
-    activeR9Config,
+    selectedClinicalR9Config,
+    r7LabSummaryForReport,
     patientRecipeHistory,
-    releaseEligibility
+    releaseEligibility,
+    r16UncertaintyAssessment,
+    r10LongitudinalRecord,
+    sharedEvidenceOverrides
   ]);
 
   const handleApproveFinalPrescription = () => {

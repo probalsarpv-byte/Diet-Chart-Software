@@ -29,8 +29,9 @@ import {
 } from 'lucide-react';
 import { FollowUpAppointment, LongitudinalVisit, AppointmentStatus, QuantitativeChange } from '@/types';
 import { ComparativeProgressReportView } from '@/components/reports/ComparativeProgressReportView';
+import { R10LongitudinalStudio } from '@/components/followup/R10LongitudinalStudio';
 
-type FollowUpSubTab = 'schedule' | 'phases_progress' | 'comparison_workspace' | 'progress_reports';
+type FollowUpSubTab = 'schedule' | 'phases_progress' | 'comparison_workspace' | 'progress_reports' | 'r10_longitudinal_studio';
 
 export const FollowUpTab: React.FC = () => {
   const {
@@ -378,6 +379,19 @@ export const FollowUpTab: React.FC = () => {
               {progressReports.length}
             </span>
           )}
+        </button>
+
+        <button
+          data-testid="subtab-r10-longitudinal"
+          onClick={() => setActiveSubTab('r10_longitudinal_studio')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${
+            activeSubTab === 'r10_longitudinal_studio'
+              ? 'bg-emerald-600 text-white shadow-subtle'
+              : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
+          }`}
+        >
+          <Sparkles className="h-4 w-4" />
+          <span>{bn ? '৫. লঙ্গিটিউডিনাল ইন্টেলিজেন্স (U15–U22)' : '5. Longitudinal Studio (U15–U22)'}</span>
         </button>
       </div>
 
@@ -1183,6 +1197,9 @@ export const FollowUpTab: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* ── SUB-TAB 5: R10 Longitudinal Nutrition Intelligence Studio ─── */}
+      {activeSubTab === 'r10_longitudinal_studio' && <R10LongitudinalStudio />}
 
       {/* ── Modal: Schedule Follow-Up Appointment ──────────────────── */}
       {showScheduleModal && (

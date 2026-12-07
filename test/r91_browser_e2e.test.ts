@@ -231,7 +231,7 @@ async function runR91BrowserE2E() {
     await page.waitForTimeout(800);
 
     // Full browser reload to verify independent multi-workspace persistence (E09)
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(800);
     await page.locator('[data-testid="nav-tab-diet"]').click();
     await page.waitForTimeout(600);

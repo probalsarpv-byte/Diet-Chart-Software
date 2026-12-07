@@ -4121,7 +4121,8 @@
       "vitamin_b6_mg": 0.063,
       "folate_mcg": 62,
       "vitamin_c_mg": 9.6,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 43
     },
     "raw_to_cooked_ratio": 2.5,
     "glycemic_load": "low",
@@ -4142,7 +4143,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "secondary_categories": [
@@ -4187,7 +4189,8 @@
       "vitamin_b6_mg": 0.067,
       "folate_mcg": 109,
       "vitamin_c_mg": 14.5,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.2
     },
     "raw_to_cooked_ratio": 0.85,
     "glycemic_load": "low",
@@ -4209,7 +4212,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -4581,7 +4585,8 @@
       "vitamin_b6_mg": 0.23,
       "folate_mcg": 10,
       "vitamin_c_mg": 102.3,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 14.3
     },
     "raw_to_cooked_ratio": 0.85,
     "glycemic_load": "low",
@@ -4602,7 +4607,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -4644,7 +4650,8 @@
       "vitamin_b6_mg": null,
       "folate_mcg": null,
       "vitamin_c_mg": null,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 29.6
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -4665,7 +4672,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "secondary_categories": [
@@ -4837,7 +4845,8 @@
       "vitamin_b6_mg": 1.235,
       "folate_mcg": 4,
       "vitamin_c_mg": 24.1,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 1.7
     },
     "raw_to_cooked_ratio": 0.85,
     "glycemic_load": "low",
@@ -4860,7 +4869,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -5491,7 +5501,8 @@
       "vitamin_b6_mg": 0.168,
       "folate_mcg": 19,
       "vitamin_c_mg": 4.5,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.4
     },
     "raw_to_cooked_ratio": 0.85,
     "glycemic_load": "low",
@@ -5512,7 +5523,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -5554,7 +5566,8 @@
       "vitamin_b6_mg": null,
       "folate_mcg": null,
       "vitamin_c_mg": null,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 2.6
     },
     "raw_to_cooked_ratio": 0.85,
     "glycemic_load": "low",
@@ -5576,7 +5589,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -5618,7 +5632,8 @@
       "vitamin_b6_mg": 0.169,
       "folate_mcg": 65,
       "vitamin_c_mg": 7.6,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 24.8
     },
     "raw_to_cooked_ratio": 2.5,
     "glycemic_load": "low",
@@ -5638,7 +5653,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "secondary_categories": [
@@ -5683,7 +5699,8 @@
       "vitamin_b6_mg": 0.299,
       "folate_mcg": 22,
       "vitamin_c_mg": 7.3,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.7
     },
     "raw_to_cooked_ratio": 0.85,
     "glycemic_load": "low",
@@ -5704,7 +5721,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -5811,7 +5829,8 @@
       "vitamin_b6_mg": 0.071,
       "folate_mcg": 25,
       "vitamin_c_mg": 17.3,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 1.3
     },
     "raw_to_cooked_ratio": 0.85,
     "glycemic_load": "low",
@@ -5833,7 +5852,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -6007,7 +6027,8 @@
       "vitamin_b6_mg": 0.09,
       "folate_mcg": 15,
       "vitamin_c_mg": 24.7,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.1
     },
     "raw_to_cooked_ratio": 1.4,
     "glycemic_load": "low",
@@ -6030,7 +6051,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -6339,7 +6361,8 @@
       "vitamin_b6_mg": null,
       "folate_mcg": null,
       "vitamin_c_mg": null,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -6359,7 +6382,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "secondary_categories": [
@@ -6661,7 +6685,8 @@
       "vitamin_b6_mg": 0.205,
       "folate_mcg": 12,
       "vitamin_c_mg": 4.3,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.7
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -6682,7 +6707,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -10964,7 +10990,8 @@
       "vitamin_b6_mg": 1.345,
       "folate_mcg": 227,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -10989,7 +11016,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11031,7 +11059,8 @@
       "vitamin_b6_mg": 0.417,
       "folate_mcg": 25,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 34.1
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "medium",
@@ -11056,7 +11085,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 56,
@@ -11165,7 +11195,8 @@
       "vitamin_b6_mg": 0.028,
       "folate_mcg": 15,
       "vitamin_c_mg": 1.3,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.24
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11188,7 +11219,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11230,7 +11262,8 @@
       "vitamin_b6_mg": 0.09,
       "folate_mcg": 13,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.3
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11253,7 +11286,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11295,7 +11329,8 @@
       "vitamin_b6_mg": 0.054,
       "folate_mcg": 23,
       "vitamin_c_mg": 3.3,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.2
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11317,7 +11352,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11359,7 +11395,8 @@
       "vitamin_b6_mg": 0.348,
       "folate_mcg": 175,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11383,7 +11420,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11494,7 +11532,8 @@
       "vitamin_b6_mg": 0.473,
       "folate_mcg": 87,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 4.3
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11519,7 +11558,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11692,7 +11732,8 @@
       "vitamin_b6_mg": 0.383,
       "folate_mcg": 156,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 5.4
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11719,7 +11760,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11761,7 +11803,8 @@
       "vitamin_b6_mg": 1.7,
       "folate_mcg": 51,
       "vitamin_c_mg": 5.3,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 13.2
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11788,7 +11831,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11902,7 +11946,8 @@
       "vitamin_b6_mg": 0.78,
       "folate_mcg": 97,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11928,7 +11973,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -11970,7 +12016,8 @@
       "vitamin_b6_mg": 0.537,
       "folate_mcg": 98,
       "vitamin_c_mg": 1.3,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 2.7
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -11994,7 +12041,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -12233,7 +12281,8 @@
       "vitamin_b6_mg": 0.158,
       "folate_mcg": 6,
       "vitamin_c_mg": 3.8,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 31.2
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -12256,7 +12305,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -12298,7 +12348,8 @@
       "vitamin_b6_mg": 0.324,
       "folate_mcg": 21,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 141.8
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -12322,7 +12373,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -12364,7 +12416,8 @@
       "vitamin_b6_mg": 0.149,
       "folate_mcg": 62,
       "vitamin_c_mg": 105.7,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 310
     },
     "raw_to_cooked_ratio": 0.6,
     "glycemic_load": "low",
@@ -12386,7 +12439,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -12428,7 +12482,8 @@
       "vitamin_b6_mg": null,
       "folate_mcg": null,
       "vitamin_c_mg": null,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -12453,7 +12508,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -12495,7 +12551,8 @@
       "vitamin_b6_mg": 0.435,
       "folate_mcg": 10,
       "vitamin_c_mg": 7.7,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.11
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "medium",
@@ -12520,7 +12577,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 56,
@@ -12562,7 +12620,8 @@
       "vitamin_b6_mg": null,
       "folate_mcg": null,
       "vitamin_c_mg": null,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -12583,7 +12642,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -12625,7 +12685,8 @@
       "vitamin_b6_mg": null,
       "folate_mcg": null,
       "vitamin_c_mg": null,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -12649,7 +12710,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -12691,7 +12753,8 @@
       "vitamin_b6_mg": 0.16,
       "folate_mcg": 11,
       "vitamin_c_mg": 5,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0.1
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -12715,7 +12778,8 @@
       "supplemented_source": "USDA FDC SR Legacy (Fatty acid profile)",
       "supplemented_fields": [
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -13014,7 +13078,8 @@
       "vitamin_b6_mg": 0.146,
       "folate_mcg": 69,
       "vitamin_c_mg": 0,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -13045,7 +13110,8 @@
         "sodium_mg",
         "zinc_mg",
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -13160,7 +13226,8 @@
       "vitamin_b6_mg": 0.55,
       "folate_mcg": 82,
       "vitamin_c_mg": 1,
-      "vitamin_b12_mcg": 0
+      "vitamin_b12_mcg": 0,
+      "vitamin_k_mcg": 0
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -13189,7 +13256,8 @@
         "sodium_mg",
         "zinc_mg",
         "vitamin_b12_mcg",
-        "saturated_fat_g"
+        "saturated_fat_g",
+        "vitamin_k_mcg"
       ]
     },
     "estimated_gi": 32,
@@ -21513,7 +21581,8 @@
       "vitamin_b6_mg": 0.53,
       "folate_mcg": 8,
       "vitamin_c_mg": 0,
-      "vitamin_k_mcg": 0.5
+      "vitamin_k_mcg": 0.5,
+      "vitamin_b12_mcg": 1.66
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -22176,7 +22245,8 @@
       "vitamin_b6_mg": 0.311,
       "folate_mcg": 1,
       "vitamin_c_mg": 0,
-      "vitamin_k_mcg": 0.5
+      "vitamin_k_mcg": 0.5,
+      "vitamin_b12_mcg": 0.51
     },
     "raw_to_cooked_ratio": 1,
     "glycemic_load": "low",
@@ -25783,5 +25853,647 @@
     "estimated_gi": 74,
     "oxalate_level": "low",
     "purine_level": "low"
+  },
+  {
+    "id": "f_intl_0001",
+    "code": "INTL_0001",
+    "name_bn": "চিয়া সিড, শুকনো",
+    "name_en": "Chia seeds, dried",
+    "category": "seed_nut",
+    "exchange_group": "seed_nut",
+    "per_100g": {
+      "kcal": 486,
+      "protein_g": 16.54,
+      "carbs_g": 42.12,
+      "fat_g": 30.74,
+      "fiber_g": 34.4,
+      "saturated_fat_g": 3.33
+    },
+    "micronutrients": {
+      "potassium_mg": 407,
+      "phosphorus_mg": 860,
+      "vitamin_k_mcg": null,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": -1.5,
+    "tags": [
+      "gluten_free",
+      "high_fiber",
+      "omega_3_ala",
+      "low_gi",
+      "phytate_soak_needed"
+    ],
+    "prep_note_bn": "খাওয়ার আগে ১৫-৩০ মিনিট পানিতে ভিজিয়ে নিন (জেল আকার ধারণ করবে)।",
+    "prep_note_en": "Soak in water for 15-30 minutes before consuming until gel forms.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Salvia hispanica",
+    "source_reference": "USDA FoodData Central SR Legacy (Seeds, chia seeds, dried)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Seeds, chia seeds, dried)"
+    }
+  },
+  {
+    "id": "f_intl_0002",
+    "code": "INTL_0002",
+    "name_bn": "কাঠবাদাম, কাঁচা",
+    "name_en": "Almonds, raw",
+    "category": "seed_nut",
+    "exchange_group": "seed_nut",
+    "per_100g": {
+      "kcal": 579,
+      "protein_g": 21.15,
+      "carbs_g": 21.55,
+      "fat_g": 49.93,
+      "fiber_g": 12.5,
+      "saturated_fat_g": 3.8
+    },
+    "micronutrients": {
+      "potassium_mg": 733,
+      "phosphorus_mg": 481,
+      "vitamin_k_mcg": 0,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": 4.3,
+    "tags": [
+      "gluten_free",
+      "high_oxalate",
+      "high_potassium",
+      "magnesium_rich",
+      "high_protein",
+      "phytate_soak_needed"
+    ],
+    "prep_note_bn": "রাতে পানিতে ভিজিয়ে রেখে সকালে খোসা ছাড়িয়ে খেলে হজম সহজ হয়।",
+    "prep_note_en": "Soak overnight in water and peel skin before eating for better digestibility.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Prunus dulcis",
+    "source_reference": "USDA FoodData Central SR Legacy (Nuts, almonds, raw)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Nuts, almonds, raw)"
+    }
+  },
+  {
+    "id": "f_intl_0003",
+    "code": "INTL_0003",
+    "name_bn": "রোল্ড ওটস, শুকনো",
+    "name_en": "Oats, whole grain, rolled, dry",
+    "category": "grain",
+    "exchange_group": "grain",
+    "per_100g": {
+      "kcal": 379,
+      "protein_g": 13.5,
+      "carbs_g": 68.7,
+      "fat_g": 5.89,
+      "fiber_g": 10.4,
+      "saturated_fat_g": 1
+    },
+    "micronutrients": {
+      "potassium_mg": 350,
+      "phosphorus_mg": 387,
+      "vitamin_k_mcg": 0,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 2.5,
+    "glycemic_load": "medium",
+    "pral_score": 10.5,
+    "tags": [
+      "high_fiber",
+      "beta_glucan",
+      "whole_grain"
+    ],
+    "prep_note_bn": "পানি বা দুধে ৫-১০ মিনিট সিদ্ধ করে বা ওভারনাইট ভিজিয়ে খান।",
+    "prep_note_en": "Simmer in water or milk for 5-10 minutes or soak overnight.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Avena sativa",
+    "source_reference": "USDA FoodData Central (Oats, whole grain, rolled, old fashioned)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central (Oats, whole grain, rolled, old fashioned)"
+    }
+  },
+  {
+    "id": "f_intl_0004",
+    "code": "INTL_0004",
+    "name_bn": "অলিভ অয়েল / জলপাই তেল",
+    "name_en": "Olive oil, salad or cooking",
+    "category": "fat_oil",
+    "exchange_group": "fat",
+    "per_100g": {
+      "kcal": 884,
+      "protein_g": 0,
+      "carbs_g": 0,
+      "fat_g": 100,
+      "fiber_g": 0,
+      "saturated_fat_g": 13.8
+    },
+    "micronutrients": {
+      "potassium_mg": 1,
+      "phosphorus_mg": 0,
+      "vitamin_k_mcg": 60.2,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": 0,
+    "tags": [
+      "gluten_free",
+      "mufa_rich",
+      "low_sodium",
+      "dairy_free"
+    ],
+    "prep_note_bn": "এক্সট্রা ভার্জিন অলিভ অয়েল সালাদ ড্রেসিং বা হালকা আঁচে রান্নার জন্য উপযুক্ত।",
+    "prep_note_en": "Use extra virgin olive oil for salad dressing or low-to-medium heat cooking.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Olea europaea",
+    "source_reference": "USDA FoodData Central SR Legacy (Oil, olive, salad or cooking)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Oil, olive, salad or cooking)"
+    }
+  },
+  {
+    "id": "f_intl_0005",
+    "code": "INTL_0005",
+    "name_bn": "অ্যাভোকাডো, কাঁচা",
+    "name_en": "Avocados, raw",
+    "category": "fruit",
+    "exchange_group": "fruit",
+    "per_100g": {
+      "kcal": 160,
+      "protein_g": 2,
+      "carbs_g": 8.53,
+      "fat_g": 14.66,
+      "fiber_g": 6.7,
+      "saturated_fat_g": 2.13
+    },
+    "micronutrients": {
+      "potassium_mg": 485,
+      "phosphorus_mg": 52,
+      "vitamin_k_mcg": 21,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": -8.2,
+    "tags": [
+      "gluten_free",
+      "high_potassium",
+      "mufa_rich",
+      "high_fiber",
+      "low_gi"
+    ],
+    "prep_note_bn": "পাকা অ্যাভোকাডোর খোসা ও বিচি ফেলে তাজা সালাদ বা ভর্তায় খান।",
+    "prep_note_en": "Scoop ripe flesh without skin or pit and serve fresh.",
+    "edible_portion_factor": 0.74,
+    "scientific_name": "Persea americana",
+    "source_reference": "USDA FoodData Central SR Legacy (Avocados, raw, all commercial varieties)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Avocados, raw, all commercial varieties)"
+    }
+  },
+  {
+    "id": "f_intl_0006",
+    "code": "INTL_0006",
+    "name_bn": "কিনোয়া, কাঁচা",
+    "name_en": "Quinoa, uncooked",
+    "category": "grain",
+    "exchange_group": "grain",
+    "per_100g": {
+      "kcal": 368,
+      "protein_g": 14.12,
+      "carbs_g": 64.16,
+      "fat_g": 6.07,
+      "fiber_g": 7,
+      "saturated_fat_g": 0.71
+    },
+    "micronutrients": {
+      "potassium_mg": 563,
+      "phosphorus_mg": 457,
+      "vitamin_k_mcg": 0,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 3,
+    "glycemic_load": "medium",
+    "pral_score": 5.5,
+    "tags": [
+      "gluten_free",
+      "complete_protein",
+      "high_potassium",
+      "high_fiber"
+    ],
+    "prep_note_bn": "রান্নার আগে ভালোভাবে ধুয়ে (স্যাপোনিন দূর করতে) ২ গুণ পানিতে ১৫ মিনিট সিদ্ধ করুন।",
+    "prep_note_en": "Rinse thoroughly before cooking to remove saponins; simmer in 2x water for 15 minutes.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Chenopodium quinoa",
+    "source_reference": "USDA FoodData Central SR Legacy (Quinoa, uncooked)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Quinoa, uncooked)"
+    }
+  },
+  {
+    "id": "f_intl_0007",
+    "code": "INTL_0007",
+    "name_bn": "ব্রকলি, কাঁচা",
+    "name_en": "Broccoli, raw",
+    "category": "vegetable",
+    "exchange_group": "vegetable",
+    "per_100g": {
+      "kcal": 34,
+      "protein_g": 2.82,
+      "carbs_g": 6.64,
+      "fat_g": 0.37,
+      "fiber_g": 2.6,
+      "saturated_fat_g": 0.04
+    },
+    "micronutrients": {
+      "potassium_mg": 316,
+      "phosphorus_mg": 66,
+      "vitamin_k_mcg": 101.6,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 0.9,
+    "glycemic_load": "low",
+    "pral_score": -4.2,
+    "tags": [
+      "gluten_free",
+      "high_vitamin_k",
+      "cruciferous",
+      "low_gi",
+      "sulforaphane"
+    ],
+    "prep_note_bn": "হালকা ভাপিয়ে (৩-৪ মিনিট) খেলে পুষ্টিগুণ বজায় থাকে।",
+    "prep_note_en": "Lightly steam for 3-4 minutes to preserve sulforaphane and vitamin C.",
+    "edible_portion_factor": 0.78,
+    "scientific_name": "Brassica oleracea var. italica",
+    "source_reference": "USDA FoodData Central SR Legacy (Broccoli, raw)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Broccoli, raw)"
+    }
+  },
+  {
+    "id": "f_intl_0008",
+    "code": "INTL_0008",
+    "name_bn": "সবুজ ক্যাপসিকাম, কাঁচা",
+    "name_en": "Peppers, sweet, green, raw (Capsicum)",
+    "category": "vegetable",
+    "exchange_group": "vegetable",
+    "per_100g": {
+      "kcal": 20,
+      "protein_g": 0.86,
+      "carbs_g": 4.64,
+      "fat_g": 0.17,
+      "fiber_g": 1.7,
+      "saturated_fat_g": 0.03
+    },
+    "micronutrients": {
+      "potassium_mg": 175,
+      "phosphorus_mg": 20,
+      "vitamin_k_mcg": 7.4,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 0.9,
+    "glycemic_load": "low",
+    "pral_score": -2.5,
+    "tags": [
+      "gluten_free",
+      "low_potassium",
+      "low_sodium",
+      "low_gi",
+      "vitamin_c_rich"
+    ],
+    "prep_note_bn": "বীজ ও ডাঁটা ফেলে সালাদ বা হালকা ভাজিতে ব্যবহার করুন।",
+    "prep_note_en": "Remove stem and seeds; use raw in salads or lightly stir-fried.",
+    "edible_portion_factor": 0.82,
+    "scientific_name": "Capsicum annuum",
+    "source_reference": "USDA FoodData Central SR Legacy (Peppers, sweet, green, raw)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Peppers, sweet, green, raw)"
+    }
+  },
+  {
+    "id": "f_intl_0009",
+    "code": "INTL_0009",
+    "name_bn": "সাদা বাটন মাশরুম, কাঁচা",
+    "name_en": "Mushrooms, white button, raw",
+    "category": "vegetable",
+    "exchange_group": "vegetable",
+    "per_100g": {
+      "kcal": 22,
+      "protein_g": 3.1,
+      "carbs_g": 3.26,
+      "fat_g": 0.34,
+      "fiber_g": 1,
+      "saturated_fat_g": 0.05
+    },
+    "micronutrients": {
+      "potassium_mg": 318,
+      "phosphorus_mg": 86,
+      "vitamin_k_mcg": 0.1,
+      "vitamin_b12_mcg": 0.04
+    },
+    "raw_to_cooked_ratio": 0.7,
+    "glycemic_load": "low",
+    "pral_score": -2,
+    "tags": [
+      "gluten_free",
+      "low_gi",
+      "low_sodium"
+    ],
+    "prep_note_bn": "ভালোভাবে ধুয়ে ও রান্না করে খান।",
+    "prep_note_en": "Clean thoroughly and cook well before serving.",
+    "edible_portion_factor": 0.97,
+    "scientific_name": "Agaricus bisporus",
+    "source_reference": "USDA FoodData Central SR Legacy (Mushrooms, white, raw)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Mushrooms, white, raw)"
+    }
+  },
+  {
+    "id": "f_intl_0010",
+    "code": "INTL_0010",
+    "name_bn": "কিশমিশ, বীজহীন",
+    "name_en": "Raisins, dark, seedless",
+    "category": "fruit",
+    "exchange_group": "fruit",
+    "per_100g": {
+      "kcal": 299,
+      "protein_g": 3.3,
+      "carbs_g": 79.3,
+      "fat_g": 0.25,
+      "fiber_g": 4.5,
+      "saturated_fat_g": 0.09
+    },
+    "micronutrients": {
+      "potassium_mg": 744,
+      "phosphorus_mg": 98,
+      "vitamin_k_mcg": 3.5,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "high",
+    "pral_score": -14,
+    "tags": [
+      "gluten_free",
+      "high_potassium",
+      "high_sugar",
+      "high_fodmap"
+    ],
+    "prep_note_bn": "ধর্মীয় বা ক্লিনিক্যাল প্রয়োজনে পরিমিত পরিমাণে খান; ডায়াবেটিসে সতর্কতা প্রয়োজন।",
+    "prep_note_en": "Consume in small measured portions; monitor glycemic load in diabetes.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Vitis vinifera",
+    "source_reference": "USDA FoodData Central SR Legacy (Raisins, dark, seedless)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Raisins, dark, seedless)"
+    }
+  },
+  {
+    "id": "f_intl_0011",
+    "code": "INTL_0011",
+    "name_bn": "গ্রিক দই, প্লেইন, লো-ফ্যাট",
+    "name_en": "Yogurt, Greek, plain, lowfat",
+    "category": "dairy",
+    "exchange_group": "dairy",
+    "per_100g": {
+      "kcal": 73,
+      "protein_g": 9.95,
+      "carbs_g": 3.9,
+      "fat_g": 1.9,
+      "fiber_g": 0,
+      "saturated_fat_g": 1.25
+    },
+    "micronutrients": {
+      "potassium_mg": 141,
+      "phosphorus_mg": 137,
+      "vitamin_k_mcg": 0.2,
+      "vitamin_b12_mcg": 0.52
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": 2.2,
+    "tags": [
+      "gluten_free",
+      "high_protein",
+      "probiotic",
+      "dairy",
+      "low_gi"
+    ],
+    "prep_note_bn": "চিনি ছাড়া প্লেইন গ্রিক দই সরাসরি বা ফল ও বীজের সাথে খান।",
+    "prep_note_en": "Serve plain without added sugar alongside fruits or seeds.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Bos taurus (fermented milk)",
+    "source_reference": "USDA FoodData Central SR Legacy (Yogurt, Greek, plain, lowfat)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Yogurt, Greek, plain, lowfat)"
+    }
+  },
+  {
+    "id": "f_intl_0012",
+    "code": "INTL_0012",
+    "name_bn": "পনির, তাজা (ভারতীয়/বাংলাদেশি কটেজ চিজ)",
+    "name_en": "Paneer (fresh Indian cottage cheese)",
+    "category": "dairy",
+    "exchange_group": "dairy",
+    "per_100g": {
+      "kcal": 305,
+      "protein_g": 18.9,
+      "carbs_g": 2.4,
+      "fat_g": 24.8,
+      "fiber_g": 0,
+      "saturated_fat_g": 16
+    },
+    "micronutrients": {
+      "potassium_mg": 95,
+      "phosphorus_mg": 330,
+      "vitamin_k_mcg": 2,
+      "vitamin_b12_mcg": 0.4
+    },
+    "raw_to_cooked_ratio": 0.95,
+    "glycemic_load": "low",
+    "pral_score": 10.2,
+    "tags": [
+      "gluten_free",
+      "high_protein",
+      "dairy",
+      "low_gi",
+      "vegetarian_protein"
+    ],
+    "prep_note_bn": "হালকা ভাপিয়ে বা অল্প তেলে গ্রিল/কারি করে রান্না করুন।",
+    "prep_note_en": "Steam, grill, or simmer lightly in curry.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Bos taurus / Bubalus bubalis (acid-coagulated curd)",
+    "source_reference": "IFCT 2017 (Paneer); Supplemented: USDA FDC whole-milk fresh cheese estimates",
+    "nutrient_provenance": {
+      "baseline_source": "Indian Food Composition Tables (IFCT) 2017",
+      "supplemented_source": "USDA FDC whole-milk fresh cheese estimates",
+      "supplemented_fields": [
+        "saturated_fat_g",
+        "potassium_mg",
+        "vitamin_k_mcg",
+        "vitamin_b12_mcg"
+      ]
+    }
+  },
+  {
+    "id": "f_intl_0013",
+    "code": "INTL_0013",
+    "name_bn": "সবুজ কিউই ফল, কাঁচা",
+    "name_en": "Kiwifruit, green, raw",
+    "category": "fruit",
+    "exchange_group": "fruit",
+    "per_100g": {
+      "kcal": 61,
+      "protein_g": 1.1,
+      "carbs_g": 14.7,
+      "fat_g": 0.52,
+      "fiber_g": 3,
+      "saturated_fat_g": 0.03
+    },
+    "micronutrients": {
+      "potassium_mg": 312,
+      "phosphorus_mg": 34,
+      "vitamin_k_mcg": 40.3,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": -4.1,
+    "tags": [
+      "gluten_free",
+      "vitamin_c_rich",
+      "high_vitamin_k",
+      "low_fodmap",
+      "low_gi"
+    ],
+    "prep_note_bn": "খোসা ছাড়িয়ে তাজা খান।",
+    "prep_note_en": "Peel skin and eat fresh.",
+    "edible_portion_factor": 0.76,
+    "scientific_name": "Actinidia deliciosa",
+    "source_reference": "USDA FoodData Central SR Legacy (Kiwifruit, green, raw)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Kiwifruit, green, raw)"
+    }
+  },
+  {
+    "id": "f_intl_0014",
+    "code": "INTL_0014",
+    "name_bn": "স্ট্রবেরি, কাঁচা",
+    "name_en": "Strawberries, raw",
+    "category": "fruit",
+    "exchange_group": "fruit",
+    "per_100g": {
+      "kcal": 32,
+      "protein_g": 0.67,
+      "carbs_g": 7.68,
+      "fat_g": 0.3,
+      "fiber_g": 2,
+      "saturated_fat_g": 0.02
+    },
+    "micronutrients": {
+      "potassium_mg": 153,
+      "phosphorus_mg": 24,
+      "vitamin_k_mcg": 2.2,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": -2.2,
+    "tags": [
+      "gluten_free",
+      "low_gi",
+      "vitamin_c_rich",
+      "low_potassium",
+      "polyphenol_rich"
+    ],
+    "prep_note_bn": "ভালোভাবে ধুয়ে বোঁটা ফেলে তাজা খান।",
+    "prep_note_en": "Wash thoroughly, hull stems, and eat fresh.",
+    "edible_portion_factor": 0.94,
+    "scientific_name": "Fragaria x ananassa",
+    "source_reference": "USDA FoodData Central SR Legacy (Strawberries, raw)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Strawberries, raw)"
+    }
+  },
+  {
+    "id": "f_intl_0015",
+    "code": "INTL_0015",
+    "name_bn": "ব্লুবেরি, কাঁচা",
+    "name_en": "Blueberries, raw",
+    "category": "fruit",
+    "exchange_group": "fruit",
+    "per_100g": {
+      "kcal": 57,
+      "protein_g": 0.74,
+      "carbs_g": 14.49,
+      "fat_g": 0.33,
+      "fiber_g": 2.4,
+      "saturated_fat_g": 0.03
+    },
+    "micronutrients": {
+      "potassium_mg": 77,
+      "phosphorus_mg": 12,
+      "vitamin_k_mcg": 19.3,
+      "vitamin_b12_mcg": 0
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": -1.8,
+    "tags": [
+      "gluten_free",
+      "low_gi",
+      "low_potassium",
+      "polyphenol_rich",
+      "anthocyanin_rich"
+    ],
+    "prep_note_bn": "ভালোভাবে ধুয়ে তাজা বা দই/ওটসের সাথে খান।",
+    "prep_note_en": "Wash thoroughly and eat fresh or with yogurt/oats.",
+    "edible_portion_factor": 0.95,
+    "scientific_name": "Vaccinium corymbosum",
+    "source_reference": "USDA FoodData Central SR Legacy (Blueberries, raw)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Blueberries, raw)"
+    }
+  },
+  {
+    "id": "f_intl_0016",
+    "code": "INTL_0016",
+    "name_bn": "ডার্ক চকলেট (৭০-৮৫% কোকো)",
+    "name_en": "Dark chocolate, 70-85% cacao",
+    "category": "sweetener",
+    "exchange_group": "sweetener",
+    "per_100g": {
+      "kcal": 598,
+      "protein_g": 7.79,
+      "carbs_g": 45.9,
+      "fat_g": 42.63,
+      "fiber_g": 10.9,
+      "saturated_fat_g": 24.5
+    },
+    "micronutrients": {
+      "potassium_mg": 715,
+      "phosphorus_mg": 308,
+      "vitamin_k_mcg": 7.3,
+      "vitamin_b12_mcg": 0.28
+    },
+    "raw_to_cooked_ratio": 1,
+    "glycemic_load": "low",
+    "pral_score": 0.5,
+    "tags": [
+      "gluten_free",
+      "high_oxalate",
+      "high_potassium",
+      "magnesium_rich",
+      "polyphenol_rich",
+      "caffeine_source"
+    ],
+    "prep_note_bn": "পরিমিত পরিমাণে (১০-২০ গ্রাম) খান; অক্সালেট বা ক্যাফেইন সংবেদনশীলতায় সতর্ক থাকুন।",
+    "prep_note_en": "Limit to small portions (10-20 g); monitor oxalate and caffeine sensitivity.",
+    "edible_portion_factor": 1,
+    "scientific_name": "Theobroma cacao",
+    "source_reference": "USDA FoodData Central SR Legacy (Candies, chocolate, dark, 70-85% cacao solids)",
+    "nutrient_provenance": {
+      "baseline_source": "USDA FoodData Central SR Legacy (Candies, chocolate, dark, 70-85% cacao solids)"
+    }
   }
 ]

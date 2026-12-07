@@ -53,7 +53,8 @@ interface WorkspaceTxJournal {
   container_key: string;
   marker_key: string;
   marker_fingerprint: string;
-  plan: WeeklyDietPlan;
+  plan?: WeeklyDietPlan;
+  plan_in_container?: boolean;
   container: VisitPrescriptionWorkspace;
   started_at: string;
   committed_at?: string;
@@ -104,6 +105,24 @@ export interface WorkspaceStatusBadgeInfo {
 
 function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
+}
+
+function compactPreviousRevision(plan: WeeklyDietPlan): WeeklyDietPlan {
+  const cloned = deepClone(plan);
+  if (Array.isArray(cloned.days)) {
+    cloned.days = cloned.days.map(day => ({
+      ...day,
+      meals: Array.isArray(day.meals)
+        ? day.meals.map(meal => ({
+            ...meal,
+            items: Array.isArray(meal.items)
+              ? meal.items.map(item => ({ ...item, alternatives: [] }))
+              : meal.items
+          }))
+        : day.meals
+    }));
+  }
+  return cloned;
 }
 
 function canonicalize(value: unknown): string {
@@ -235,35 +254,64 @@ export function recoverInterruptedWorkspaceWrite(
     if (!orphanMarker) {
       return { recovered: false, discardedIncomplete: false, unresolved: false };
     }
-    if (typeof orphanMarker !== 'object'
+    const validMarkerMode =
+      orphanMarker.mode === 'automatic' ||
+      orphanMarker.mode === 'manual_assisted' ||
+      orphanMarker.mode === 'hybrid';
+    if (
+      typeof orphanMarker !== 'object'
+      || !orphanMarker.tx_id
+      || !validMarkerMode
       || orphanMarker.patient_id !== patientId
       || orphanMarker.visit_id !== effectiveVisitId
-      || !orphanMarker.container_fingerprint) {
+      || orphanMarker.workspace_id !== getWorkspaceIdForMode(patientId, effectiveVisitId, orphanMarker.mode)
+      || orphanMarker.plan_key !== getScopedWeeklyPlanKey(patientId, effectiveVisitId, orphanMarker.workspace_id)
+      || orphanMarker.container_key !== containerKey
+      || !orphanMarker.plan_fingerprint
+      || !orphanMarker.container_fingerprint
+    ) {
       return { recovered: false, discardedIncomplete: false, unresolved: true };
     }
     const existingCont = storage.getItem<VisitPrescriptionWorkspace>(containerKey);
-    if (existingCont && canonicalFingerprint(existingCont) === orphanMarker.container_fingerprint) {
+    const existingPlan = storage.getItem<WeeklyDietPlan>(orphanMarker.plan_key);
+    if (
+      existingCont
+      && existingPlan
+      && verifyContainerScope(existingCont, patientId, effectiveVisitId)
+      && verifyPlanScope(existingPlan, patientId, effectiveVisitId, orphanMarker.mode, orphanMarker.workspace_id)
+      && canonicalFingerprint(existingCont) === orphanMarker.container_fingerprint
+      && canonicalFingerprint(existingPlan) === orphanMarker.plan_fingerprint
+    ) {
       storage.removeItem?.(markerKey);
       return { recovered: false, discardedIncomplete: false, unresolved: storage.getItem(markerKey) !== null };
     }
     return { recovered: false, discardedIncomplete: false, unresolved: true };
   }
+
+  const validPhase = journal.phase === 'preparing' || journal.phase === 'committed';
+  const validMode =
+    journal.mode === 'automatic' ||
+    journal.mode === 'manual_assisted' ||
+    journal.mode === 'hybrid';
+
+  const txPlan = journal.plan || (journal.plan_in_container ? journal.container?.workspaces?.[journal.mode]?.plan : undefined);
   if (typeof journal !== 'object'
     || !journal.tx_id
-    || !journal.mode
-    || !journal.plan
-    || typeof journal.plan !== 'object'
+    || !validPhase
+    || !validMode
+    || !txPlan
+    || typeof txPlan !== 'object'
     || !journal.container
     || typeof journal.container !== 'object') {
     return { recovered: false, discardedIncomplete: false, unresolved: true };
   }
+  // C02: A wrong-identity journal is an unresolved integrity threat, never a clean recovery state.
   if (journal.patient_id !== patientId || journal.visit_id !== effectiveVisitId) {
-    return { recovered: false, discardedIncomplete: false, unresolved: false };
+    return { recovered: false, discardedIncomplete: false, unresolved: true };
   }
 
   // A recovery journal is only authoritative when every key it references is strictly
-  // scoped to the same (patient, visit, workspace) triple. A journal that violates those
-  // boundaries is an unresolved threat to verified data and must never be processed or deleted.
+  // scoped to the same (patient, visit, workspace) triple.
   const expectedWorkspaceId = getWorkspaceIdForMode(patientId, effectiveVisitId, journal.mode);
   const expectedPlanKey = getScopedWeeklyPlanKey(patientId, effectiveVisitId, journal.workspace_id);
   const scopeValid = journal.workspace_id === expectedWorkspaceId
@@ -275,20 +323,32 @@ export function recoverInterruptedWorkspaceWrite(
   }
 
   if (journal.phase === 'committed') {
+    // C02: Before performing any committed recovery writes, validate complete plan & container payload scope and keys.
+    const journalRecord = journal.container.workspaces?.[journal.mode];
+    const payloadScopeValid =
+      journal.container_key === containerKey
+      && journal.marker_key === markerKey
+      && verifyPlanScope(txPlan, patientId, effectiveVisitId, journal.mode, expectedWorkspaceId)
+      && verifyContainerScope(journal.container, patientId, effectiveVisitId)
+      && Boolean(journalRecord && verifyPrescriptionRecordScope(journalRecord, patientId, effectiveVisitId, journal.mode));
+    if (!payloadScopeValid) {
+      return { recovered: false, discardedIncomplete: false, unresolved: true };
+    }
     const marker = storage.getItem<WorkspaceCommitMarker>(markerKey);
     if (!marker
       || marker.tx_id !== journal.tx_id
       || marker.patient_id !== patientId
       || marker.visit_id !== effectiveVisitId
+      || marker.mode !== journal.mode
       || marker.workspace_id !== journal.workspace_id
       || marker.plan_key !== journal.plan_key
       || marker.container_key !== containerKey
-      || marker.plan_fingerprint !== canonicalFingerprint(journal.plan)
+      || marker.plan_fingerprint !== canonicalFingerprint(txPlan)
       || marker.container_fingerprint !== canonicalFingerprint(journal.container)) {
       return { recovered: false, discardedIncomplete: false, unresolved: true };
     }
 
-    const planOk = storage.setItem(journal.plan_key, journal.plan);
+    const planOk = storage.setItem(journal.plan_key, txPlan);
     const contOk = planOk ? storage.setItem(containerKey, journal.container) : false;
     const readPlan = planOk ? storage.getItem<WeeklyDietPlan>(journal.plan_key) : null;
     const readCont = contOk ? storage.getItem<VisitPrescriptionWorkspace>(containerKey) : null;
@@ -302,10 +362,9 @@ export function recoverInterruptedWorkspaceWrite(
     if (planVerified && contVerified) {
       storage.removeItem?.(journalKey);
       storage.removeItem?.(markerKey);
-      // The committed transaction has been fully re-applied and read-back verified.
-      // Any trailing cleanup residue is recoverable on the next pass and never threatens
-      // the now-verified container/plan, so this is a clean, resolved recovery.
-      return { recovered: true, discardedIncomplete: false, unresolved: false };
+      // C02: Verify committed transaction cleanup through actual read-back.
+      const cleanupDone = storage.getItem(journalKey) === null && storage.getItem(markerKey) === null;
+      return { recovered: true, discardedIncomplete: false, unresolved: !cleanupDone };
     }
     return { recovered: false, discardedIncomplete: false, unresolved: true };
   }
@@ -540,7 +599,11 @@ export function saveWorkspaceRecordDurably(
     last_saved_at: now,
     last_modified_at: now,
     clinician_modified: options.clinicianModified ?? existingRec?.clinician_modified,
-    previous_revision: options.previousRevision ?? existingRec?.previous_revision
+    previous_revision: options.previousRevision
+      ? compactPreviousRevision(options.previousRevision)
+      : existingRec?.previous_revision
+      ? compactPreviousRevision(existingRec.previous_revision)
+      : undefined
   };
 
   const nextContainer: VisitPrescriptionWorkspace = {
@@ -602,7 +665,7 @@ export function saveWorkspaceRecordDurably(
     container_key: containerKey,
     marker_key: markerKey,
     marker_fingerprint: '',
-    plan: cleanPlan,
+    plan_in_container: true,
     container: nextContainer,
     started_at: now
   };
@@ -685,7 +748,7 @@ export function saveWorkspaceRecordDurably(
     storage.removeItem?.(journalKey);
     return failWithPreservedMemory('Prescription workspace transaction journal read-back scope mismatch.');
   }
-  if (canonicalFingerprint(preparingReadback.plan) !== planFingerprint) {
+  if (canonicalFingerprint(preparingReadback.plan || preparingReadback.container?.workspaces?.[mode]?.plan) !== planFingerprint) {
     storage.removeItem?.(journalKey);
     return failWithPreservedMemory('Prescription workspace transaction journal read-back plan content mismatch.');
   }
@@ -716,7 +779,7 @@ export function saveWorkspaceRecordDurably(
   if (!committedJournal
     || committedJournal.phase !== 'committed'
     || committedJournal.tx_id !== txJournal.tx_id
-    || canonicalFingerprint(committedJournal.plan) !== planFingerprint
+    || canonicalFingerprint(committedJournal.plan || committedJournal.container?.workspaces?.[mode]?.plan) !== planFingerprint
     || canonicalFingerprint(committedJournal.container) !== containerFingerprint) {
     storage.removeItem?.(journalKey);
     storage.removeItem?.(markerKey);

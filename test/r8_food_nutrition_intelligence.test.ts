@@ -102,8 +102,12 @@ console.log('\n=== R8 FOOD, NUTRIENT, MECHANISM & SUBSTITUTION TEST SUITE ===\n'
 // ── GROUP A: FCTB V6 Baseline, Null vs Zero, Units & Aggregation ──────────────
 console.log('Group A: Canonical Foundation & Data Quality');
 check('A01: Preserves all 381 baseline foods from foods.json', () => {
-  assert.equal((foodsData as FoodItem[]).length, 381);
-  assert.equal(R8_BASELINE_FOODS.length, 381);
+  const baselineFctb = (foodsData as FoodItem[]).filter(f => !f.id.startsWith('f_intl_'));
+  assert.equal(baselineFctb.length, 381);
+  assert.ok((foodsData as FoodItem[]).length >= 397);
+  assert.ok(R8_BASELINE_FOODS.length >= 397);
+  assert.ok(R8_BASELINE_FOODS.some(f => f.id === 'f_intl_0001' && f.name_en === 'Chia seeds, dried'));
+  assert.ok(R8_BASELINE_FOODS.some(f => f.id === 'f_intl_0002' && f.name_en === 'Almonds, raw'));
 });
 
 check('A02: Canonical nutrient registry maps R7 aliases & unit conversions accurately', () => {
