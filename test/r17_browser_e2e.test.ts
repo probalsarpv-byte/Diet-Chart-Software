@@ -57,7 +57,16 @@ async function run() {
   console.log('================================================================\n');
 
   const { server, url } = await createStaticServer(OUT_DIR);
-  const browser = await chromium.launch();
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: 'chrome', headless: true });
+  } catch {
+    try {
+      browser = await chromium.launch({ channel: 'msedge', headless: true });
+    } catch {
+      browser = await chromium.launch({ headless: true });
+    }
+  }
   const pageErrors: string[] = [];
 
   try {
@@ -82,7 +91,12 @@ async function run() {
     check((await page.locator('[data-testid="diet-authoring-delivery-bar"]').count()) === 1, 'Authoring & Delivery mode bar preserved intact');
 
     // 2. Navigate to Conditions -> Nutrient Intelligence (R17)
-    await page.locator('[data-testid="nav-tab-conditions"]').click();
+    const condSubtab = page.locator('[data-testid="nav-subtab-conditions"]').first();
+    if ((await condSubtab.count()) === 0) {
+      await page.locator('[data-testid="nav-tools-menu"]').first().click();
+      await page.waitForTimeout(200);
+    }
+    await condSubtab.click();
     await page.waitForTimeout(350);
     await page.locator('[data-testid="subtab-r17-nutrient-studio"]').click();
     await page.waitForTimeout(400);
@@ -98,12 +112,15 @@ async function run() {
     const unauthBanner = await page.locator('[data-testid="r17-status-banner"]').innerText();
     check(/Authorized clinician sign-in/i.test(unauthBanner), `Unauthenticated priority override rejected (${unauthBanner})`);
 
-    // 4. Sign in via Demo Practitioner role
-    const demoRoleBtn = page.getByRole('button', { name: 'Demo' }).first();
-    await demoRoleBtn.click();
-    await page.waitForTimeout(250);
-    await page.getByRole('button', { name: /Practitioner/i }).first().click();
-    await page.waitForTimeout(350);
+    // 4. Sign in via Demo Clinician role modal
+    const roleBtn = page.locator('button[title="Simulate Clinician Roles (Demo Mode)"]').first();
+    if ((await roleBtn.count()) > 0) {
+      await roleBtn.click();
+      await page.waitForTimeout(250);
+      await page.locator('input[type="email"]').fill('director@shuddhobd.com');
+      await page.locator('button:has-text("লগইন / Sign In")').click();
+      await page.waitForTimeout(450);
+    }
 
     // 5. Protected priority override strictly rejected (energy_kcal has BMR floor protection)
     await page.locator('[data-testid="r17-override-rationale"]').fill('Attempt protected override');
@@ -144,7 +161,12 @@ async function run() {
     // 8. Reload persistence check
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(500);
-    await page.locator('[data-testid="nav-tab-conditions"]').click();
+    const condSubtabReload = page.locator('[data-testid="nav-subtab-conditions"]').first();
+    if ((await condSubtabReload.count()) === 0) {
+      await page.locator('[data-testid="nav-tools-menu"]').first().click();
+      await page.waitForTimeout(200);
+    }
+    await condSubtabReload.click();
     await page.waitForTimeout(300);
     await page.locator('[data-testid="subtab-r17-nutrient-studio"]').click();
     await page.waitForTimeout(350);
