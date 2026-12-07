@@ -37,6 +37,7 @@ export function prepareR18CandidateDraftApplication(params: {
   patient: PatientProfile;
   expectedVisitId: string;
   expectedWorkspaceId: string;
+  expectedContextFingerprint?: string;
   baselineWeeklyDietPlan?: WeeklyDietPlan | null;
   r5Contract?: R5NutritionAdjustmentContract | null;
   r4Protocol?: R4ProtocolStudioData | null;
@@ -50,6 +51,7 @@ export function prepareR18CandidateDraftApplication(params: {
     patient,
     expectedVisitId,
     expectedWorkspaceId,
+    expectedContextFingerprint,
     baselineWeeklyDietPlan,
     r5Contract,
     r4Protocol,
@@ -71,19 +73,21 @@ export function prepareR18CandidateDraftApplication(params: {
   }
 
   // 2. Verify live clinical context fingerprint using exact canonical R18 contract builder
-  const liveBaselineContract = buildR18OptimizationContract({
-    patient,
-    visitId: expectedVisitId,
-    workspaceId: expectedWorkspaceId,
-    medications,
-    r5Contract,
-    r4Protocol,
-    weeklyDietPlan: baselineWeeklyDietPlan || undefined,
-    longitudinalRecord,
-    r16State,
-    foods,
-  });
-  if (candidate.context_fingerprint !== liveBaselineContract.context_fingerprint) {
+  const liveFingerprint =
+    expectedContextFingerprint ||
+    buildR18OptimizationContract({
+      patient,
+      visitId: expectedVisitId,
+      workspaceId: expectedWorkspaceId,
+      medications,
+      r5Contract,
+      r4Protocol,
+      weeklyDietPlan: baselineWeeklyDietPlan || undefined,
+      longitudinalRecord,
+      r16State,
+      foods,
+    }).context_fingerprint;
+  if (candidate.context_fingerprint !== liveFingerprint) {
     return {
       ok: false,
       error: 'Candidate is stale because patient clinical context (medications, labs, or constraints) changed. Re-run optimization.',
