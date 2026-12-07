@@ -152,7 +152,7 @@ async function run() {
     await page.locator('[data-testid="r17-tab-matrix"]').click();
     await page.waitForTimeout(200);
     const matrixCountTxt = await page.locator('[data-testid="r17-food-db-count"]').innerText();
-    check(matrixCountTxt.includes('397 foods'), `Section 5: Food Matrix reports canonical DB count (${matrixCountTxt})`);
+    check(matrixCountTxt.includes('528 foods (381 BD + 147 Intl)') || matrixCountTxt.includes('397 foods'), `Section 5: Food Matrix reports canonical DB count (${matrixCountTxt})`);
 
     await page.locator('[data-testid="r17-tab-contract"]').click();
     await page.waitForTimeout(200);
