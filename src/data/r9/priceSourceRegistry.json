@@ -12,7 +12,7 @@
     "mapped_count": 0,
     "rejected_count": 1,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-05T18:34:32.916Z"
+    "last_attempt_at": "2026-12-06T18:26:55.630Z"
   },
   {
     "source_id": "DAM_DIVISION_REPORT",
@@ -21,13 +21,13 @@
     "market_profile": "local_wet_market",
     "rate_limit_ms": 1500,
     "access_mode": "manual_import_fallback",
-    "status": "offline_fallback",
+    "status": "tls_or_network_blocked",
     "status_note": "TLS chain verification failed in Node (UNABLE_TO_VERIFY_LEAF_SIGNATURE — missing intermediate CA on origin server). Never bypass TLS; manual document/CSV/XLSX import supported.",
     "imported_count": 0,
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-05T18:34:32.916Z"
+    "last_attempt_at": "2026-12-06T18:26:55.630Z"
   },
   {
     "source_id": "TCB_DAILY",
@@ -36,13 +36,13 @@
     "market_profile": "govt_retail_reference",
     "rate_limit_ms": 1500,
     "access_mode": "manual_import_fallback",
-    "status": "offline_fallback",
+    "status": "tls_or_network_blocked",
     "status_note": "TLS chain verification failed in Node (UNABLE_TO_VERIFY_LEAF_SIGNATURE). Dhaka metropolitan retail scope only when imported; never auto-promoted to all districts.",
     "imported_count": 0,
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-05T18:34:32.916Z"
+    "last_attempt_at": "2026-12-06T18:26:55.630Z"
   },
   {
     "source_id": "TCB_30DAY",
@@ -51,13 +51,13 @@
     "market_profile": "govt_retail_reference",
     "rate_limit_ms": 1500,
     "access_mode": "manual_import_fallback",
-    "status": "offline_fallback",
+    "status": "tls_or_network_blocked",
     "status_note": "TLS chain verification failed in Node (UNABLE_TO_VERIFY_LEAF_SIGNATURE). Manual import & deterministic fixture regression supported.",
     "imported_count": 0,
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-05T18:34:32.916Z"
+    "last_attempt_at": "2026-12-06T18:26:55.630Z"
   },
   {
     "source_id": "BAZARDOR_AGGREGATOR",
@@ -72,9 +72,9 @@
     "mapped_count": 28,
     "rejected_count": 0,
     "unresolved_count": 10,
-    "last_attempt_at": "2026-12-05T18:34:32.916Z",
-    "last_successful_sync_at": "2026-12-05T18:34:32.916Z",
-    "latest_observation_date": "2026-12-05"
+    "last_attempt_at": "2026-12-06T18:26:55.630Z",
+    "last_successful_sync_at": "2026-12-06T18:26:55.630Z",
+    "latest_observation_date": "2026-12-06"
   },
   {
     "source_id": "AGORA_ONLINE",
@@ -89,7 +89,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 80,
-    "last_attempt_at": "2026-12-05T18:34:32.916Z"
+    "last_attempt_at": "2026-12-06T18:26:55.630Z"
   },
   {
     "source_id": "SHWAPNO_ONLINE",
@@ -104,7 +104,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-05T18:34:32.916Z"
+    "last_attempt_at": "2026-12-06T18:26:55.630Z"
   },
   {
     "source_id": "DAAM_KEMON_AGGREGATOR",
@@ -119,6 +119,6 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-05T18:34:32.916Z"
+    "last_attempt_at": "2026-12-06T18:26:55.630Z"
   }
 ]
