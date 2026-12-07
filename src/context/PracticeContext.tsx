@@ -199,6 +199,18 @@ import {
   saveR16PersistedState,
   saveSharedEvidenceOverrides,
 } from '@/engine/r16/r16IntegrationEngine';
+import type {
+  R17IntegratedNutritionContract,
+  R17NutrientPriorityCategory,
+  R17NutrientPriorityRecord,
+  R17PersistedDecisionsState,
+} from '@/types/r17NutrientIntelligence';
+import {
+  buildR17IntegratedNutritionContract,
+  loadR17DecisionsState,
+  saveR17DecisionsState,
+} from '@/engine/r17/r17IntegrationEngine';
+import { validatePriorityOverride } from '@/engine/r17/nutrientPriorityEngine';
 import { 
   PatientPathwayState, 
   R5MedicationRecord, 
@@ -552,6 +564,21 @@ export interface PracticeContextType {
   runR16Sandbox: (operations: SandboxOperation[]) => { ok: boolean; session?: SandboxSession; error?: string };
   discardR16Sandbox: (sandboxId: string) => { ok: boolean; error?: string };
   transferR16SandboxToDraft: (sandboxId: string) => { ok: boolean; error?: string };
+
+  // R17 Advanced Nutrient Intelligence (U35–U39)
+  r17DecisionsState: R17PersistedDecisionsState;
+  r17DecisionsCorrupted: boolean;
+  r17Contract: R17IntegratedNutritionContract;
+  overrideR17NutrientPriority: (params: {
+    record: R17NutrientPriorityRecord;
+    newCategory: R17NutrientPriorityCategory;
+    rationale: string;
+  }) => { ok: boolean; error?: string };
+  reconcileR17Conflict: (params: {
+    conflictId: string;
+    rationale: string;
+  }) => { ok: boolean; error?: string };
+  acknowledgeR17Reassessment: (triggerId: string) => { ok: boolean; error?: string };
 }
 
 const PracticeContext = createContext<PracticeContextType | undefined>(undefined);
@@ -6643,6 +6670,174 @@ function createTypedPlanningContextFallback(
     allFoods,
   ]);
 
+  // R17 Advanced Nutrient Intelligence (U35–U39)
+  const [r17DecisionsState, setR17DecisionsState] = useState<R17PersistedDecisionsState>(() => {
+    return loadR17DecisionsState(patient?.id || 'default', activeR16VisitId, safeStorage).state;
+  });
+  const [r17DecisionsCorrupted, setR17DecisionsCorrupted] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!patient?.id) return;
+    const loaded = loadR17DecisionsState(patient.id, activeR16VisitId, safeStorage);
+    setR17DecisionsState(loaded.state);
+    setR17DecisionsCorrupted(loaded.corrupted);
+  }, [patient?.id, activeR16VisitId]);
+
+  const r17Contract = useMemo<R17IntegratedNutritionContract>(() => {
+    return buildR17IntegratedNutritionContract({
+      patient,
+      visitId: activeR16VisitId,
+      workspaceId: selectedClinicalWeeklyPlan?.workspace_id || selectedClinicalR9Config?.workspace_id || 'ws_auto',
+      pathwayIds: (r5Pathways?.selected_pathways || []) as ExpandedClinicalPathwayId[],
+      medications: r5Medications,
+      r5Contract: r5NutritionContract,
+      r4Protocol,
+      weeklyDietPlan: selectedClinicalWeeklyPlan,
+      longitudinalRecord: r10RecordState,
+      r16UncertaintyAssessment: r16UncertaintyAssessment,
+      r16State: r16PersistedState,
+      sharedEvidenceOverrides,
+      decisionsState: r17DecisionsState,
+      foods: allFoods,
+    });
+  }, [
+    patient,
+    activeR16VisitId,
+    selectedClinicalWeeklyPlan,
+    selectedClinicalR9Config,
+    r5Pathways?.selected_pathways,
+    r5Medications,
+    r5NutritionContract,
+    r4Protocol,
+    r10RecordState,
+    r16UncertaintyAssessment,
+    r16PersistedState,
+    sharedEvidenceOverrides,
+    r17DecisionsState,
+    allFoods,
+  ]);
+
+  const overrideR17NutrientPriority = useCallback(
+    (params: {
+      record: R17NutrientPriorityRecord;
+      newCategory: R17NutrientPriorityCategory;
+      rationale: string;
+    }) => {
+      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      if (!clinicianName.trim()) {
+        return { ok: false, error: 'Authorized clinician sign-in is required to override nutrient priority.' };
+      }
+      const check = validatePriorityOverride(params.record, params.newCategory, params.rationale, clinicianName);
+      if (!check.ok || !check.updated?.clinician_override) {
+        return { ok: false, error: check.error || 'Priority override rejected.' };
+      }
+      const nextState: R17PersistedDecisionsState = {
+        ...r17DecisionsState,
+        patient_id: patient?.id || r17DecisionsState.patient_id,
+        visit_id: activeR16VisitId,
+        priority_overrides: {
+          ...r17DecisionsState.priority_overrides,
+          [params.record.nutrient_id]: check.updated.clinician_override,
+        },
+        review_history: [
+          ...(r17DecisionsState.review_history || []),
+          {
+            action: 'priority_override',
+            target_id: params.record.nutrient_id,
+            clinician_id: clinicianName,
+            rationale: params.rationale.trim(),
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      };
+      const saved = saveR17DecisionsState(nextState, safeStorage);
+      if (!saved.ok || !saved.saved) return { ok: false, error: saved.error || 'Failed to save R17 decision.' };
+      setR17DecisionsState(saved.saved);
+      return { ok: true };
+    },
+    [currentClinician, r17DecisionsState, patient?.id, activeR16VisitId]
+  );
+
+  const reconcileR17Conflict = useCallback(
+    (params: { conflictId: string; rationale: string }) => {
+      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      if (!clinicianName.trim()) {
+        return { ok: false, error: 'Authorized clinician sign-in is required to reconcile clinical conflicts.' };
+      }
+      if (!params.rationale.trim() || params.rationale.trim().length < 5) {
+        return { ok: false, error: 'Explicit clinical rationale is required to reconcile conflict.' };
+      }
+      const targetConflict = r17Contract.clinical_conflicts.conflicts.find(c => c.conflict_id === params.conflictId);
+      if (!targetConflict) return { ok: false, error: 'Conflict record not found.' };
+      if (
+        targetConflict.classification === 'infeasible_combined_requirements' ||
+        targetConflict.classification === 'existing_non_overridable_restriction'
+      ) {
+        return { ok: false, error: 'Infeasible or non-overridable safety conflicts cannot be dismissed by acknowledgment.' };
+      }
+      const now = new Date().toISOString();
+      const nextState: R17PersistedDecisionsState = {
+        ...r17DecisionsState,
+        patient_id: patient?.id || r17DecisionsState.patient_id,
+        visit_id: activeR16VisitId,
+        conflict_resolutions: {
+          ...r17DecisionsState.conflict_resolutions,
+          [params.conflictId]: {
+            clinician_id: clinicianName,
+            rationale: params.rationale.trim(),
+            resolved_at: now,
+            status: 'clinician_reconciled',
+          },
+        },
+        review_history: [
+          ...(r17DecisionsState.review_history || []),
+          {
+            action: 'conflict_reconciliation',
+            target_id: params.conflictId,
+            clinician_id: clinicianName,
+            rationale: params.rationale.trim(),
+            timestamp: now,
+          },
+        ],
+      };
+      const saved = saveR17DecisionsState(nextState, safeStorage);
+      if (!saved.ok || !saved.saved) return { ok: false, error: saved.error || 'Failed to save R17 conflict reconciliation.' };
+      setR17DecisionsState(saved.saved);
+      return { ok: true };
+    },
+    [currentClinician, r17Contract.clinical_conflicts.conflicts, r17DecisionsState, patient?.id, activeR16VisitId]
+  );
+
+  const acknowledgeR17Reassessment = useCallback(
+    (triggerId: string) => {
+      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      if (!clinicianName.trim()) {
+        return { ok: false, error: 'Authorized clinician sign-in is required.' };
+      }
+      const nextState: R17PersistedDecisionsState = {
+        ...r17DecisionsState,
+        patient_id: patient?.id || r17DecisionsState.patient_id,
+        visit_id: activeR16VisitId,
+        acknowledged_reassessment_ids: Array.from(new Set([...(r17DecisionsState.acknowledged_reassessment_ids || []), triggerId])),
+        review_history: [
+          ...(r17DecisionsState.review_history || []),
+          {
+            action: 'acknowledge_reassessment',
+            target_id: triggerId,
+            clinician_id: clinicianName,
+            rationale: 'Clinician reviewed reassessment trigger',
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      };
+      const saved = saveR17DecisionsState(nextState, safeStorage);
+      if (!saved.ok || !saved.saved) return { ok: false, error: saved.error || 'Failed to save reassessment acknowledgment.' };
+      setR17DecisionsState(saved.saved);
+      return { ok: true };
+    },
+    [currentClinician, r17DecisionsState, patient?.id, activeR16VisitId]
+  );
+
   const reconcileR16Uncertainty = useCallback(
     (params: {
       record: ClinicalUncertaintyRecord;
@@ -7162,7 +7357,13 @@ function createTypedPlanningContextFallback(
         updateR16EvidenceLifecycle,
         runR16Sandbox,
         discardR16Sandbox,
-        transferR16SandboxToDraft
+        transferR16SandboxToDraft,
+        r17DecisionsState,
+        r17DecisionsCorrupted,
+        r17Contract,
+        overrideR17NutrientPriority,
+        reconcileR17Conflict,
+        acknowledgeR17Reassessment
       }}
     >
       {children}

@@ -6,6 +6,7 @@ import { DISEASE_RULES } from '@/engine/diseaseRules';
 import { mapPathwaysToConditionIds } from '@/engine/r5PathwayRegistry';
 import { foodBelongsToCategory } from '@/engine/r8/foodFoundation';
 import { R16SafetyStudio } from '@/components/safety-intelligence/R16SafetyStudio';
+import { R17NutrientIntelligenceStudio } from '@/components/nutrient-intelligence/R17NutrientIntelligenceStudio';
 import { 
   ShieldAlert, 
   CheckCircle, 
@@ -29,7 +30,7 @@ export const ConditionsTab: React.FC = () => {
   const bn = language === 'bn';
 
   const [activeTrafficTab, setActiveTrafficTab] = useState<'GREEN' | 'YELLOW' | 'RED'>('GREEN');
-  const [conditionsSubTab, setConditionsSubTab] = useState<'traffic_light' | 'r16_safety'>('traffic_light');
+  const [conditionsSubTab, setConditionsSubTab] = useState<'traffic_light' | 'r16_safety' | 'r17_nutrient'>('traffic_light');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [expandedFoodId, setExpandedFoodId] = useState<string | null>(null);
@@ -97,10 +98,24 @@ export const ConditionsTab: React.FC = () => {
         >
           {bn ? 'নিরাপত্তা, প্রমাণ ও স্যান্ডবক্স' : 'Safety, Evidence & Sandbox'}
         </button>
+        <button
+          type="button"
+          data-testid="subtab-r17-nutrient-studio"
+          onClick={() => setConditionsSubTab('r17_nutrient')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+            conditionsSubTab === 'r17_nutrient'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'bg-secondary/60 text-foreground hover:bg-secondary'
+          }`}
+        >
+          {bn ? 'উন্নত পুষ্টি ও দ্বন্দ্ব (R17)' : 'Nutrient Intelligence (R17)'}
+        </button>
       </div>
 
       {conditionsSubTab === 'r16_safety' ? (
         <R16SafetyStudio />
+      ) : conditionsSubTab === 'r17_nutrient' ? (
+        <R17NutrientIntelligenceStudio />
       ) : (
         <>
       
