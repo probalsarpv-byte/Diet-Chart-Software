@@ -870,7 +870,7 @@ export const R16SafetyStudio: React.FC = () => {
                   } finally {
                     setStressRunning(false);
                   }
-                }, 20);
+                }, 150);
               }}
               className="px-3.5 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
             >

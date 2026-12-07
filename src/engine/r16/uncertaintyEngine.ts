@@ -139,8 +139,10 @@ export function getAuthorizedCeilingForNutrient(
     return { ceiling: null, direction: 'max', constraint_source: 'none' };
   }
   if (nutrientId === 'available_carbohydrate') {
+    // Only treat an explicit clinician-set carbohydrate_g_max differing from anthropometric dailyChoBase target as a hard cap
     const cap = c?.carbohydrate_g_max;
-    if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) {
+    const calcTarget = patient.calculated?.target_carbs_g;
+    if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0 && (calcTarget == null || cap !== calcTarget) && c?.carbohydrate_consistency_required) {
       return { ceiling: cap, direction: 'max', constraint_source: 'clinician_authorized_contract' };
     }
     return { ceiling: null, direction: 'max', constraint_source: 'none' };
@@ -174,12 +176,12 @@ function getAuthorizedMealCeiling(
 
   if (slotKey) {
     const contractSlot = r5Contract?.meal_carbohydrate_targets?.[slotKey];
-    const contractCap = contractSlot?.max_carbs_g ?? contractSlot?.target_carbs_g;
+    const contractCap = contractSlot?.max_carbs_g;
     if (typeof contractCap === 'number' && Number.isFinite(contractCap) && contractCap > 0) {
       return { ceiling: contractCap, constraint_source: 'clinician_authorized_contract' };
     }
     const clinicianSlot = (patient.clinician_meal_carb_targets as Record<string, any> | undefined)?.[slotKey];
-    const clinicianCap = typeof clinicianSlot === 'number' ? clinicianSlot : clinicianSlot?.max_g ?? clinicianSlot?.target_g;
+    const clinicianCap = typeof clinicianSlot === 'number' ? clinicianSlot : clinicianSlot?.max_carbs_g ?? clinicianSlot?.max_g;
     if (typeof clinicianCap === 'number' && Number.isFinite(clinicianCap) && clinicianCap > 0) {
       return { ceiling: clinicianCap, constraint_source: 'patient_specific_prescription' };
     }

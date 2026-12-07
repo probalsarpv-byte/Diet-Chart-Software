@@ -83,9 +83,34 @@ function makeBasePatient(overrides: Partial<PatientProfile> = {}): PatientProfil
   } as PatientProfile;
 }
 
+const SAFE_PLAN_CACHE = new Map<string, WeeklyDietPlan>();
+
 function makeSafePlan(pt: PatientProfile): WeeklyDietPlan {
-  const tl = resolveConflicts(ALL_FOODS, pt.selected_conditions, [], pt.confirmed_allergies, [], [], 1, undefined, pt.labs);
-  return generateWeeklyDietPlan(pt, ALL_FOODS, tl);
+  const key = JSON.stringify({
+    c: pt.selected_conditions,
+    cc: pt.confirmed_conditions || [],
+    a: pt.confirmed_allergies,
+    p: pt.population_group,
+    k: pt.calculated?.target_calories,
+    l: pt.labs,
+  });
+  let cached = SAFE_PLAN_CACHE.get(key);
+  if (!cached) {
+    const tl = resolveConflicts(ALL_FOODS, pt.selected_conditions, [], pt.confirmed_allergies, [], [], 1, undefined, pt.labs);
+    const generated = generateWeeklyDietPlan(pt, ALL_FOODS, tl);
+    cached = {
+      ...generated,
+      days: generated.days.map(d => ({
+        ...d,
+        meals: d.meals.map(m => ({
+          ...m,
+          items: m.items.map(it => ({ ...it, alternatives: [] })),
+        })),
+      })),
+    };
+    SAFE_PLAN_CACHE.set(key, cached);
+  }
+  return JSON.parse(JSON.stringify(cached));
 }
 
 export function getStressScenarioMetadata() {
