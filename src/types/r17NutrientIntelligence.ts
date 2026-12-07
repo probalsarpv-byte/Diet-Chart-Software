@@ -148,6 +148,8 @@ export interface R17ConflictRecord {
   reconciled_by?: string;
   reconciled_at?: string;
   reconciliation_rationale?: string;
+  reconciled_context_fingerprint?: string;
+  stale_reconciliation_invalidated?: boolean;
   blocks_verified_feasibility: boolean;
 }
 
@@ -173,11 +175,20 @@ export type R17NutrientPriorityCategory =
   | 'monitoring_required'
   | 'insufficient_information';
 
+export type R17DeficiencyClassification =
+  | 'confirmed_deficiency'
+  | 'possible_deficiency'
+  | 'anemia_of_unresolved_cause'
+  | 'monitoring_indication'
+  | 'insufficient_information'
+  | 'not_applicable';
+
 export interface R17NutrientPriorityRecord {
   nutrient_id: string;
   nutrient_label_en: string;
   nutrient_label_bn: string;
   priority_category: R17NutrientPriorityCategory;
+  deficiency_classification?: R17DeficiencyClassification;
   rationale_en: string;
   rationale_bn: string;
   applicable_minimum: number | null;
@@ -308,11 +319,36 @@ export interface R17MealMatrixEvaluation {
 
 // ── STAGE F & I: INTEGRATED NUTRITION CONTRACT & HANDOVERS ────────────────────
 
+export type R17ConstraintAuthorizationKind =
+  | 'non_overridable_safety_restriction'
+  | 'explicitly_authorized_therapeutic_minimum'
+  | 'explicitly_authorized_therapeutic_maximum'
+  | 'authorized_target_or_range'
+  | 'calculated_candidate_target'
+  | 'population_reference_requirement'
+  | 'adjustable_optimization_objective'
+  | 'missing_or_unresolved_requirement';
+
+export interface R17StructuredConstraintSpec {
+  nutrient_id: string;
+  authorization_kind: R17ConstraintAuthorizationKind;
+  min: number | null;
+  target: number | null;
+  max: number | null;
+  unit: string;
+  scope: 'meal' | 'day' | 'week' | 'unspecified';
+  clinical_applicability: string[];
+  source: string;
+  authorization_status: 'non_overridable_safety' | 'clinician_authorized' | 'calculated_candidate_only' | 'missing_unresolved';
+  evidence_reference: string;
+}
+
 export type R17ContractFeasibilityStatus =
-  | 'feasible_verified'
+  | 'constraints_ready_for_optimization'
   | 'feasible_with_monitoring'
   | 'unresolved_review_required'
-  | 'infeasible_hard_conflict';
+  | 'infeasible_hard_conflict'
+  | 'unknown_unverified';
 
 export interface R17IntegratedNutritionContract {
   contract_version: 'r17.v1';
@@ -362,7 +398,7 @@ export interface R17ToR18OptimizationHandover {
   workspace_id: string;
   context_fingerprint: string;
   protected_hard_constraints: string[];
-  authorized_nutrient_ranges: Record<string, { min: number | null; target: number | null; max: number | null; unit: string; scope: string }>;
+  authorized_nutrient_ranges: Record<string, R17StructuredConstraintSpec>;
   adjustable_optimization_objectives: Array<{ nutrient_id: string; priority_category: R17NutrientPriorityCategory; weight_hint: 'high' | 'moderate' | 'low' }>;
   nutrient_priorities: R17NutrientPriorityRecord[];
   food_eligibility_and_matrix: {
@@ -415,6 +451,11 @@ export interface R17PersistedDecisionsState {
     rationale: string;
     resolved_at: string;
     status: 'clinician_reconciled';
+    patient_id?: string;
+    visit_id?: string;
+    workspace_id?: string;
+    context_fingerprint?: string;
+    supporting_clinical_data_attached?: boolean;
   }>;
   acknowledged_reassessment_ids: string[];
   review_history: R17IntegratedNutritionContract['clinician_review_history'];

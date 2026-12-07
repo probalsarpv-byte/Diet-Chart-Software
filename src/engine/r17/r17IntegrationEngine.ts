@@ -229,6 +229,8 @@ export function buildR17IntegratedNutritionContract(params: {
     r4Protocol,
     uncertaintyAssessment,
     reconciledConflicts: decisionsState?.conflict_resolutions,
+    workspaceId,
+    contextFingerprint: uncertaintyAssessment.context_fingerprint,
     explicitAuthorizedBounds,
   });
 
@@ -282,7 +284,12 @@ export function buildR17IntegratedNutritionContract(params: {
     safetyRestrictions.push(`PROTECTED_PRIORITY:${r.nutrient_id}:${r.priority_category}`);
   }
 
-  // Layer 2: Explicitly authorized constraints (NEVER infer from equal calculated numbers!)
+  // Layer 2: Explicitly authorized constraints (S01: Do NOT treat non-renal protein_g_per_kg as a ceiling)
+  const isRenalSelected = (patient.selected_conditions || []).some(c => /ckd|renal/i.test(c));
+  const proteinAuthKg =
+    r5Contract?.nutrient_constraints?.protein_g_per_kg != null && patient.weight_kg > 0
+      ? Math.round(r5Contract.nutrient_constraints.protein_g_per_kg * patient.weight_kg * 10) / 10
+      : null;
   const explicitlyAuthorized: Record<string, R18TargetSpec> = {
     potassium_max_mg: makeSpec(r5Contract?.nutrient_constraints?.potassium_mg_max, 'mg/day', 'clinician_authorized', 'day'),
     phosphorus_max_mg: makeSpec(r5Contract?.nutrient_constraints?.phosphorus_mg_max, 'mg/day', 'clinician_authorized', 'day'),
@@ -293,14 +300,8 @@ export function buildR17IntegratedNutritionContract(params: {
       'clinician_authorized',
       'day'
     ),
-    protein_max_g: makeSpec(
-      r5Contract?.nutrient_constraints?.protein_g_per_kg != null && patient.weight_kg > 0
-        ? Math.round(r5Contract.nutrient_constraints.protein_g_per_kg * patient.weight_kg * 10) / 10
-        : null,
-      'g/day',
-      'clinician_authorized',
-      'day'
-    ),
+    protein_max_g: makeSpec(isRenalSelected ? proteinAuthKg : null, 'g/day', 'clinician_authorized', 'day'),
+    protein_target_g: makeSpec(!isRenalSelected ? proteinAuthKg : null, 'g/day', 'clinician_authorized', 'day'),
     carbohydrate_max_g: makeSpec(r5Contract?.nutrient_constraints?.carbohydrate_g_max, 'g/day', 'clinician_authorized', 'day'),
   };
 
@@ -336,7 +337,8 @@ export function buildR17IntegratedNutritionContract(params: {
     }
   }
 
-  let feasibilityStatus: R17ContractFeasibilityStatus = 'feasible_verified';
+  // S04: Pre-optimization R17 contract must NEVER declare feasible_verified before candidate evaluation
+  let feasibilityStatus: R17ContractFeasibilityStatus = 'constraints_ready_for_optimization';
   if (
     conflictMap.has_infeasible_conflict ||
     patient.feeding_status?.route === 'npo_nil_per_os' ||
@@ -441,12 +443,37 @@ export function buildR17ToR18OptimizationHandover(params: {
 
   const authorizedRanges: R17ToR18OptimizationHandover['authorized_nutrient_ranges'] = {};
   for (const p of contract.nutrient_priorities.records) {
+    const authKind =
+      p.authorization_status === 'non_overridable_safety'
+        ? 'non_overridable_safety_restriction'
+        : p.priority_category === 'insufficient_information' || p.authorization_status === 'missing_unresolved'
+          ? 'missing_or_unresolved_requirement'
+          : p.authorization_status === 'clinician_authorized' && p.applicable_maximum !== null && p.applicable_minimum !== null
+            ? 'authorized_target_or_range'
+            : p.authorization_status === 'clinician_authorized' && p.applicable_maximum !== null
+              ? 'explicitly_authorized_therapeutic_maximum'
+              : p.authorization_status === 'clinician_authorized' && p.applicable_minimum !== null
+                ? 'explicitly_authorized_therapeutic_minimum'
+                : p.authorization_status === 'clinician_authorized'
+                  ? 'authorized_target_or_range'
+                  : p.priority_category === 'safety_critical_adequacy'
+                    ? 'population_reference_requirement'
+                    : p.adjustability === 'adjustable' && p.applicable_target === null && p.applicable_minimum === null && p.applicable_maximum === null
+                      ? 'adjustable_optimization_objective'
+                      : 'calculated_candidate_target';
+
     authorizedRanges[p.nutrient_id] = {
+      nutrient_id: p.nutrient_id,
+      authorization_kind: authKind,
       min: p.applicable_minimum,
       target: p.applicable_target,
       max: p.applicable_maximum,
       unit: p.unit,
       scope: p.temporal_scope,
+      clinical_applicability: p.source_clinical_conditions,
+      source: p.authorization_status === 'clinician_authorized' || p.authorization_status === 'non_overridable_safety' ? 'canonical_clinical_contract' : 'calculated_or_population_reference',
+      authorization_status: p.authorization_status,
+      evidence_reference: p.evidence_reference,
     };
   }
 

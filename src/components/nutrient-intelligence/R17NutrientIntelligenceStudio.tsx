@@ -116,7 +116,7 @@ export const R17NutrientIntelligenceStudio: React.FC = () => {
             <span
               data-testid="r17-feasibility-badge"
               className={`px-3 py-1 rounded-xl font-bold border ${
-                r17Contract.feasibility_status === 'feasible_verified'
+                r17Contract.feasibility_status === 'constraints_ready_for_optimization'
                   ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                   : r17Contract.feasibility_status === 'infeasible_hard_conflict'
                     ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'

@@ -110,6 +110,7 @@ export function evaluateNutrientPriorities(params: {
   const labSummary = evaluateR7LaboratoryIntelligence({
     patient,
     visitId,
+    structuredEntries: (patient.labs as any)?.structured_entries || (patient as any).structured_lab_entries,
   });
   const obs = labSummary.observations || {};
   const suppExposure = calculateR7SupplementExposure({ supplements: r4Protocol?.supplements || [], patient });
@@ -286,11 +287,14 @@ export function evaluateNutrientPriorities(params: {
     })
   );
 
-  // 5. Protein (competing adequacy vs restriction preserved transparently!)
-  const authPMax =
+  // 5. Protein (S01: Do NOT treat every protein_g_per_kg as a maximum ceiling unless renal/protein-restriction pathology is active)
+  const isRenalProteinCap = hasCKD && r5Contract?.nutrient_constraints?.protein_g_per_kg != null;
+  const authProteinFromR5 =
     r5Contract?.nutrient_constraints?.protein_g_per_kg != null && patient.weight_kg > 0
       ? Math.round(r5Contract.nutrient_constraints.protein_g_per_kg * patient.weight_kg * 10) / 10
       : null;
+  const authPMax = isRenalProteinCap ? authProteinFromR5 : null;
+  const authPTargetOrMin = !isRenalProteinCap ? authProteinFromR5 : null;
   const candProtein = validNum(calc?.target_protein_g);
   const proteinConflicts = (conflictMap?.conflicts || []).filter(c => c.nutrient_or_intervention.includes('protein')).map(c => c.conflict_id);
   records.push(
@@ -303,25 +307,27 @@ export function evaluateNutrientPriorities(params: {
           ? 'safety_critical_restriction'
           : isPregnant || conds.some(c => /malnutrition|underweight/i.test(c))
             ? 'safety_critical_adequacy'
-            : candProtein !== null
+            : authPTargetOrMin !== null || candProtein !== null
               ? 'therapeutic_target_priority'
               : 'insufficient_information',
       rationale_en:
         authPMax !== null
           ? `Authorized renal protein ceiling (${authPMax} g/day).`
-          : candProtein !== null
-            ? 'Calculated protein target supports lean tissue maintenance.'
-            : 'Protein target missing.',
+          : authPTargetOrMin !== null
+            ? `Authorized protein target (${authPTargetOrMin} g/day) without renal restriction ceiling.`
+            : candProtein !== null
+              ? 'Calculated protein target supports lean tissue maintenance.'
+              : 'Protein target missing.',
       rationale_bn:
         authPMax !== null
           ? `অনুমোদিত রেনাল প্রোটিন সীমা (${authPMax} গ্রাম/দিন)।`
           : 'পেশি ও টিস্যু সুরক্ষায় প্রোটিন লক্ষ্যমাত্রা।',
-      applicable_minimum: isPregnant ? candProtein : null,
-      applicable_target: candProtein,
+      applicable_minimum: isPregnant ? (authPTargetOrMin ?? candProtein) : null,
+      applicable_target: authPTargetOrMin ?? candProtein,
       applicable_maximum: authPMax,
       unit: 'g',
       temporal_scope: 'day',
-      authorization_status: authPMax !== null ? 'clinician_authorized' : candProtein !== null ? 'calculated_candidate_only' : 'missing_unresolved',
+      authorization_status: authPMax !== null || authPTargetOrMin !== null ? 'clinician_authorized' : candProtein !== null ? 'calculated_candidate_only' : 'missing_unresolved',
       source_clinical_conditions: conds,
       evidence_reference: 'R5 Protein / CKD Contract',
       current_estimated_intake: avgProtein,
@@ -332,13 +338,27 @@ export function evaluateNutrientPriorities(params: {
     })
   );
 
-  // 6. Iron (STRICT rule: confirmed deficiency ONLY from verified lab ferritin/Hb, NEVER from symptom score alone!)
+  // 6. Iron (S02: Low Hb alone MUST NOT establish confirmed iron deficiency; distinguish confirmed vs possible vs unresolved anemia)
   const ferritinVal = obs.ferritin?.normalized_value ?? null;
+  const ferritinVerified =
+    obs.ferritin?.verification_status === 'clinician_verified' ||
+    obs.ferritin?.verification_status === 'lab_document_reviewed';
   const hbVal = obs.hemoglobin?.normalized_value ?? null;
-  const hasVerifiedIronDef =
-    (ferritinVal !== null && obs.ferritin?.verification_status !== 'patient_reported' && ferritinVal < 15) ||
-    (hbVal !== null && hbVal < 11.5);
-  const fatigueSymptomOnly = (patient.gut_profile?.energy_score ?? 10) < 5 && !hasVerifiedIronDef;
+  const hasVerifiedIronDef = ferritinVal !== null && ferritinVerified && ferritinVal < 15;
+  const hasPossibleIronDef = ferritinVal !== null && !ferritinVerified && ferritinVal < 15;
+  const hasUnresolvedAnemia = hbVal !== null && hbVal < 11.5 && !hasVerifiedIronDef && !hasPossibleIronDef;
+  const fatigueSymptomOnly = (patient.gut_profile?.energy_score ?? 10) < 5 && !hasVerifiedIronDef && !hasUnresolvedAnemia;
+
+  const ironDefClass = hasVerifiedIronDef
+    ? 'confirmed_deficiency'
+    : hasPossibleIronDef
+      ? 'possible_deficiency'
+      : hasUnresolvedAnemia
+        ? 'anemia_of_unresolved_cause'
+        : fatigueSymptomOnly
+          ? 'monitoring_indication'
+          : 'not_applicable';
+
   records.push(
     applyOverrideIfAllowed({
       nutrient_id: 'iron',
@@ -346,21 +366,28 @@ export function evaluateNutrientPriorities(params: {
       nutrient_label_bn: 'আয়রন',
       priority_category: hasVerifiedIronDef
         ? 'confirmed_deficiency_priority'
-        : fatigueSymptomOnly
+        : hasPossibleIronDef || hasUnresolvedAnemia || fatigueSymptomOnly
           ? 'monitoring_required'
           : isPregnant
             ? 'safety_critical_adequacy'
             : 'routine_nutritional_adequacy',
+      deficiency_classification: ironDefClass,
       rationale_en: hasVerifiedIronDef
-        ? `Verified laboratory iron deficiency (ferritin=${ferritinVal ?? 'N/A'}, Hb=${hbVal ?? 'N/A'}).`
-        : fatigueSymptomOnly
-          ? 'Low energy/fatigue symptom noted, but biochemical iron deficiency is NOT confirmed without ferritin/CBC.'
-          : 'Maintain dietary iron adequacy with supportive matrix pairing.',
+        ? `Verified laboratory iron deficiency (ferritin=${ferritinVal} ng/mL, Hb=${hbVal ?? 'N/A'}).`
+        : hasPossibleIronDef
+          ? `Low unverified ferritin (${ferritinVal} ng/mL); verify lab document before confirming iron deficiency.`
+          : hasUnresolvedAnemia
+            ? `Low hemoglobin (${hbVal} g/dL) without iron studies — anemia of unresolved cause; do not assume iron deficiency.`
+            : fatigueSymptomOnly
+              ? 'Low energy/fatigue symptom noted, but biochemical iron deficiency is NOT confirmed without ferritin/CBC.'
+              : 'Maintain dietary iron adequacy with supportive matrix pairing.',
       rationale_bn: hasVerifiedIronDef
         ? 'যাচাইকৃত ল্যাব রিপোর্ট অনুযায়ী আয়রনের ঘাটতি নিশ্চিত।'
-        : fatigueSymptomOnly
-          ? 'ক্লান্তি লক্ষণ রয়েছে, তবে ল্যাব রিপোর্ট ছাড়া কেবল লক্ষণের ভিত্তিতে আয়রন ঘাটতি নির্ণয় করা যাবে না।'
-          : 'স্বাভাবিক খাদ্যতালিকাগত আয়রন চাহিদা।',
+        : hasUnresolvedAnemia
+          ? 'হিমোগ্লোবিন কম থাকলেও আয়রন স্টাডি ছাড়া কারণ অনিশ্চিত; স্বয়ংক্রিয়ভাবে আয়রন ঘাটতি ধরা যাবে না।'
+          : fatigueSymptomOnly
+            ? 'ক্লান্তি লক্ষণ রয়েছে, তবে ল্যাব রিপোর্ট ছাড়া আয়রন ঘাটতি নির্ণয় করা যাবে না।'
+            : 'স্বাভাবিক খাদ্যতালিকাগত আয়রন চাহিদা।',
       applicable_minimum: null,
       applicable_target: null,
       applicable_maximum: null,
@@ -369,7 +396,11 @@ export function evaluateNutrientPriorities(params: {
       authorization_status: hasVerifiedIronDef ? 'clinician_authorized' : 'calculated_candidate_only',
       source_clinical_conditions: conds,
       evidence_reference: 'R7 Lab Foundation (Ferritin/CBC)',
-      relevant_uncertainty: fatigueSymptomOnly ? 'Cannot infer biochemical iron deficiency from fatigue symptom score alone.' : undefined,
+      relevant_uncertainty: hasUnresolvedAnemia
+        ? 'Low hemoglobin alone cannot distinguish iron deficiency from CKD/chronic-disease/B12/thalassemia anemia.'
+        : fatigueSymptomOnly
+          ? 'Cannot infer biochemical iron deficiency from fatigue symptom score alone.'
+          : undefined,
       current_estimated_intake: null,
       intake_provenance: weeklyDietPlan ? 'missing_unknown' : 'not_planned',
       applicable_supplement_contribution: suppExposure.exposures_by_nutrient.iron?.combined_daily ?? null,
@@ -378,26 +409,39 @@ export function evaluateNutrientPriorities(params: {
     })
   );
 
-  // 7. Vitamin B12
+  // 7. Vitamin B12 (S02: Verified vs unverified/possible vs monitoring)
   const b12Val = obs.vitamin_b12?.normalized_value ?? null;
-  const b12Def = b12Val !== null && b12Val < 200;
+  const b12Verified =
+    obs.vitamin_b12?.verification_status === 'clinician_verified' ||
+    obs.vitamin_b12?.verification_status === 'lab_document_reviewed';
+  const b12Confirmed = b12Val !== null && b12Verified && b12Val < 200;
+  const b12Possible = b12Val !== null && !b12Verified && b12Val < 200;
   records.push(
     applyOverrideIfAllowed({
       nutrient_id: 'vitamin_b12',
       nutrient_label_en: 'Vitamin B12',
       nutrient_label_bn: 'ভিটামিন বি১২',
-      priority_category: b12Def
+      priority_category: b12Confirmed
         ? 'confirmed_deficiency_priority'
-        : hasMetformin
+        : b12Possible || hasMetformin
           ? 'monitoring_required'
           : 'routine_nutritional_adequacy',
-      rationale_en: b12Def
-        ? `Confirmed low serum B12 (${b12Val} pg/mL).`
-        : hasMetformin
-          ? 'Chronic Metformin therapy warrants periodic serum B12 monitoring (do not assume deficiency without lab).'
-          : 'Standard dietary B12 adequacy.',
-      rationale_bn: b12Def
-        ? `ল্যাব রিপোর্টে ভিটামিন বি১২ ঘাটতি (${b12Val} pg/mL) নিশ্চিত।`
+      deficiency_classification: b12Confirmed
+        ? 'confirmed_deficiency'
+        : b12Possible
+          ? 'possible_deficiency'
+          : hasMetformin
+            ? 'monitoring_indication'
+            : 'not_applicable',
+      rationale_en: b12Confirmed
+        ? `Confirmed verified low serum B12 (${b12Val} pg/mL).`
+        : b12Possible
+          ? `Unverified low B12 (${b12Val} pg/mL); requires clinician/lab document verification.`
+          : hasMetformin
+            ? 'Chronic Metformin therapy warrants periodic serum B12 monitoring (do not assume deficiency without lab).'
+            : 'Standard dietary B12 adequacy.',
+      rationale_bn: b12Confirmed
+        ? `যাচাইকৃত ল্যাব রিপোর্টে ভিটামিন বি১২ ঘাটতি (${b12Val} pg/mL) নিশ্চিত।`
         : hasMetformin
           ? 'মেটফরমিন ব্যবহারের কারণে বি১২ পর্যবেক্ষণ প্রয়োজন।'
           : 'স্বাভাবিক খাদ্যতালিকাগত বি১২।',
@@ -406,7 +450,7 @@ export function evaluateNutrientPriorities(params: {
       applicable_maximum: null,
       unit: 'mcg',
       temporal_scope: 'day',
-      authorization_status: b12Def ? 'clinician_authorized' : 'calculated_candidate_only',
+      authorization_status: b12Confirmed ? 'clinician_authorized' : 'calculated_candidate_only',
       source_clinical_conditions: conds,
       evidence_reference: 'ADA Metformin B12 Monitoring',
       current_estimated_intake: extractWeeklyDailyAvg(uncertaintyAssessment, 'vitamin_b12').avgDaily,

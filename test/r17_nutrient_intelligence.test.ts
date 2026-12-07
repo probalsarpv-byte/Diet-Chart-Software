@@ -113,7 +113,15 @@ describe('SHUDDHO R17 — Advanced Nutrient Intelligence (U36–U39 & Integratio
     const verifiedDefPt = makePatient({
       labs: {
         lab_flags: [],
-        ferritin: 9,
+        structured_entries: {
+          ferritin: {
+            marker_id: 'ferritin',
+            value: 9,
+            unit: 'ng/mL',
+            verification_status: 'clinician_verified',
+            collection_date: '2026-12-06',
+          },
+        },
       } as any,
     });
     const priDef = evaluateNutrientPriorities({ patient: verifiedDefPt, visitId: 'vis_r17_1' });
@@ -419,5 +427,75 @@ describe('SHUDDHO R17 — Advanced Nutrient Intelligence (U36–U39 & Integratio
     });
     assert.equal(flexContract.contract_version, 'r17.v1');
     assert.equal(flexContract.meal_matrix_evaluations.length, 0);
+  });
+
+  it('Stage 0 Entry Gate (S01–S04): Constraint auth metadata, Hb-only non-iron-deficiency, stale/missing conflict guard & pre-opt feasibility', () => {
+    // S01: Non-renal protein_g_per_kg must NOT become a maximum protein ceiling
+    const ptNonRenal = makePatient({ selected_conditions: ['t2d_ir'], weight_kg: 60 });
+    const r5NonRenal: R5NutritionAdjustmentContract = {
+      nutrient_constraints: { protein_g_per_kg: 1.2, carbohydrate_consistency_required: true },
+    } as any;
+    const r4Safe = markProtocolReviewedNotIndicated(generateAutomaticProtocolDraft(ptNonRenal), 'Dr. Rahman', ['supplements']);
+    const cNonRenal = buildR17IntegratedNutritionContract({
+      patient: ptNonRenal,
+      visitId: 'vis_s01',
+      r5Contract: r5NonRenal,
+      r4Protocol: r4Safe,
+      foods: ALL_FOODS,
+    });
+    const hNonRenal = buildR17ToR18OptimizationHandover({ contract: cNonRenal, patient: ptNonRenal, foods: ALL_FOODS });
+    assert.equal(hNonRenal.authorized_nutrient_ranges.protein.max, null);
+    assert.equal(hNonRenal.authorized_nutrient_ranges.protein.target, 72);
+    assert.equal(hNonRenal.authorized_nutrient_ranges.protein.authorization_kind, 'authorized_target_or_range');
+
+    // S02: Low Hb alone does NOT establish confirmed iron deficiency
+    const ptLowHbOnly = makePatient({
+      labs: { lab_flags: [], hemoglobin: 9.8 } as any,
+    });
+    const priHb = evaluateNutrientPriorities({ patient: ptLowHbOnly, visitId: 'vis_s02' });
+    const ironHb = priHb.records.find(r => r.nutrient_id === 'iron')!;
+    assert.notEqual(ironHb.priority_category, 'confirmed_deficiency_priority');
+    assert.equal(ironHb.deficiency_classification, 'anemia_of_unresolved_cause');
+
+    // S03: Stale fingerprint invalidates conflict resolution, and generic rationale cannot resolve missing_information
+    const ptCkd = makePatient({ selected_conditions: ['t2d_ir', 'ckd_stage_1_3b'] });
+    const cMissingK = buildR17IntegratedNutritionContract({
+      patient: ptCkd,
+      visitId: 'vis_s03',
+      r4Protocol: r4Safe,
+      decisionsState: {
+        schema_version: 1,
+        patient_id: ptCkd.id,
+        visit_id: 'vis_s03',
+        priority_overrides: {},
+        conflict_resolutions: {
+          R17_CONFLICT_T2D_CKD: {
+            clinician_id: 'Dr. Rahman',
+            rationale: 'Generic dismissal without K+ data',
+            resolved_at: '2026-12-07T00:00:00Z',
+            status: 'clinician_reconciled',
+            patient_id: ptCkd.id,
+            visit_id: 'vis_s03',
+            workspace_id: 'ws_auto',
+            context_fingerprint: 'stale_fp_old',
+          },
+        },
+        acknowledged_reassessment_ids: [],
+        review_history: [],
+        updated_at: '2026-12-07T00:00:00Z',
+      },
+      foods: ALL_FOODS,
+    });
+    const ckdConflict = cMissingK.clinical_conflicts.conflicts.find(c => c.conflict_id === 'R17_CONFLICT_T2D_CKD')!;
+    assert.equal(ckdConflict.stale_reconciliation_invalidated, true);
+    assert.equal(ckdConflict.resolution_status, 'unresolved_review_required');
+
+    // S04: Pre-optimization R17 contract never returns feasible_verified
+    assert.notEqual(cNonRenal.feasibility_status, 'feasible_verified');
+    assert.ok(
+      ['constraints_ready_for_optimization', 'feasible_with_monitoring', 'unresolved_review_required'].includes(
+        cNonRenal.feasibility_status
+      )
+    );
   });
 });

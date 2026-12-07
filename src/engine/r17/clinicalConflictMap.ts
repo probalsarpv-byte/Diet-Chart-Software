@@ -35,7 +35,18 @@ export function buildClinicalConflictMap(params: {
   r5Contract?: R5NutritionAdjustmentContract | null;
   r4Protocol?: R4ProtocolStudioData | null;
   uncertaintyAssessment?: R16UncertaintyAssessment | null;
-  reconciledConflicts?: Record<string, { clinician_id: string; rationale: string; resolved_at: string }>;
+  reconciledConflicts?: Record<string, {
+    clinician_id: string;
+    rationale: string;
+    resolved_at: string;
+    patient_id?: string;
+    visit_id?: string;
+    workspace_id?: string;
+    context_fingerprint?: string;
+    supporting_clinical_data_attached?: boolean;
+  }>;
+  workspaceId?: string;
+  contextFingerprint?: string;
   explicitAuthorizedBounds?: {
     protein_min_g?: number | null;
     protein_max_g?: number | null;
@@ -54,6 +65,8 @@ export function buildClinicalConflictMap(params: {
     r4Protocol,
     uncertaintyAssessment,
     reconciledConflicts = {},
+    workspaceId = 'ws_auto',
+    contextFingerprint,
     explicitAuthorizedBounds,
   } = params;
 
@@ -69,10 +82,20 @@ export function buildClinicalConflictMap(params: {
 
   const pushConflict = (rec: Omit<R17ConflictRecord, 'reconciled_by' | 'reconciled_at' | 'reconciliation_rationale'>) => {
     const existingRec = reconciledConflicts[rec.conflict_id];
+    const scopeMatches =
+      Boolean(existingRec) &&
+      (!existingRec.patient_id || existingRec.patient_id === patient.id) &&
+      (!existingRec.visit_id || existingRec.visit_id === visitId) &&
+      (!existingRec.workspace_id || existingRec.workspace_id === workspaceId) &&
+      (!contextFingerprint || !existingRec.context_fingerprint || existingRec.context_fingerprint === contextFingerprint);
+    const staleInvalidated = Boolean(existingRec) && !scopeMatches;
+
+    // S03: Generic rationale alone MUST NOT resolve missing essential clinical info or non-overridable/infeasible constraints
     const canBeReconciled =
+      scopeMatches &&
       rec.classification !== 'infeasible_combined_requirements' &&
       rec.classification !== 'existing_non_overridable_restriction' &&
-      Boolean(existingRec);
+      (rec.classification !== 'missing_information' || Boolean(existingRec?.supporting_clinical_data_attached));
 
     conflicts.push({
       ...rec,
@@ -80,6 +103,8 @@ export function buildClinicalConflictMap(params: {
       reconciled_by: canBeReconciled ? existingRec.clinician_id : undefined,
       reconciled_at: canBeReconciled ? existingRec.resolved_at : undefined,
       reconciliation_rationale: canBeReconciled ? existingRec.rationale : undefined,
+      reconciled_context_fingerprint: canBeReconciled ? existingRec.context_fingerprint : undefined,
+      stale_reconciliation_invalidated: staleInvalidated || undefined,
       blocks_verified_feasibility:
         rec.classification === 'infeasible_combined_requirements' ||
         (rec.classification === 'conflicting_authorized_constraints' && !canBeReconciled) ||

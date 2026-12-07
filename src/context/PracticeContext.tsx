@@ -211,6 +211,16 @@ import {
   saveR17DecisionsState,
 } from '@/engine/r17/r17IntegrationEngine';
 import { validatePriorityOverride } from '@/engine/r17/nutrientPriorityEngine';
+import type {
+  R18OptimizationCandidate,
+  R18OptimizationContract,
+  R18SoftObjectiveWeights,
+} from '@/types/r18PrecisionOptimization';
+import {
+  buildR18OptimizationContract,
+  DEFAULT_R18_SOFT_OBJECTIVES,
+} from '@/engine/r18/optimizationContract';
+import { prepareR18CandidateDraftApplication } from '@/engine/r18/r18IntegrationEngine';
 import { 
   PatientPathwayState, 
   R5MedicationRecord, 
@@ -579,6 +589,12 @@ export interface PracticeContextType {
     rationale: string;
   }) => { ok: boolean; error?: string };
   acknowledgeR17Reassessment: (triggerId: string) => { ok: boolean; error?: string };
+
+  // R18 Multiobjective Precision Diet Optimization (U40–U42)
+  r18SoftObjectives: R18SoftObjectiveWeights;
+  setR18SoftObjectives: React.Dispatch<React.SetStateAction<R18SoftObjectiveWeights>>;
+  r18Contract: R18OptimizationContract;
+  applyR18DraftCandidate: (candidate: R18OptimizationCandidate) => { ok: boolean; error?: string };
 }
 
 const PracticeContext = createContext<PracticeContextType | undefined>(undefined);
@@ -6771,9 +6787,16 @@ function createTypedPlanningContextFallback(
       if (!targetConflict) return { ok: false, error: 'Conflict record not found.' };
       if (
         targetConflict.classification === 'infeasible_combined_requirements' ||
-        targetConflict.classification === 'existing_non_overridable_restriction'
+        targetConflict.classification === 'existing_non_overridable_restriction' ||
+        targetConflict.classification === 'missing_information'
       ) {
-        return { ok: false, error: 'Infeasible or non-overridable safety conflicts cannot be dismissed by acknowledgment.' };
+        return {
+          ok: false,
+          error:
+            targetConflict.classification === 'missing_information'
+              ? 'Missing essential clinical information cannot be resolved by generic rationale; enter the underlying lab or authorized constraint.'
+              : 'Infeasible or non-overridable safety conflicts cannot be dismissed by acknowledgment.',
+        };
       }
       const now = new Date().toISOString();
       const nextState: R17PersistedDecisionsState = {
@@ -6787,6 +6810,10 @@ function createTypedPlanningContextFallback(
             rationale: params.rationale.trim(),
             resolved_at: now,
             status: 'clinician_reconciled',
+            patient_id: patient?.id || r17DecisionsState.patient_id,
+            visit_id: activeR16VisitId,
+            workspace_id: r17Contract.workspace_id,
+            context_fingerprint: r17Contract.context_fingerprint,
           },
         },
         review_history: [
@@ -6836,6 +6863,131 @@ function createTypedPlanningContextFallback(
       return { ok: true };
     },
     [currentClinician, r17DecisionsState, patient?.id, activeR16VisitId]
+  );
+
+  // R18 Multiobjective Precision Diet Optimization (U40–U42)
+  const [r18SoftObjectives, setR18SoftObjectives] = useState<R18SoftObjectiveWeights>(DEFAULT_R18_SOFT_OBJECTIVES);
+
+  const r18Contract = useMemo<R18OptimizationContract>(() => {
+    return buildR18OptimizationContract({
+      patient,
+      visitId: activeR16VisitId,
+      workspaceId: selectedClinicalWeeklyPlan?.workspace_id || selectedClinicalR9Config?.workspace_id || getWorkspaceIdForMode(patient?.id || 'default', activeR16VisitId, dietAuthoringMode),
+      authoringMode: dietAuthoringMode,
+      deliveryMode: dietDeliveryMode,
+      pathwayIds: (r5Pathways?.selected_pathways || []) as ExpandedClinicalPathwayId[],
+      medications: r5Medications,
+      r5Contract: r5NutritionContract,
+      r4Protocol,
+      weeklyDietPlan: selectedClinicalWeeklyPlan,
+      r9Config: selectedClinicalR9Config,
+      longitudinalRecord: r10RecordState,
+      r16UncertaintyAssessment: r16UncertaintyAssessment,
+      r16State: r16PersistedState,
+      sharedEvidenceOverrides,
+      r17Contract,
+      r17DecisionsState,
+      softObjectives: r18SoftObjectives,
+      foods: allFoods,
+    });
+  }, [
+    patient,
+    activeR16VisitId,
+    selectedClinicalWeeklyPlan,
+    selectedClinicalR9Config,
+    dietAuthoringMode,
+    dietDeliveryMode,
+    r5Pathways?.selected_pathways,
+    r5Medications,
+    r5NutritionContract,
+    r4Protocol,
+    r10RecordState,
+    r16UncertaintyAssessment,
+    r16PersistedState,
+    sharedEvidenceOverrides,
+    r17Contract,
+    r17DecisionsState,
+    r18SoftObjectives,
+    allFoods,
+  ]);
+
+  const applyR18DraftCandidate = useCallback(
+    (candidate: R18OptimizationCandidate): { ok: boolean; error?: string } => {
+      const clinicianName = currentClinician?.name || currentClinician?.id || '';
+      if (!clinicianName.trim()) {
+        return { ok: false, error: 'Authorized clinician sign-in is required to apply optimization candidate.' };
+      }
+      if (!patient?.id) return { ok: false, error: 'No active patient selected.' };
+      const targetVisitId = activeR16VisitId;
+      const expectedWs = getWorkspaceIdForMode(patient.id, targetVisitId, dietAuthoringMode);
+
+      const prep = prepareR18CandidateDraftApplication({
+        candidate,
+        patient,
+        expectedVisitId: targetVisitId,
+        expectedWorkspaceId: expectedWs,
+        baselineWeeklyDietPlan: selectedClinicalWeeklyPlan,
+        r5Contract: r5NutritionContract,
+        r4Protocol,
+        medications: r5Medications,
+        longitudinalRecord: r10RecordState,
+        r16State: r16PersistedState,
+        foods: allFoods,
+      });
+
+      if (!prep.ok || !prep.draft_weekly_plan) {
+        return { ok: false, error: prep.error || 'Optimization candidate failed safety revalidation.' };
+      }
+
+      // Single-artifact safe draft persistence ONLY (never multi-artifact transfer, never auto-approved)
+      const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
+      const existingForMode = container.workspaces?.[dietAuthoringMode]?.plan;
+      const taggedPlan: WeeklyDietPlan = {
+        ...prep.draft_weekly_plan,
+        authoring_mode: dietAuthoringMode,
+        delivery_mode: dietDeliveryMode,
+        workspace_id: expectedWs,
+        status: 'draft',
+        is_approved: false,
+      };
+      const saved = saveWorkspaceRecordDurably(
+        container,
+        dietAuthoringMode,
+        taggedPlan,
+        {
+          deliveryMode: dietDeliveryMode,
+          clinicianModified: true,
+          previousRevision: existingForMode || undefined,
+        },
+        safeStorage
+      );
+      if (!saved.success || !saved.record) {
+        return { ok: false, error: saved.error || 'Failed to persist single-artifact optimization draft.' };
+      }
+      visitWorkspaceRef.current = saved.container;
+      setVisitPrescriptionWorkspace(saved.container);
+      setWorkspaceActionError(null);
+      setWeeklyDietPlan(saved.record.plan);
+      if (saved.record.plan.days?.[0]?.meals) {
+        setDietChart(saved.record.plan.days[0].meals);
+      }
+      return { ok: true };
+    },
+    [
+      currentClinician,
+      patient,
+      activeR16VisitId,
+      dietAuthoringMode,
+      dietDeliveryMode,
+      selectedClinicalWeeklyPlan,
+      r5NutritionContract,
+      r4Protocol,
+      r5Medications,
+      r10RecordState,
+      r16PersistedState,
+      allFoods,
+      getActiveWorkspaceContainer,
+    ]
   );
 
   const reconcileR16Uncertainty = useCallback(
@@ -7363,7 +7515,11 @@ function createTypedPlanningContextFallback(
         r17Contract,
         overrideR17NutrientPriority,
         reconcileR17Conflict,
-        acknowledgeR17Reassessment
+        acknowledgeR17Reassessment,
+        r18SoftObjectives,
+        setR18SoftObjectives,
+        r18Contract,
+        applyR18DraftCandidate
       }}
     >
       {children}
