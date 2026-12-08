@@ -155,8 +155,8 @@ export function buildClinicalConflictMap(params: {
   const pMin = explicitAuthorizedBounds?.protein_min_g ?? null;
   const pMax =
     explicitAuthorizedBounds?.protein_max_g ??
-    (r5Contract?.nutrient_constraints?.protein_g_per_kg != null && patient.weight_kg > 0
-      ? Math.round(r5Contract.nutrient_constraints.protein_g_per_kg * patient.weight_kg * 10) / 10
+    (typeof r5Contract?.nutrient_constraints?.protein_g_per_kg_max === 'number' && patient.weight_kg > 0 && ['clinician_approved','prescriber_documented'].includes(r5Contract.nutrient_constraints.protein_g_per_kg_max_provenance || '')
+      ? Math.round(r5Contract.nutrient_constraints.protein_g_per_kg_max * patient.weight_kg * 10) / 10
       : null);
 
   if (pMin !== null && pMax !== null && pMin > pMax) {

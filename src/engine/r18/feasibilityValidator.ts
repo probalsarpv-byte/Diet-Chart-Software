@@ -48,6 +48,8 @@ export function validateOptimizationCandidateFeasibility(params: {
   const { candidatePlan, contract, compiled, patient, r9Config, foods } = params;
   const violations: R18HardConstraintViolation[] = [...compiled.pre_search_infeasibilities];
   const indeterminateCeilings = new Set<string>();
+  const canonicalFoodMap = new Map(foods.map(f => [f.id, f]));
+  if (!candidatePlan.days?.length) indeterminateCeilings.add('empty_plan');
 
   const dailyK: R18OptimizationCandidate['calculated_exposure']['daily_potassium_measured_vs_estimated_mg'] = [];
   const dailyP: R18OptimizationCandidate['calculated_exposure']['daily_phosphorus_measured_vs_estimated_mg'] = [];
@@ -59,6 +61,8 @@ export function validateOptimizationCandidateFeasibility(params: {
     // 1. Food exclusion & allergy check
     for (const meal of day.meals) {
       for (const item of meal.items) {
+        const canonical = canonicalFoodMap.get(item.food_id);
+        if (!item.is_recipe_item && !item.recipe_reference && (!canonical || canonical.review_status === 'unreviewed_import' || canonical.review_status === 'flagged_for_review')) indeterminateCeilings.add(`food_review:${item.food_id}`);
         if (compiled.excluded_food_ids.has(item.food_id)) {
           violations.push({
             code: 'EXCLUDED_FOOD_IN_CANDIDATE',
@@ -76,7 +80,9 @@ export function validateOptimizationCandidateFeasibility(params: {
       // 2. Meal-level carbohydrate ceiling check
       const mealCarbCap = compiled.meal_carb_max_g[meal.meal_type];
       if (mealCarbCap !== undefined) {
-        const mealCarbActual = meal.items.reduce((s, i) => s + (i.carbs_g || 0), 0);
+        const carb = aggregateMealItemsNutrients(meal.items, ['available_carbohydrate'], foods).available_carbohydrate;
+        const mealCarbActual = carb?.known_total ?? 0;
+        if (!carb || carb.is_incomplete || (carb.estimated_food_ids?.length || 0) > 0) indeterminateCeilings.add(`meal_carbs:${day.day_number}:${meal.meal_type}`);
         if (mealCarbActual > mealCarbCap) {
           violations.push({
             code: 'MEAL_CARB_CEILING_EXCEEDED',
@@ -124,7 +130,7 @@ export function validateOptimizationCandidateFeasibility(params: {
           suggested_clinician_action_en: `Reduce high-${nutrientKey} foods or revise authorized limit.`,
           suggested_clinician_action_bn: `উচ্চ-${nutrientKey} যুক্ত খাবার কমান।`,
         });
-      } else if (unknownCnt > 0 || estimated > 0) {
+      } else if (unknownCnt > 0 || estimated > 0 || (bucket?.estimated_food_ids?.length || 0) > 0) {
         indeterminateCeilings.add(`${nutrientKey}:day_${day.day_number}`);
       }
     };
@@ -135,7 +141,9 @@ export function validateOptimizationCandidateFeasibility(params: {
 
     // 4. Daily energy BMR floor check
     const energyMin = compiled.daily_nutrient_min.energy_kcal;
-    const dayCal = day.summary?.calories ?? 0;
+    const energy = aggregateMealItemsNutrients(allDayItems, ['energy'], foods).energy;
+    const dayCal = energy?.known_total ?? 0;
+    if (energyMin && (!energy || energy.is_incomplete)) indeterminateCeilings.add(`energy:day_${day.day_number}`);
     if (energyMin && dayCal < energyMin.limit) {
       violations.push({
         code: 'DAILY_ENERGY_BELOW_BMR_FLOOR',
@@ -154,7 +162,9 @@ export function validateOptimizationCandidateFeasibility(params: {
 
     // 5. Daily protein max check (when renal ceiling is authorized)
     const protMax = compiled.daily_nutrient_max.protein;
-    const dayProt = day.summary?.protein_g ?? 0;
+    const protein = aggregateMealItemsNutrients(allDayItems, ['protein'], foods).protein;
+    const dayProt = protein?.known_total ?? 0;
+    if (protMax && (!protein || protein.is_incomplete)) indeterminateCeilings.add(`protein:day_${day.day_number}`);
     if (protMax && dayProt > protMax.limit) {
       violations.push({
         code: 'DAILY_PROTEIN_CEILING_EXCEEDED',
@@ -172,6 +182,7 @@ export function validateOptimizationCandidateFeasibility(params: {
     }
   }
 
+  if (compiled.fluid_limit_ml != null) indeterminateCeilings.add('fluid_exposure_requires_independent_verification');
   // Weekly averages (NEVER hide daily/meal violations checked above!)
   const numDays = Math.max(1, candidatePlan.days?.length || 1);
   const avgKcal = Math.round(candidatePlan.days.reduce((s, d) => s + (d.summary?.calories || 0), 0) / numDays);

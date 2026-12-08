@@ -7,6 +7,7 @@ import { mapPathwaysToConditionIds } from '@/engine/r5PathwayRegistry';
 import { foodBelongsToCategory } from '@/engine/r8/foodFoundation';
 import { R16SafetyStudio } from '@/components/safety-intelligence/R16SafetyStudio';
 import { R17NutrientIntelligenceStudio } from '@/components/nutrient-intelligence/R17NutrientIntelligenceStudio';
+import { R1920SpecialtyStudio } from '@/components/specialty/R1920SpecialtyStudio';
 import { 
   ShieldAlert, 
   CheckCircle, 
@@ -30,7 +31,7 @@ export const ConditionsTab: React.FC = () => {
   const bn = language === 'bn';
 
   const [activeTrafficTab, setActiveTrafficTab] = useState<'GREEN' | 'YELLOW' | 'RED'>('GREEN');
-  const [conditionsSubTab, setConditionsSubTab] = useState<'traffic_light' | 'r16_safety' | 'r17_nutrient'>('traffic_light');
+  const [conditionsSubTab, setConditionsSubTab] = useState<'traffic_light' | 'r16_safety' | 'r17_nutrient' | 'r1920_specialty'>('traffic_light');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [expandedFoodId, setExpandedFoodId] = useState<string | null>(null);
@@ -110,9 +111,14 @@ export const ConditionsTab: React.FC = () => {
         >
           {bn ? 'উন্নত পুষ্টি ও দ্বন্দ্ব (R17)' : 'Nutrient Intelligence (R17)'}
         </button>
+        <button type="button" data-testid="subtab-r1920-specialty-studio" onClick={() => setConditionsSubTab('r1920_specialty')} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${conditionsSubTab === 'r1920_specialty' ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-secondary/60 text-foreground hover:bg-secondary'}`}>
+          {bn ? 'বিশেষায়িত পুষ্টি ও বাস্তবতা (R19/20)' : 'Specialty & Practical Care (R19/20)'}
+        </button>
       </div>
 
-      {conditionsSubTab === 'r16_safety' ? (
+      {conditionsSubTab === 'r1920_specialty' ? (
+        <R1920SpecialtyStudio />
+      ) : conditionsSubTab === 'r16_safety' ? (
         <R16SafetyStudio />
       ) : conditionsSubTab === 'r17_nutrient' ? (
         <R17NutrientIntelligenceStudio />

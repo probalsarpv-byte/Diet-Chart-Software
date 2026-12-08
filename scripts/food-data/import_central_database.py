@@ -31,10 +31,13 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from reconcile_food_identity import reconcile_food_identities
 from validate_food_database import validate_runtime_database
+from bundle_transaction import snapshot, seal, restore
 
 DEFAULT_REF = "18b1c705445f2bb6cf0153c88829c4dbdda3e758"
 CENTRAL_REPO = "probalsarpv-byte/bangladesh-food-composition-blogger"
 CENTRAL_DB_VERSION = "V7.2"
+SOURCE_EXPORT = "data/fct-unified-v72.json"
+EXPECTED_SOURCE_HASH = "d00b1e986fb08a50bb4cc039c0015e916f5abd63761b4ef87501553cf814ace4"
 RAW_BASE_URL = f"https://raw.githubusercontent.com/{CENTRAL_REPO}"
 
 FOODS_PATH = REPO_ROOT / "src" / "data" / "foods.json"
@@ -112,7 +115,7 @@ def download_if_needed(ref: str) -> Tuple[Path, Path, Path]:
     dest = SOURCES_DIR / ref
     dest.mkdir(parents=True, exist_ok=True)
     targets = {
-        "fct-unified-v72.json": f"{RAW_BASE_URL}/{ref}/data/fct-unified-v72.json",
+        Path(SOURCE_EXPORT).name: f"{RAW_BASE_URL}/{ref}/{SOURCE_EXPORT}",
         "field-definitions.json": f"{RAW_BASE_URL}/{ref}/data/field-definitions.json",
         "validation.json": f"{RAW_BASE_URL}/{ref}/reports/validation.json",
     }
@@ -122,7 +125,7 @@ def download_if_needed(ref: str) -> Tuple[Path, Path, Path]:
             req = urllib.request.Request(url, headers={"User-Agent": "SHUDDHO-Food-Importer/1.0"})
             with urllib.request.urlopen(req, timeout=60) as resp:
                 fpath.write_bytes(resp.read())
-    return dest / "fct-unified-v72.json", dest / "field-definitions.json", dest / "validation.json"
+    return dest / Path(SOURCE_EXPORT).name, dest / "field-definitions.json", dest / "validation.json"
 
 
 def load_central_bundle(ref: str, local_file: Optional[str]) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any], str]:
@@ -138,6 +141,7 @@ def load_central_bundle(ref: str, local_file: Optional[str]) -> Tuple[List[Dict[
 
     raw_bytes = main_path.read_bytes()
     source_sha256 = sha256_bytes(raw_bytes)
+    if source_sha256 != EXPECTED_SOURCE_HASH: raise ValueError("Central source checksum differs from explicitly pinned hash")
     central_data = json.loads(raw_bytes.decode("utf-8"))
     if isinstance(central_data, dict) and "foods" in central_data:
         central_foods = central_data["foods"]
@@ -278,6 +282,8 @@ def extract_nutrient_pair(
         return final_val, normalize_meta_entry(c_meta, final_val, status)
 
     # Central is null/missing
+    if central_field == "fibre_g" and is_finite_num(central_rec.get("crude_fibre_g")):
+        return None, {"value": None, "status": "missing", "source_note": "Crude fibre cannot substitute for total dietary fibre"}
     if legacy_rec is not None and is_finite_num(l_val):
         final_val = round_clean(float(l_val))
         diffs.append({
@@ -369,7 +375,7 @@ def build_runtime_food_record(
         purine = legacy_rec.get("purine_level")
         oxalate = legacy_rec.get("oxalate_level")
         histamine = legacy_rec.get("histamine_level")
-        review_status = "verified_legacy" if not central_rec.get("source_review") else "flagged_for_review"
+        review_status = "flagged_for_review" if central_rec.get("source_review") else legacy_rec.get("review_status", "unreviewed_import")
     else:
         cat, ex_group = map_central_category(central_rec.get("category"), name_en, per_100g.get("fat_g"))
         sec_cats = None
@@ -432,7 +438,9 @@ def build_runtime_food_record(
     if sci_name:
         runtime_rec["scientific_name"] = sci_name
     if legacy_rec and legacy_rec.get("source_reference"):
-        runtime_rec["source_reference"] = f"Central DB {CENTRAL_DB_VERSION} ({source_id}); {legacy_rec['source_reference']}"
+        previous_source = legacy_rec["source_reference"]
+        prefix = f"Central DB {CENTRAL_DB_VERSION} ({source_id})"
+        runtime_rec["source_reference"] = previous_source if previous_source.startswith(prefix) else f"{prefix}; {previous_source}"
     else:
         runtime_rec["source_reference"] = f"Central DB {CENTRAL_DB_VERSION} ({source_id}: {source_record_id})"
     if legacy_rec and legacy_rec.get("nutrient_provenance"):
@@ -485,17 +493,17 @@ def compute_coverage(foods: List[Dict[str, Any]]) -> Dict[str, int]:
     return counts
 
 
-def run_import(ref: str, local_file: Optional[str], apply: bool) -> int:
+def _run_import(ref: str, local_file: Optional[str], apply: bool) -> int:
     if not FOODS_PATH.exists():
         print(f"ERROR: Runtime foods.json missing at {FOODS_PATH}", file=sys.stderr)
         return 1
 
     # Load baseline legacy foods (or rollback backup if already applied once and re-running idempotently)
     current_foods = json.loads(FOODS_PATH.read_text(encoding="utf-8"))
-    if (ROLLBACK_DIR / "foods.baseline.json").exists() and len(current_foods) > 397:
-        legacy_foods = json.loads((ROLLBACK_DIR / "foods.baseline.json").read_text(encoding="utf-8"))
-    else:
-        legacy_foods = current_foods
+    legacy_foods = current_foods
+    previous_provenance = json.loads((COMP_DIR / "nutrientProvenance.json").read_text(encoding="utf-8")) if (COMP_DIR / "nutrientProvenance.json").exists() else {}
+    previous_advanced = json.loads((COMP_DIR / "advancedNutrients.json").read_text(encoding="utf-8")) if (COMP_DIR / "advancedNutrients.json").exists() else {}
+    previous_aliases = json.loads((COMP_DIR / "foodIdentityAliases.json").read_text(encoding="utf-8")) if (COMP_DIR / "foodIdentityAliases.json").exists() else {}
 
     central_foods, field_defs, validation_report, source_sha256 = load_central_bundle(ref, local_file)
     rec_result = reconcile_food_identities(legacy_foods, central_foods)
@@ -540,8 +548,10 @@ def run_import(ref: str, local_file: Optional[str], apply: bool) -> int:
     for lid, _ in sorted(rec_result["unmatched_legacy"], key=lambda x: x[0]):
         rec, prov, _ = build_runtime_food_record(None, legacy_by_id[lid], lid, "preserved_distinct_legacy_intl", diffs)
         runtime_foods.append(rec)
-        provenance_map[lid] = prov
-        identity_rows.append({"shuddho_id": lid, "central_code": "", "match_kind": "preserved_distinct_legacy_intl", "name_en": rec["name_en"]})
+        provenance_map[lid] = previous_provenance.get(lid, prov)
+        if lid in previous_advanced: advanced_map[lid] = previous_advanced[lid]
+        if lid in previous_aliases: rec_result["aliases"][lid] = previous_aliases[lid]
+        identity_rows.append({"shuddho_id": lid, "central_code": rec.get("central_source_code") or "", "match_kind": "retained_previous_source_record", "name_en": rec["name_en"]})
 
     # 4. New central USDA records (131)
     for nid, ccode in sorted(rec_result["new_central"], key=lambda x: x[1]):
@@ -552,6 +562,21 @@ def run_import(ref: str, local_file: Optional[str], apply: bool) -> int:
             advanced_map[nid] = adv
         identity_rows.append({"shuddho_id": nid, "central_code": ccode, "match_kind": "new_central_usda", "name_en": rec["name_en"]})
 
+    for rec in runtime_foods:
+        lid = rec["id"]
+        if lid in legacy_by_id:
+            old = legacy_by_id[lid]
+            for k,v in old.items(): rec.setdefault(k,v)
+            for section in ("per_100g", "micronutrients"):
+                for k,v in (old.get(section) or {}).items():
+                    if k not in rec[section]: rec[section][k] = v
+        if lid in previous_provenance:
+            old_fields=previous_provenance[lid].get("fields") or {}
+            target_fields=provenance_map[lid].setdefault("fields", {})
+            for k,v in old_fields.items(): target_fields.setdefault(k,v)
+        if lid in previous_aliases and lid in rec_result["aliases"]:
+            entry=rec_result["aliases"][lid];prior=previous_aliases[lid]
+            entry["previous_codes"]=sorted(set((entry.get("previous_codes") or [])+(prior.get("previous_codes") or [])))
     # Validate before writing
     errors = validate_runtime_database(runtime_foods, legacy_foods, central_foods)
     if errors:
@@ -598,11 +623,7 @@ def run_import(ref: str, local_file: Optional[str], apply: bool) -> int:
         print("[DRY-RUN] Validation passed. No files modified.")
         return 0
 
-    # Save rollback baseline once before first overwrite
-    ROLLBACK_DIR.mkdir(parents=True, exist_ok=True)
-    if not (ROLLBACK_DIR / "foods.baseline.json").exists():
-        shutil.copy2(FOODS_PATH, ROLLBACK_DIR / "foods.baseline.json")
-    shutil.copy2(FOODS_PATH, ROLLBACK_DIR / "foods.previous.json")
+    # Full-bundle rollback snapshot is created by run_import before application.
 
     FOODS_PATH.write_bytes(foods_bytes)
     COMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -618,8 +639,8 @@ def run_import(ref: str, local_file: Optional[str], apply: bool) -> int:
         "counts": {
             "totalRuntimeFoods": len(runtime_foods),
             "bangladeshFctbFoods": len(rec_result["matched_bd"]),
-            "internationalLegacyPreserved": len(rec_result["matched_intl"]) + len(rec_result["unmatched_legacy"]),
-            "newCentralUsdaFoods": len(rec_result["new_central"]),
+            "internationalLegacyPreserved": sum(f["id"].startswith("f_intl_") for f in runtime_foods),
+            "newCentralUsdaFoods": sum(f["id"].startswith("f_usda_") for f in runtime_foods),
             "centralSourceTotalRecords": len(central_foods),
         },
         "coverageCounts": after_cov,
@@ -683,13 +704,36 @@ def run_import(ref: str, local_file: Optional[str], apply: bool) -> int:
     return 0
 
 
+def bundle_paths():
+    return [FOODS_PATH]+[COMP_DIR / n for n in ("databaseManifest.json","nutrientRegistry.json","nutrientProvenance.json","advancedNutrients.json","foodIdentityAliases.json","sourceRegistry.json")]+[QA_DIR/n for n in ("food-import-summary.json","food-data-review-flags.json","food-identity-mapping.csv","nutrient-cell-diff.csv","nutrient-coverage-before-after.csv")]
+
+
+def run_import(ref: str, local_file: Optional[str], apply: bool) -> int:
+    if not apply: return _run_import(ref, local_file, False)
+    backup=ROLLBACK_DIR / "bundle-v2"
+    snapshot(REPO_ROOT,bundle_paths(),backup)
+    try:
+        rc=_run_import(ref,local_file,True)
+        if rc: restore(REPO_ROOT,backup,False);return rc
+        manifest=json.loads((COMP_DIR / "databaseManifest.json").read_text(encoding="utf-8"))
+        if manifest["runtimeFoodsSha256"]!=sha256_file(FOODS_PATH): raise RuntimeError("Runtime manifest checksum mismatch")
+        for p in bundle_paths():
+            if not p.is_file():raise RuntimeError(f"Incomplete food bundle: {p}")
+            if p.suffix==".json":json.loads(p.read_text(encoding="utf-8"))
+        seal(REPO_ROOT,backup)
+        print(f"Verified rollback bundle retained at {backup}; archive after review before another import.")
+        return 0
+    except BaseException:
+        restore(REPO_ROOT,backup,False)
+        raise
+
+
 def run_rollback() -> int:
-    prev = ROLLBACK_DIR / "foods.previous.json"
-    if not prev.exists():
-        print("ERROR: No rollback snapshot found.", file=sys.stderr)
-        return 1
-    shutil.copy2(prev, FOODS_PATH)
-    print(f"[ROLLBACK] Restored {FOODS_PATH} from {prev}.")
+    backup=ROLLBACK_DIR / "bundle-v2"
+    if not backup.exists():
+        print("No full-bundle backup available; legacy foods-only rollback is unsafe.",file=sys.stderr);return 1
+    restore(REPO_ROOT,backup)
+    print("Full food database bundle restored and verified.")
     return 0
 
 
@@ -700,7 +744,15 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Validate without modifying files")
     parser.add_argument("--apply", action="store_true", help="Apply validated import")
     parser.add_argument("--rollback", action="store_true", help="Rollback foods.json")
+    parser.add_argument("--source-path", default=SOURCE_EXPORT, help="Versioned export path relative to central repo")
+    parser.add_argument("--source-version", default=CENTRAL_DB_VERSION)
+    parser.add_argument("--source-sha256", default=EXPECTED_SOURCE_HASH)
     args = parser.parse_args()
+    globals()["SOURCE_EXPORT"] = args.source_path
+    globals()["CENTRAL_DB_VERSION"] = args.source_version
+    globals()["EXPECTED_SOURCE_HASH"] = args.source_sha256.lower()
+    if not args.rollback and (not re.fullmatch(r"[0-9a-fA-F]{40}", args.ref) or not re.fullmatch(r"[0-9a-f]{64}", EXPECTED_SOURCE_HASH) or not re.fullmatch(r"data/[A-Za-z0-9_.-]+\.json", SOURCE_EXPORT)):
+        parser.error("Require immutable 40-character commit SHA, exact SHA256 and data/*.json source export")
 
     if args.rollback:
         return run_rollback()

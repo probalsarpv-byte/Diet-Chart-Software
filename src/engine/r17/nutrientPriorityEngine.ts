@@ -288,12 +288,14 @@ export function evaluateNutrientPriorities(params: {
   );
 
   // 5. Protein (S01: Do NOT treat every protein_g_per_kg as a maximum ceiling unless renal/protein-restriction pathology is active)
-  const isRenalProteinCap = hasCKD && r5Contract?.nutrient_constraints?.protein_g_per_kg != null;
+  const proteinBounds = r5Contract?.nutrient_constraints;
+  const authorizedProteinMax = proteinBounds?.protein_g_per_kg_max;
+  const isRenalProteinCap = hasCKD && typeof authorizedProteinMax === 'number' && Number.isFinite(authorizedProteinMax) && authorizedProteinMax > 0 && ['clinician_approved','prescriber_documented'].includes(proteinBounds?.protein_g_per_kg_max_provenance || '');
   const authProteinFromR5 =
     r5Contract?.nutrient_constraints?.protein_g_per_kg != null && patient.weight_kg > 0
       ? Math.round(r5Contract.nutrient_constraints.protein_g_per_kg * patient.weight_kg * 10) / 10
       : null;
-  const authPMax = isRenalProteinCap ? authProteinFromR5 : null;
+  const authPMax = isRenalProteinCap && patient.weight_kg > 0 ? Math.round(authorizedProteinMax! * patient.weight_kg * 10) / 10 : null;
   const authPTargetOrMin = !isRenalProteinCap ? authProteinFromR5 : null;
   const candProtein = validNum(calc?.target_protein_g);
   const proteinConflicts = (conflictMap?.conflicts || []).filter(c => c.nutrient_or_intervention.includes('protein')).map(c => c.conflict_id);

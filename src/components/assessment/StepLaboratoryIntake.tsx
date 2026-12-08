@@ -264,7 +264,7 @@ export const StepLaboratoryIntake: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h3 className="text-base font-bold text-foreground">
-            {bn ? 'ধাপ ৮: ল্যাবরেটরি বায়োমার্কার ও ইন্টেলিজেন্স ওয়ার্কস্পেস (R7)' : 'Step 8: Clinical Laboratory & Biomarker Intelligence (R7)'}
+            {bn ? 'ধাপ ১০: ল্যাবরেটরি বায়োমার্কার ও ইন্টেলিজেন্স ওয়ার্কস্পেস (R7)' : 'Step 10: Clinical Laboratory & Biomarker Intelligence (R7)'}
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
             {bn
@@ -729,11 +729,11 @@ export const StepLaboratoryIntake: React.FC = () => {
       <div className="flex items-center justify-between pt-4 border-t border-border">
         <button
           type="button"
-          onClick={() => setCurrentStep('step_ayurveda')}
+          onClick={() => setCurrentStep('step_behaviour')}
           className="px-4 py-2 rounded-xl text-xs font-semibold text-muted-foreground hover:bg-secondary/60 flex items-center gap-1.5"
         >
           <ChevronLeft className="h-4 w-4" />
-          <span>{bn ? 'আগের ধাপ' : 'Previous: Ayurveda'}</span>
+          <span>{bn ? 'পূর্ববর্তী: খাদ্যাভ্যাস ও বাস্তবতা' : 'Previous: Behaviour & Practical Context'}</span>
         </button>
 
         <button

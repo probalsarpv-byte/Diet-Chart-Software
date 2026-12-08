@@ -191,6 +191,28 @@ export const R18OptimizationStudio: React.FC = () => {
         </div>
       )}
 
+      {r18Contract.future_r19_r20_inputs?.assessment_source_id && (
+        <div data-testid="r1920-optimizer-handover" className="rounded-xl border border-border bg-secondary/30 p-3 space-y-2 text-xs">
+          <p className="font-semibold">{bn ? 'রোগীর বাস্তবতা ও সম্মিলিত সিদ্ধান্ত (R20)' : 'Patient context & shared preferences (R20)'}</p>
+          <p className="text-muted-foreground">{bn ? 'বর্তমান ভিজিটের সর্বশেষ বিশ্লেষিত উত্তর। কঠোর ক্লিনিক্যাল সীমা পরিবর্তিত হবে না।' : 'Last analyzed answers for this visit. Protected clinical constraints are unchanged.'}</p>
+          <p>{bn ? 'বাধা: ' : 'Barriers: '}{r18Contract.future_r19_r20_inputs.adherence_barriers?.join(', ') || '—'}</p>
+          <p>{bn ? 'পছন্দের বিকল্প: ' : 'Preferred profile: '}{r18Contract.future_r19_r20_inputs.preferred_candidate_profile || '—'}</p>
+          <p>{bn ? 'আলোচনার অবস্থা: ' : 'Shared discussion: '}{r18Contract.future_r19_r20_inputs.shared_decision_status || 'unknown'}</p>
+          <p>{bn ? 'প্রস্তুতির সময়: ' : 'Preparation time: '}{r18Contract.future_r19_r20_inputs.preparation_time_limit_minutes ?? '—'} {bn ? 'মিনিট' : 'min'}</p>
+          <div className="flex flex-wrap gap-2">
+            {r18Contract.future_r19_r20_inputs.preferred_routine && <button type="button" disabled={running} className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50" onClick={() => {
+              const routine = r18Contract.future_r19_r20_inputs?.preferred_routine;
+              if (routine) { setRoutineProfile(routine); setResult(null); }
+            }}>{bn ? 'রোগীর রুটিন ব্যবহার করুন' : 'Use discussed routine'}</button>}
+            {(r18Contract.future_r19_r20_inputs.preferred_candidate_profile === 'budget_priority' || r18Contract.future_r19_r20_inputs.preferred_candidate_profile === 'adherence_priority') && <button type="button" disabled={running} className="rounded-lg border border-border px-3 py-1.5 disabled:opacity-50" onClick={() => {
+              const preference = r18Contract.future_r19_r20_inputs?.preferred_candidate_profile;
+              if (preference === 'budget_priority') setR18SoftObjectives(prev => ({ ...prev, affordability: Math.max(prev.affordability, 9) }));
+              if (preference === 'adherence_priority') setR18SoftObjectives(prev => ({ ...prev, practical_adherence: Math.max(prev.practical_adherence, 9), cooking_convenience: Math.max(prev.cooking_convenience, 8) }));
+              setResult(null);
+            }}>{bn ? 'আলোচিত সফট অগ্রাধিকার ব্যবহার করুন' : 'Use discussed soft priority'}</button>}
+          </div>
+        </div>
+      )}
       {/* 8 Studio Section Tabs */}
       <div className="flex flex-wrap gap-1.5">
         {sections.map(s => (
@@ -322,7 +344,7 @@ export const R18OptimizationStudio: React.FC = () => {
                 <div key={cand.candidate_id} data-testid={`r18-candidate-${cand.profile}`} className="border border-border rounded-xl p-3.5 bg-background/60 space-y-2 flex flex-col justify-between">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-foreground">{bn ? cand.title_bn : cand.title_en}</span>
+                      <span className="font-bold text-foreground">{bn ? cand.title_bn : cand.title_en}{r18Contract.future_r19_r20_inputs?.preferred_candidate_profile === cand.profile ? (bn ? ' · রোগীর জানানো পছন্দ' : ' · Reported patient preference') : ''}</span>
                       <span className="px-2 py-0.5 rounded bg-secondary font-mono text-[10px]">{cand.feasibility_status}</span>
                     </div>
                     <p className="text-[11px] text-muted-foreground">{bn ? cand.trade_off_explanation_bn : cand.trade_off_explanation_en}</p>
@@ -336,7 +358,7 @@ export const R18OptimizationStudio: React.FC = () => {
                   <button
                     type="button"
                     data-testid={`r18-btn-apply-${cand.profile}`}
-                    disabled={!cand.weekly_plan || !cand.constraint_verification.passed_all_hard_constraints}
+                    disabled={running || !cand.weekly_plan || !cand.constraint_verification.passed_all_hard_constraints || cand.context_fingerprint !== r18Contract.context_fingerprint}
                     onClick={() => {
                       const res = applyR18DraftCandidate(cand);
                       setBanner({

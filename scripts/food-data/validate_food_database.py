@@ -20,6 +20,17 @@ def validate_runtime_database(
         errors.append("Duplicate runtime food IDs detected.")
 
     id_set = set(ids)
+    missing_previous = {str(f.get("id")) for f in legacy_foods} - id_set
+    if missing_previous: errors.append(f"Existing runtime IDs lost: {sorted(missing_previous)[:10]}")
+    mapped_codes = [str(f.get("central_source_code")) for f in runtime_foods if f.get("central_source_code")]
+    if len(mapped_codes) != len(set(mapped_codes)): errors.append("Duplicate central codes in runtime bundle")
+    import math
+    for f in runtime_foods:
+        for section in ("per_100g", "micronutrients"):
+            for name, value in (f.get(section) or {}).items():
+                if value is not None and (isinstance(value, bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<0): errors.append(f"Invalid nutrient {f.get('id')}.{name}")
+        ep=f.get("edible_portion_factor")
+        if ep is not None and (isinstance(ep,bool) or not isinstance(ep,(int,float)) or not math.isfinite(ep) or not 0<ep<=1): errors.append(f"Invalid edible portion: {f.get('id')}")
     legacy_bd_ids = [
         str(f["id"])
         for f in legacy_foods

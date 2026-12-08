@@ -5,6 +5,7 @@
  */
 
 import foodsData from '../../data/foods.json';
+import { appendR1920Context } from '../r1920/adaptiveIntelligence';
 import type {
   FoodItem,
   PatientProfile,
@@ -138,10 +139,10 @@ export function buildR18OptimizationContract(params: {
     null;
 
   const mealCarbConstraints: R18OptimizationContract['meal_carb_constraints'] = {};
-  const r5MealTargets = (r5Contract as any)?.meal_carb_targets || (r5Contract as any)?.insulin_regimen_contract?.meal_carb_targets;
+  const r5MealTargets = r5Contract?.meal_carbohydrate_targets;
   if (r5MealTargets) {
     for (const [slot, spec] of Object.entries<any>(r5MealTargets)) {
-      if (!spec) continue;
+      if (!spec || !['clinician_approved','prescriber_documented'].includes(spec.provenance)) continue;
       mealCarbConstraints[slot] = {
         min_g: spec.min_carbs_g ?? null,
         max_g: spec.max_carbs_g ?? null,
@@ -172,7 +173,7 @@ export function buildR18OptimizationContract(params: {
     workspace_id: workspaceId,
     authoring_mode: authoringMode,
     delivery_mode: deliveryMode,
-    context_fingerprint: effectiveR17.context_fingerprint,
+    context_fingerprint: appendR1920Context(effectiveR17.context_fingerprint, futureR19R20Inputs),
     population_group: patient.population_group,
     selected_conditions: [...effectiveR17.selected_conditions],
     functional_nutrition_context: effectiveR17.functional_nutrition_context,

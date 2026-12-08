@@ -25,6 +25,7 @@ import type {
   R17ToR19AssessmentReadiness,
 } from '../../types/r17NutrientIntelligence';
 import { safeStorage } from '../../utils/storageManager';
+import { verifiedWrite, recoveryRequired } from '../consolidated/verifiedStorage';
 import { resolveConflicts } from '../conflictResolver';
 import { createEmptyLongitudinalRecord } from '../r10/longitudinalFoundation';
 import { evaluateClinicalUncertainty } from '../r16/uncertaintyEngine';
@@ -87,13 +88,14 @@ export function loadR17DecisionsState(
   }
   const key = getR17DecisionsStorageKey(patientId, visitId);
   const raw = storage.getItem<R17PersistedDecisionsState>(key);
-  if (!raw) return { state: createEmptyR17DecisionsState(patientId, visitId), corrupted: false };
+  if (!raw) return { state: createEmptyR17DecisionsState(patientId, visitId), corrupted: recoveryRequired(key) };
   if (raw.patient_id !== patientId || raw.visit_id !== visitId) {
     return { state: createEmptyR17DecisionsState(patientId, visitId), corrupted: true };
   }
+  if (typeof raw !== 'object' || !raw.priority_overrides || !raw.conflict_resolutions || !Array.isArray(raw.acknowledged_reassessment_ids) || !Array.isArray(raw.review_history)) return { state: createEmptyR17DecisionsState(patientId, visitId), corrupted: true };
   const { integrity_checksum, ...rest } = raw;
   const expected = computeR17DecisionsChecksum(rest);
-  if (integrity_checksum && integrity_checksum !== expected) {
+  if (recoveryRequired(key) || !integrity_checksum || integrity_checksum !== expected || raw.schema_version !== 1) {
     return { state: createEmptyR17DecisionsState(patientId, visitId), corrupted: true };
   }
   return { state: raw, corrupted: false };
@@ -121,13 +123,13 @@ export function saveR17DecisionsState(
     integrity_checksum: computeR17DecisionsChecksum(nextBase),
   };
   const key = getR17DecisionsStorageKey(state.patient_id, state.visit_id);
-  const wrote = storage.setItem(key, next);
-  if (!wrote) return { ok: false, error: 'Storage write failed.' };
-  const readBack = storage.getItem<R17PersistedDecisionsState>(key);
-  if (!readBack || readBack.integrity_checksum !== next.integrity_checksum) {
-    return { ok: false, error: 'Storage read-back checksum verification failed.' };
-  }
-  return { ok: true, saved: next };
+  const previous = loadR17DecisionsState(state.patient_id, state.visit_id, storage);
+  if (previous.corrupted) return { ok: false, error: 'R17 decisions corrupted; preserve original and recover explicitly.' };
+  const write = verifiedWrite(storage, key, next);
+  if (!write.ok) return { ok: false, error: write.rollbackVerified ? 'R17 write/read-back failed; previous content restored.' : 'R17 rollback failed; recovery required.' };
+  const checked = loadR17DecisionsState(state.patient_id, state.visit_id, storage);
+  if (checked.corrupted) return { ok: false, error: 'R17 read-back integrity check failed.' };
+  return { ok: true, saved: checked.state };
 }
 
 function makeSpec(
@@ -176,12 +178,13 @@ export function buildR17IntegratedNutritionContract(params: {
     r16UncertaintyAssessment,
     r16State,
     sharedEvidenceOverrides,
-    decisionsState,
+    decisionsState: suppliedDecisions,
     previousSignature,
     foods = foodsData as unknown as FoodItem[],
     explicitAuthorizedBounds,
   } = params;
 
+  const decisionsState = suppliedDecisions?.patient_id === patient.id && suppliedDecisions.visit_id === visitId ? suppliedDecisions : undefined;
   const effectiveLongitudinal = longitudinalRecord || createEmptyLongitudinalRecord(patient.id);
   const effectiveR16State = r16State || createEmptyR16State(patient.id, visitId);
 
@@ -300,9 +303,9 @@ export function buildR17IntegratedNutritionContract(params: {
       'clinician_authorized',
       'day'
     ),
-    protein_max_g: makeSpec(isRenalSelected ? proteinAuthKg : null, 'g/day', 'clinician_authorized', 'day'),
+    protein_max_g: makeSpec(isRenalSelected && ['clinician_approved','prescriber_documented'].includes(r5Contract?.nutrient_constraints?.protein_g_per_kg_max_provenance || '') && patient.weight_kg > 0 && typeof r5Contract?.nutrient_constraints?.protein_g_per_kg_max === 'number' ? r5Contract.nutrient_constraints.protein_g_per_kg_max * patient.weight_kg : null, 'g/day', 'clinician_authorized', 'day'),
     protein_target_g: makeSpec(!isRenalSelected ? proteinAuthKg : null, 'g/day', 'clinician_authorized', 'day'),
-    carbohydrate_max_g: makeSpec(r5Contract?.nutrient_constraints?.carbohydrate_g_max, 'g/day', 'clinician_authorized', 'day'),
+    carbohydrate_max_g: makeSpec(['clinician_approved','prescriber_documented'].includes(r5Contract?.nutrient_constraints?.carbohydrate_g_max_provenance || '') ? r5Contract?.nutrient_constraints?.carbohydrate_g_max : null, 'g/day', 'clinician_authorized', 'day'),
   };
 
   // Layer 3: Proposed nutritional objectives (null stays null!)

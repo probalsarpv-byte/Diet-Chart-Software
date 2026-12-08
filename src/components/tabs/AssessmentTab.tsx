@@ -13,6 +13,7 @@ import { StepFoodFrequency } from '@/components/assessment/StepFoodFrequency';
 import { StepAyurvedicAssessment } from '@/components/assessment/StepAyurvedicAssessment';
 import { StepPopulationSpecific } from '@/components/assessment/StepPopulationSpecific';
 import { StepLaboratoryIntake } from '@/components/assessment/StepLaboratoryIntake';
+import { StepSpecialtyBehaviour } from '@/components/assessment/StepSpecialtyBehaviour';
 import { StepAssessmentReview } from '@/components/assessment/StepAssessmentReview';
 import {
   ClipboardList,
@@ -161,6 +162,8 @@ export const AssessmentTab: React.FC = () => {
           {currentStep === 'step_ffq' && <StepFoodFrequency />}
           {currentStep === 'step_ayurveda' && <StepAyurvedicAssessment />}
           {currentStep === 'step_population' && <StepPopulationSpecific />}
+          {currentStep === 'step_specialty' && <StepSpecialtyBehaviour stage="specialty" />}
+          {currentStep === 'step_behaviour' && <StepSpecialtyBehaviour stage="behaviour" />}
           {currentStep === 'step_labs' && <StepLaboratoryIntake />}
           {currentStep === 'step_review' && <StepAssessmentReview />}
         </div>

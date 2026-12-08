@@ -34,8 +34,10 @@ export type AssessmentStepId =
   | 'step_ffq'            // Step 5: Seven-Day Food Frequency Questionnaire
   | 'step_ayurveda'       // Step 6: Ayurvedic Prakriti, Vikriti & Agni
   | 'step_population'     // Step 7: Population-Specific Modules (Pediatric/Pregnancy/etc.)
-  | 'step_labs'           // Step 8: Laboratory Data Entry Workflow
-  | 'step_review';        // Step 9: Clinical Review & P2 Handoff
+  | 'step_specialty'      // R19 specialty review
+  | 'step_behaviour'      // R20 behaviour and practical context
+  | 'step_labs'           // Step 10: Laboratory Data Entry Workflow
+  | 'step_review';        // Step 11: Clinical Review & P2 Handoff
 
 export interface StepMetadata {
   id: AssessmentStepId;
@@ -112,8 +114,22 @@ export const ASSESSMENT_STEPS: StepMetadata[] = [
     isMandatory: false,
   },
   {
+    id: 'step_specialty', stepNumber: 8,
+    label_en: 'Specialty Assessment', label_bn: 'বিশেষায়িত পুষ্টি মূল্যায়ন',
+    description_en: 'Optional adaptive specialty observations using existing disease and population selections',
+    description_bn: 'বিদ্যমান রোগ ও জনসংখ্যা নির্বাচন অনুযায়ী ঐচ্ছিক বিশেষায়িত প্রশ্ন',
+    isMandatory: false,
+  },
+  {
+    id: 'step_behaviour', stepNumber: 9,
+    label_en: 'Behaviour & Practical Context', label_bn: 'খাদ্যাভ্যাস ও বাস্তবতা',
+    description_en: 'Optional practical barriers, food access, environment and shared preferences',
+    description_bn: 'বাস্তব বাধা, খাবারের প্রাপ্যতা, পরিবেশ ও রোগীর পছন্দ',
+    isMandatory: false,
+  },
+  {
     id: 'step_labs',
-    stepNumber: 8,
+    stepNumber: 10,
     label_en: 'Laboratory Data Entry',
     label_bn: 'ল্যাবরেটরি রিপোর্ট ডাটা এন্ট্রি',
     description_en: 'Structured lab biomarkers with status tracking (tested, pending, not tested)',
@@ -122,7 +138,7 @@ export const ASSESSMENT_STEPS: StepMetadata[] = [
   },
   {
     id: 'step_review',
-    stepNumber: 9,
+    stepNumber: 11,
     label_en: 'Review & Analyze',
     label_bn: 'পর্যালোচনা ও বিশ্লেষণ হ্যান্ডঅফ',
     description_en: 'Comprehensive summary, safety status check, and handoff to P2 Intelligence',

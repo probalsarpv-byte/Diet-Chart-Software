@@ -558,7 +558,7 @@ export function resolveConflicts(
     }
 
     // 5b. R18.1 Governance: Newly imported / unreviewed central foods must NOT auto-pass as GREEN without clinician review
-    if (food.review_status === 'unreviewed_import') {
+    if (food.review_status === 'unreviewed_import' || food.review_status === 'flagged_for_review') {
       reasons.push({
         conditionId: selectedRules[0]?.id || 't2d_ir',
         conditionNameBn: "ক্লিনিক্যাল রিভিউ প্রয়োজন",

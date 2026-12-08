@@ -88,7 +88,7 @@ export function scoreAllFoodCandidates(params: {
 
   for (const food of foods) {
     const status = tlMap.get(food.id) || 'RED';
-    if (status === 'RED' || compiled.excluded_food_ids.has(food.id)) {
+    if (status === 'RED' || compiled.excluded_food_ids.has(food.id) || food.review_status === 'unreviewed_import' || food.review_status === 'flagged_for_review') {
       excludedCount += 1;
       continue;
     }

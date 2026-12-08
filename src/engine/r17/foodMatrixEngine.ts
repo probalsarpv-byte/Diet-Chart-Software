@@ -50,7 +50,7 @@ export function evaluateFoodMatrixProfile(food: FoodItem): R17FoodMatrixProfile 
       fiber_characteristics: curated.fiber_characteristics,
       preparation_notes_en: food.prep_note_en ? [food.prep_note_en] : [],
       preparation_notes_bn: food.prep_note_bn ? [food.prep_note_bn] : [],
-      edible_portion_ratio: typeof (food as any).edible_fraction === 'number' ? (food as any).edible_fraction : null,
+      edible_portion_ratio: typeof food.edible_portion_factor === 'number' && Number.isFinite(food.edible_portion_factor) ? food.edible_portion_factor : null,
       relevant_antinutrient_qualifiers: curated.antinutrient_qualifiers || [],
       bioavailability_context_en: curated.bioavailability_context_en,
       bioavailability_context_bn: curated.bioavailability_context_bn,
@@ -134,7 +134,7 @@ export function evaluateFoodMatrixProfile(food: FoodItem): R17FoodMatrixProfile 
     fiber_characteristics: fiberChar,
     preparation_notes_en: food.prep_note_en ? [food.prep_note_en] : [],
     preparation_notes_bn: food.prep_note_bn ? [food.prep_note_bn] : [],
-    edible_portion_ratio: typeof (food as any).edible_fraction === 'number' ? (food as any).edible_fraction : null,
+    edible_portion_ratio: typeof food.edible_portion_factor === 'number' && Number.isFinite(food.edible_portion_factor) ? food.edible_portion_factor : null,
     relevant_antinutrient_qualifiers: antinutrients,
     bioavailability_context_en: isJuiceOrBeverage
       ? 'Liquid/extracted form bypasses intact mastication and plant fiber matrix.'
@@ -151,7 +151,7 @@ export function evaluateFoodMatrixProfile(food: FoodItem): R17FoodMatrixProfile 
           ? 'ক্যানোনিক্যাল খাদ্য তথ্য ও প্রস্তুতি নির্দেশনা অনুযায়ী গুণগত ম্যাট্রিক্স।'
           : 'ম্যাট্রিক্সের বিস্তারিত তথ্য অজানা; অনুমানভিত্তিক মান যোগ করা হয়নি।',
     gi_tolerance_flags: giFlags,
-    cultural_suitability: String(food.id).startsWith('f_int_') ? 'imported_available' : 'bangladesh_staple',
+    cultural_suitability: (/^(f_intl_|f_usda_)/.test(String(food.id))) ? 'imported_available' : 'bangladesh_staple',
     matrix_data_status: hasSufficientMetadata ? 'partial_metadata' : 'missing_matrix_metadata',
     source_provenance: hasSufficientMetadata ? 'canonical_fctb_metadata_derived' : 'missing_matrix_metadata',
   };

@@ -27,6 +27,9 @@ export function compileR18Constraints(params: {
   const dailyMin: R18CompiledConstraints['daily_nutrient_min'] = {};
   const mealCarbMax: Record<string, number> = {};
   const missingAuth: string[] = [];
+  const legacyBounds = r5Contract?.nutrient_constraints;
+  if (legacyBounds?.carbohydrate_g_max != null && !['clinician_approved','prescriber_documented'].includes(legacyBounds.carbohydrate_g_max_provenance || '') && legacyBounds.carbohydrate_consistency_required) missingAuth.push('carbohydrate_max_authorization_requires_review');
+  if (legacyBounds?.protein_g_per_kg != null && (patient.selected_conditions || []).some(c=>/ckd|renal/i.test(c)) && !['clinician_approved','prescriber_documented'].includes(legacyBounds.protein_g_per_kg_max_provenance || '')) missingAuth.push('renal_protein_target_vs_ceiling_review');
   const preSearchInfeasibilities: R18HardConstraintViolation[] = [];
 
   // Feeding route block
@@ -54,6 +57,7 @@ export function compileR18Constraints(params: {
       spec.authorization_status === 'non_overridable_safety' ||
       spec.authorization_kind === 'population_reference_requirement';
     if (!isAuthorized) continue;
+    if (spec.scope !== 'day') { missingAuth.push(`unsupported_constraint_scope:${nid}:${spec.scope}`); continue; } // never reinterpret as daily
 
     if (spec.max !== null && Number.isFinite(spec.max)) {
       dailyMax[nid] = { limit: spec.max, source: spec.source, unit: spec.unit };
@@ -146,7 +150,7 @@ export function compileR18Constraints(params: {
   if (
     patient.population_group !== 'pediatric' &&
     patient.population_group !== 'pregnancy' &&
-    patient.bmr_floor_strategy !== 'unrestricted_clinical_guidance' &&
+    patient.bmr_floor_strategy === 'clamped_to_bmr' &&
     typeof bmr === 'number' &&
     Number.isFinite(bmr) &&
     bmr > 0
@@ -158,6 +162,7 @@ export function compileR18Constraints(params: {
     };
   }
 
+  if (patient.bmr_floor_strategy === 'clinician_custom' && typeof patient.custom_calorie_floor === 'number' && Number.isFinite(patient.custom_calorie_floor) && patient.custom_calorie_floor > 0) dailyMin.energy_kcal = { limit: patient.custom_calorie_floor, source: 'clinician_custom', unit: 'kcal' };
   void r5Contract;
 
   return {

@@ -169,7 +169,7 @@ export function runPrecisionOptimization(
       uncertainties: flexAudit?.unsafe_combination_notes || [],
       clinical_limitations: ['Standalone Flexible Prescription audited via bounded combination sampling.'],
       constraint_verification: {
-        passed_all_hard_constraints: (flexAudit?.unsafe_combinations_found || 0) === 0,
+        passed_all_hard_constraints: false, // bounded sampling cannot prove all flexible combinations safe
         violations:
           (flexAudit?.unsafe_combinations_found || 0) > 0
             ? [
@@ -336,7 +336,7 @@ export function runPrecisionOptimization(
             ? [`Incomplete FCTB nutrient coverage on: ${validation.indeterminate_ceilings.join(', ')}`]
             : [],
         constraint_verification: {
-          passed_all_hard_constraints: validation.violations.length === 0,
+          passed_all_hard_constraints: validation.violations.length === 0 && validation.indeterminate_ceilings.length === 0 && ['feasible_verified','feasible_with_monitoring'].includes(validation.feasibility_status),
           violations: validation.violations,
           indeterminate_ceilings: validation.indeterminate_ceilings,
         },
@@ -373,11 +373,11 @@ export function runPrecisionOptimization(
   onProgress?.(100, 'Verification complete');
 
   const feasibleCandidates = candidates.filter(c => c.constraint_verification.passed_all_hard_constraints);
-  let overallFeasibility: R18FeasibilityStatus = 'infeasible_hard_constraints';
+  let overallFeasibility: R18FeasibilityStatus = 'no_solution_found_within_search_limits';
   if (feasibleCandidates.length > 0) {
     overallFeasibility = feasibleCandidates[0].feasibility_status;
   } else if (candidates.length > 0) {
-    overallFeasibility = candidates[0].feasibility_status;
+    overallFeasibility = candidates[0].feasibility_status === 'infeasible_hard_constraints' ? 'no_solution_found_within_search_limits' : candidates[0].feasibility_status;
   }
 
   return buildResultEnvelope(params, {

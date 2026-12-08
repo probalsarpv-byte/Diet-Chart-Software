@@ -164,7 +164,7 @@ export function prepareR18CandidateDraftApplication(params: {
     foods,
   });
 
-  if (revalidation.violations.length > 0 || !candidate.constraint_verification.passed_all_hard_constraints) {
+  if (revalidation.violations.length > 0 || revalidation.indeterminate_ceilings.length > 0 || !['feasible_verified','feasible_with_monitoring'].includes(revalidation.feasibility_status) || !candidate.constraint_verification.passed_all_hard_constraints) {
     return {
       ok: false,
       advisory_only: true,

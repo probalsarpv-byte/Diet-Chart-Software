@@ -55,6 +55,8 @@ def reconcile_food_identities(
     ambiguous_candidates: List[Dict[str, Any]] = []
     duplicate_candidates: List[Dict[str, Any]] = []
 
+    if len(legacy_by_id) != len(legacy_foods) or len(central_by_code) != len(central_foods) or '' in central_by_code:
+        raise ValueError('Duplicate or empty identity in input bundle')
     used_central_codes = set()
     aliases: Dict[str, Dict[str, Any]] = {}
 
@@ -62,10 +64,14 @@ def reconcile_food_identities(
     for lid, lfood in legacy_by_id.items():
         if lid.startswith("f_intl_"):
             continue
-        code_candidate = lid[2:] if lid.startswith("f_") else lid
+        # Prefer persisted source identity; never infer a new food from a similar name.
+        code_candidate = str(lfood.get("central_source_code") or (lid[2:] if lid.startswith("f_") else lid))
         if code_candidate in central_by_code:
             used_central_codes.add(code_candidate)
-            matched_bd.append((lid, code_candidate, "exact_canonical_bd_code"))
+            if lid.startswith("f_usda_") or "USDA" in code_candidate:
+                matched_intl.append((lid, code_candidate, "preserved_central_identity"))
+            else:
+                matched_bd.append((lid, code_candidate, "exact_canonical_bd_code"))
             aliases[lid] = {
                 "runtime_id": lid,
                 "central_code": code_candidate,
@@ -76,7 +82,9 @@ def reconcile_food_identities(
         elif lid.startswith("f_usda_"):
             # Idempotent re-import of previously imported USDA food
             fdc = lid[len("f_usda_"):]
-            found = next((c for c in central_foods if str(c.get("source_record_id", "")) == fdc), None)
+            found = next((c for c in central_foods if "USDA" in str(c.get("code", "")) and str(c.get("source_record_id", "")) == fdc), None)
+            if found and lfood.get("central_source_code") and found["code"] != lfood["central_source_code"]:
+                raise ValueError(f'Changed source identity for {lid}; manual reconciliation required')
             if found:
                 ccode = str(found["code"])
                 used_central_codes.add(ccode)
@@ -95,8 +103,9 @@ def reconcile_food_identities(
 
     # 2. Legacy international f_intl_* reconciliation
     for lid in sorted(k for k in legacy_by_id if k.startswith("f_intl_")):
-        target_code = VERIFIED_INTL_TO_CENTRAL_CODE.get(lid)
+        target_code = legacy_by_id[lid].get("central_source_code") or VERIFIED_INTL_TO_CENTRAL_CODE.get(lid)
         if target_code and target_code in central_by_code:
+            if target_code in used_central_codes: raise ValueError(f"Duplicate central mapping: {target_code}")
             used_central_codes.add(target_code)
             matched_intl.append((lid, target_code, "verified_intl_state_and_identity"))
             aliases[lid] = {

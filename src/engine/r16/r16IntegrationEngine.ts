@@ -26,6 +26,7 @@ import type {
 import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconciliation';
 import { buildR10FuturePhaseHandover } from '../r10/longitudinalFoundation';
 import type { WorkspaceStorageLike } from '../r91/prescriptionWorkspaceEngine';
+import { verifiedWrite, recoveryRequired, clearRecoveryRequired } from '../consolidated/verifiedStorage';
 import {
   buildPatientAppliedEvidenceVersions,
   loadLivingEvidenceRegistry,
@@ -95,7 +96,9 @@ export function loadR16PersistedState(
   const key = getR16StorageKey(patientId, effectiveVisitId);
   const raw = storage.getItem<R16PersistedState>(key);
   if (!raw) {
-    return { state: createEmptyR16State(patientId, effectiveVisitId), corrupted: false };
+    const state = createEmptyR16State(patientId, effectiveVisitId);
+    if (recoveryRequired(key)) return { state: { ...state, corrupted_recovery_required: true }, corrupted: true, corruptionReason: 'R16 missing after failed rollback.' };
+    return { state, corrupted: false };
   }
 
   const failCorrupted = (reason: string) => ({
@@ -108,6 +111,7 @@ export function loadR16PersistedState(
     corruptionReason: reason,
   });
 
+  if (recoveryRequired(key)) return failCorrupted('R16 storage recovery required after failed rollback.');
   if (
     typeof raw !== 'object' ||
     (raw.schema_version !== 1 && raw.schema_version !== 2) ||
@@ -138,6 +142,7 @@ export function loadR16PersistedState(
   }
 
   // Verify checksum for V2 records (and safely migrate V1 records without checksum)
+  if (raw.schema_version === 2 && !raw.integrity_checksum) return failCorrupted('R16 V2 integrity checksum missing.');
   if (raw.integrity_checksum) {
     const { integrity_checksum, storage_warning, corrupted_recovery_required, corrupted_reason, ...rest } = raw;
     void storage_warning;
@@ -214,6 +219,9 @@ export function saveR16PersistedState(
 
   const key = getR16StorageKey(state.patient_id, state.visit_id);
   const previousSnapshot = storage.getItem<R16PersistedState>(key);
+  if (recoveryRequired(key) || (previousSnapshot && loadR16PersistedState(state.patient_id, state.visit_id, storage).corrupted)) {
+    return { ok: false, state: { ...state, corrupted_recovery_required: true }, error: 'Existing R16 storage requires recovery; write rejected.' };
+  }
 
   // Stale-write protection if caller passed expectedUpdatedAt
   if (
@@ -282,39 +290,11 @@ export function saveR16PersistedState(
     integrity_checksum: computeR16PersistedStateChecksum(baseNext),
   };
 
-  const writeOk = storage.setItem(key, nextState);
-  if (!writeOk) {
-    if (previousSnapshot) storage.setItem(key, previousSnapshot);
-    return { ok: false, state: previousSnapshot || state, error: 'Failed to persist R16 state (storage quota or write failure); rolled back to prior snapshot.' };
-  }
-
-  const readBack = storage.getItem<R16PersistedState>(key);
-  const rollback = (errMsg: string) => {
-    let rollbackOk = false;
-    if (previousSnapshot) {
-      rollbackOk = storage.setItem(key, previousSnapshot);
-    } else {
-      storage.removeItem?.(key);
-      rollbackOk = true;
-    }
-    return {
-      ok: false,
-      state: previousSnapshot || state,
-      error: rollbackOk ? `${errMsg} Rolled back to previous verified state.` : `${errMsg} Rollback also failed — storage recovery required.`,
-    };
-  };
-
-  if (
-    !readBack ||
-    readBack.patient_id !== nextState.patient_id ||
-    readBack.visit_id !== nextState.visit_id ||
-    readBack.updated_at !== nextState.updated_at ||
-    readBack.integrity_checksum !== nextState.integrity_checksum
-  ) {
-    return rollback('Read-back verification failed for R16 safety intelligence state.');
-  }
-
-  return { ok: true, state: readBack, warning: storageWarning };
+  const write = verifiedWrite(storage, key, nextState);
+  if (!write.ok) return { ok: false, state: { ...(previousSnapshot || state), corrupted_recovery_required: !write.rollbackVerified }, error: write.rollbackVerified ? 'R16 write/read-back failed; previous content restored.' : 'R16 rollback failed; recovery required.' };
+  const verified = loadR16PersistedState(state.patient_id, state.visit_id, storage);
+  if (verified.corrupted) return { ok: false, state: verified.state, error: verified.corruptionReason || 'R16 post-write checksum invalid.' };
+  return { ok: true, state: verified.state, warning: storageWarning };
 }
 
 export function clearCorruptedR16StateWithAudit(
@@ -324,9 +304,10 @@ export function clearCorruptedR16StateWithAudit(
 ): { ok: boolean; state: R16PersistedState; error?: string } {
   const fresh = createEmptyR16State(patientId, visitId);
   const key = getR16StorageKey(patientId, visitId);
-  if (!storage.setItem(key, fresh)) {
-    return { ok: false, state: fresh, error: 'Unable to reset corrupted R16 storage.' };
-  }
+  const raw = storage.getItem(key);
+  if (raw !== null && !verifiedWrite(storage, `${key}::recovery_archive::${Date.now()}`, { patient_id: patientId, visit_id: visitId, archived_at: new Date().toISOString(), previous: raw }).ok) return { ok: false, state: fresh, error: 'Cannot archive previous R16 data; recovery aborted.' };
+  if (!verifiedWrite(storage, key, fresh).ok) return { ok: false, state: fresh, error: 'Unable to verify R16 recovery write.' };
+  clearRecoveryRequired(key);
   return { ok: true, state: fresh };
 }
 

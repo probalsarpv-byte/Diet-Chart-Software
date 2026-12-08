@@ -49,12 +49,20 @@ export interface R18FutureR19R20InputContract {
   disease_specific_observations?: string[];
   food_insecurity_risk?: 'none' | 'mild' | 'moderate' | 'severe' | 'unknown';
   adherence_barriers?: string[];
-  cooking_facilities?: 'full_kitchen' | 'limited_stove' | 'shared_hostel' | 'unknown';
+  cooking_facilities?: 'full_kitchen' | 'limited_stove' | 'shared_hostel' | 'no_kitchen' | 'unknown';
   work_environment?: string;
   household_food_availability_notes?: string;
   preparation_time_limit_minutes?: number | null;
   shared_decision_preferences?: string[];
   supplement_review_flags?: string[];
+  registry_version?: 'r1920.v1';
+  food_access_screen?: 'reported_barrier' | 'no_barrier_reported' | 'unknown';
+  preferred_candidate_profile?: 'clinical_priority' | 'budget_priority' | 'adherence_priority';
+  preferred_routine?: 'regular_daytime' | 'night_shift' | 'variable_schedule' | 'student' | 'older_adult';
+  assessment_source_id?: string;
+  active_specialties?: import('../engine/r1920/adaptiveIntelligence').SpecialtyId[];
+  practical_review_notes?: string[];
+  shared_decision_status?: 'yes' | 'no' | 'unknown' | 'declined';
 }
 
 export interface R18OptimizationContract {

@@ -578,7 +578,7 @@ export function buildClinicalDependencyGraph(params: {
       const bfs = collectDownstreamAffectedNodes(startNodes, allEdges);
       cyclePreventedCount += bfs.cyclePreventedCount;
       triggers.push({
-        trigger_id: `reassess_${changedDomain}_${snapshotSignature.context_fingerprint.slice(0, 8)}`,
+        trigger_id: `reassess_${changedDomain}_${snapshotSignature.context_fingerprint}`,
         changed_domain: changedDomain,
         change_summary_en: summaryEn,
         change_summary_bn: summaryBn,

@@ -937,6 +937,7 @@ export function prepareSandboxTransferToDraft(params: {
   }
 
   // E05.3: Tamper detection — never trust persisted classification or candidate without checksum verification
+  if (!session.integrity_checksum) return { ok: false, error: 'Sandbox checksum missing; re-run simulation.' };
   if (session.integrity_checksum) {
     const { integrity_checksum, transferred_to_draft_at, transferred_by, stale_reason, ...rest } = session;
     void transferred_to_draft_at;
