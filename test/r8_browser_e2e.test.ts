@@ -167,6 +167,11 @@ async function runR8BrowserE2E() {
     // Verify Initial RELEASED state in Patient Report
     await page.locator('[data-testid="nav-tab-report"]').first().click();
     await page.waitForTimeout(500);
+    const finalApproveInitial = page.locator('[data-testid="btn-approve-final-rx"]').first();
+    if (await finalApproveInitial.count()) {
+      await finalApproveInitial.click();
+      await page.waitForTimeout(700);
+    }
     await page.locator('[data-testid="btn-mode-patient"]').first().click();
     await page.waitForTimeout(450);
     const patientView = page.locator('[data-testid="patient-projection-view"]');
@@ -297,6 +302,11 @@ async function runR8BrowserE2E() {
     await page.waitForTimeout(300);
     assert((await page.locator('[data-testid="r8-clinician-report-provenance"]').count()) > 0, 'I5: ClinicianReportView renders R8 provenance');
 
+    const finalApproveReauth = page.locator('[data-testid="btn-approve-final-rx"]').first();
+    if (await finalApproveReauth.count()) {
+      await finalApproveReauth.click();
+      await page.waitForTimeout(700);
+    }
     await page.locator('[data-testid="btn-mode-patient"]').first().click();
     await page.waitForTimeout(450);
     assert((await patientView.locator('[data-testid="patient-release-approved-banner"]').count()) > 0, 'I5/I6: Reauthorized prescription reaches RELEASED state');

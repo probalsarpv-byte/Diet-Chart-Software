@@ -14,6 +14,7 @@ import { compileR18Constraints } from '../src/engine/r18/constraintCompiler';
 import { runPrecisionOptimization } from '../src/engine/r18/multiobjectiveOptimizer';
 import { validateOptimizationCandidateFeasibility } from '../src/engine/r18/feasibilityValidator';
 import { buildR18ContractWithFutureR19R20Inputs, prepareR18CandidateDraftApplication } from '../src/engine/r18/r18IntegrationEngine';
+import { validateReportReleaseEligibility } from '../src/engine/reports/dualReportEngine';
 
 const ALL_FOODS = foodsData as unknown as FoodItem[];
 
@@ -111,8 +112,8 @@ describe('SHUDDHO R18 — Precision Optimization Engine (U40–U42 & Safety Gate
     const ptCkd = makeBasePt({ selected_conditions: ['ckd_stage_1_3b', 't2d_ir'] });
     const r5: R5NutritionAdjustmentContract = {
       nutrient_constraints: { potassium_mg_max: 2000, phosphorus_mg_max: 800, sodium_mg_max: 2000, carbohydrate_consistency_required: true },
-      meal_carb_targets: {
-        lunch: { target_carbs_g: 45, max_carbs_g: 50, min_carbs_g: 25, priority_source: 'clinician' },
+      meal_carbohydrate_targets: {
+        lunch: { target_g: 45, max_g: 50, min_g: 25, target_carbs_g: 45, max_carbs_g: 50, min_carbs_g: 25, priority_source: 'clinician', provenance: 'clinician_approved' },
       },
     } as any;
     const r4Clean = markProtocolReviewedNotIndicated(generateAutomaticProtocolDraft(ptCkd), 'Dr. Rahman', ['supplements']);
@@ -394,6 +395,7 @@ describe('SHUDDHO R18 — Precision Optimization Engine (U40–U42 & Safety Gate
       expectedVisitId: 'vis_r18_1',
       expectedWorkspaceId: 'ws_auto',
       r4Protocol: r4Clean,
+      expectedContextFingerprint: cand.context_fingerprint,
       foods: ALL_FOODS,
     });
     assert.equal(validApply.ok, true);
@@ -411,16 +413,22 @@ describe('SHUDDHO R18 — Precision Optimization Engine (U40–U42 & Safety Gate
       removeItem: (k: string) => store.delete(k),
     };
     const approvedPlan = { ...validApply.draft_weekly_plan!, status: 'approved', is_approved: true };
+    const releaseEligibility = validateReportReleaseEligibility({
+      patient: pt,
+      plan: approvedPlan.days[0].meals,
+      weeklyDietPlan: approvedPlan as any,
+      r4Protocol: r4Clean,
+      expectedVisitId: 'vis_r18_1',
+    });
     const snap = recordFinalPrescriptionApprovalSnapshot({
       patient: pt,
       visitId: 'vis_r18_1',
-      workspaceId: 'ws_auto',
       weeklyDietPlan: approvedPlan as any,
       r4Protocol: r4Clean,
-      approvedBy: 'Dr. Rahman',
-      contextFingerprint: cand.context_fingerprint,
+      approvingClinician: { id: 'dr_r18_1', name: 'Dr. Rahman', role: 'clinician', license_number: 'TEST' },
+      releaseEligibility,
       storage: storage as any,
-    } as any);
+    });
     const snapBefore = JSON.stringify(snap);
     runPrecisionOptimization({ contract: contractWithR19, patient: pt, foods: ALL_FOODS });
     assert.equal(JSON.stringify(snap), snapBefore);

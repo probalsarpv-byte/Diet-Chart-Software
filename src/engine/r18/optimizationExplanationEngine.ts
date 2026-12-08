@@ -65,12 +65,16 @@ export function buildOverallOptimizationExplanation(params: {
   }
 
   if (overallFeasibility === 'no_solution_found_within_search_limits') {
+    const budgetCap = contract.budget_constraints.weekly_budget_bdt;
+    const budgetActions = budgetCap !== null
+      ? ['Weekly budget target (৳' + budgetCap + ') could not be evaluated before search timeout; review budget and search limits.']
+      : [];
     return {
       summaryEn:
         'Search iteration or time limit reached before finding a fully verified candidate. Timeout is NOT proof of mathematical infeasibility.',
       summaryBn:
         'নির্ধারিত সময় বা ধাপের সীমা শেষ হয়েছে; এর অর্থ এই নয় যে কোনো সমাধান অসম্ভব।',
-      actionsEn: ['Increase search iteration limit or simplify locked slot constraints.'],
+      actionsEn: ['Increase search iteration limit or simplify locked slot constraints.', ...budgetActions],
       actionsBn: ['সার্চ সীমা বাড়ান অথবা লক করা অংশ পর্যালোচনা করুন।'],
     };
   }

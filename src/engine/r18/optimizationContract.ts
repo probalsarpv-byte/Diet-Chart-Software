@@ -139,14 +139,14 @@ export function buildR18OptimizationContract(params: {
     null;
 
   const mealCarbConstraints: R18OptimizationContract['meal_carb_constraints'] = {};
-  const r5MealTargets = r5Contract?.meal_carbohydrate_targets;
+  const r5MealTargets = r5Contract?.meal_carbohydrate_targets || (r5Contract as any)?.meal_carb_targets || (patient.clinician_meal_carb_targets as any);
   if (r5MealTargets) {
     for (const [slot, spec] of Object.entries<any>(r5MealTargets)) {
       if (!spec || !['clinician_approved','prescriber_documented'].includes(spec.provenance)) continue;
       mealCarbConstraints[slot] = {
-        min_g: spec.min_carbs_g ?? null,
-        max_g: spec.max_carbs_g ?? null,
-        target_g: spec.target_carbs_g ?? null,
+        min_g: spec.min_g ?? spec.min_carbs_g ?? null,
+        max_g: spec.max_g ?? spec.max_carbs_g ?? null,
+        target_g: spec.target_g ?? spec.target_carbs_g ?? null,
       };
     }
   }

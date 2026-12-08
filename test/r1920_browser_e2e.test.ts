@@ -35,7 +35,13 @@ async function run(){
   await page.getByTestId('r1920-next-behaviour').click();await page.getByTestId('assessment-step-nav-step_labs').waitFor();
   await page.getByTestId('assessment-step-nav-step_behaviour').click();assert.equal(await page.getByTestId('r1920-question-r20_primary_barrier').locator('button').nth(0).getAttribute('aria-pressed'),'true');
   await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'Assessment mobile horizontal overflow');
-  await page.setViewportSize({width:1440,height:900});await page.getByTestId('nav-tab-conditions').click();await page.getByTestId('subtab-r1920-specialty-studio').click();await page.getByTestId('r1920-specialty-studio').waitFor();await page.getByTestId('r19-supplement-review').waitFor();
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByTestId('nav-tools-menu').click();
+  await page.getByTestId('nav-subtab-conditions').click();
+  await page.getByTestId('subtab-r1920-specialty-studio').waitFor();
+  await page.getByTestId('subtab-r1920-specialty-studio').click();
+  await page.getByTestId('r1920-specialty-studio').waitFor();
+  await page.getByTestId('r19-supplement-review').waitFor();
   assert.deepEqual(errors,[],'Browser runtime errors');console.log('R19/R20 browser smoke passed: adaptive branches, navigation, in-session answers, mobile layout, specialty and supplement review.');await context.close();
  }finally{await browser?.close();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 }
