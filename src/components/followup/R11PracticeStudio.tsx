@@ -1,0 +1,69 @@
+'use client';
+import React,{useState,useRef} from 'react';
+import {usePractice,getDhakaTodayDateString} from '@/context/PracticeContext';
+import {CHECKS,PRESETS,ROLES,actorValid,scopeValid,appointmentQueue,canSchedule,newTemplate,approveTemplate,reviseTemplate,retireTemplate,createTask,transitionTask,type Actor,type Scope,type Role,type CheckId,type Template,type Task} from '@/engine/r11/practiceWorkflow';
+
+const cls='px-3 py-2 rounded-lg border border-border text-xs font-semibold disabled:opacity-40';
+const field='w-full min-w-0 bg-background border border-border rounded-lg p-2 text-sm';
+const id=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const now=()=>new Date().toISOString();
+function roleLabel(role:Role,bn:boolean){return bn?({CLINICAL_DIRECTOR:'ক্লিনিক্যাল ডিরেক্টর',TREATING_NUTRITIONIST:'চিকিৎসার দায়িত্বপ্রাপ্ত পুষ্টিবিদ',ASSISTANT_DIETITIAN:'সহকারী ডায়েটিশিয়ান'}[role]):role.replace(/_/g,' ');}
+export function R11PracticeStudio(){
+ const p=usePractice(),bn=p.language==='bn';
+ const actor=p.authState==='AUTHORIZED'?p.currentClinician:null;
+ const visit=p.currentVisit;
+ const scope:Scope={organization_id:actor?.organization_id||'',patient_id:p.patient.id,visit_id:visit?.visit_id||visit?.id||''};
+ return <section data-testid="r11-practice-studio" className="space-y-5">
+  <header className="bg-card border border-border rounded-2xl p-5 space-y-2"><h2 className="text-lg font-bold">{bn?'ক্লিনিক্যাল প্র্যাকটিস ও টিম ওয়ার্কফ্লো (R11)':'Clinical Practice & Team Workflow (R11)'}</h2><p className="text-xs text-muted-foreground">{bn?'অপারেশনাল কাজের তালিকা, অনুমোদিত চেকলিস্ট ও ফলো-আপ ব্যবস্থাপনা। ক্লিনিক্যাল অনুমোদন নয়।':'Operational worklists, reviewed workflow checklists and follow-up management. Not clinical approval.'}</p></header>
+  {!actorValid(actor)||!scopeValid(scope,actor)||!visit||visit.patient_id!==scope.patient_id||visit.status==='cancelled'?<div data-testid="r11-blocked" className="bg-card border border-border rounded-xl p-4 text-sm">{bn?'সক্রিয় অনুমোদিত ক্লিনিশিয়ান ও সঠিক রোগী-ভিজিট নির্বাচন প্রয়োজন।':'An active authorized clinician and matching non-cancelled patient visit are required.'}</div>:<ActorStudio key={JSON.stringify([actor.organization_id,actor.id,actor.role])} actor={actor} scope={scope}/>}
+ </section>;
+}
+function ActorStudio({actor,scope}:{actor:Actor;scope:Scope}){
+ const [templates,setTemplates]=useState<Template[]>([]);
+ return <ScopedStudio key={JSON.stringify([scope.patient_id,scope.visit_id])} actor={actor} scope={scope} templates={templates} setTemplates={setTemplates}/>;
+}
+function ScopedStudio({actor,scope,templates,setTemplates}:{actor:Actor;scope:Scope;templates:Template[];setTemplates:React.Dispatch<React.SetStateAction<Template[]>>}){
+ const p=usePractice(),bn=p.language==='bn',today=getDhakaTodayDateString();
+ const tr=(en:string,b:string)=>bn?b:en;
+ const [tasks,setTasks]=useState<Task[]>([]);
+ const [selectedChecks,setSelectedChecks]=useState<CheckId[]>([]),[title,setTitle]=useState('');
+ const [due,setDue]=useState(today),[role,setRole]=useState<Role>(actor.role),[selectedTask,setSelectedTask]=useState<CheckId>('appointment_contact');
+ const [date,setDate]=useState(today),[time,setTime]=useState('11:00');
+ const [message,setMessage]=useState<{ok:boolean;text:string}|null>(null);
+ const scheduledSlot=useRef('');
+ const reviewer=actor.role!=='ASSISTANT_DIETITIAN';
+ const queue=appointmentQueue(p.followUpAppointments,scope.patient_id,today);
+ const visibleChecks=CHECKS.filter(c=>reviewer||c.assistant);
+ const approved=templates.filter(t=>t.status==='approved'&&!templates.some(n=>n.id===t.id&&n.version>t.version&&n.status!=='draft'));
+ const attempt=(fn:()=>void)=>{try{fn();setMessage({ok:true,text:tr('Workflow updated.','ওয়ার্কফ্লো আপডেট হয়েছে।')});}catch(e){setMessage({ok:false,text:e instanceof Error?e.message:String(e)});}};
+ const replaceTemplate=(t:Template)=>setTemplates(old=>old.map(x=>x.id===t.id&&x.version===t.version?t:x));
+ const addTasks=(ids:readonly CheckId[],template?:Template)=>{
+  const created=ids.map(c=>createTask(actor,scope,id(),c,role,due,today,now(),template));
+  setTasks(old=>[...old,...created]);
+ };
+ const schedule=()=>attempt(()=>{
+  const err=canSchedule(actor,scope,date,time,today,p.followUpAppointments);if(err)throw Error(tr(`Appointment cannot be created: ${err}`,`অ্যাপয়েন্টমেন্ট তৈরি করা যায়নি: ${err}`));
+  const slot=`${date} ${time}`;if(scheduledSlot.current===slot)throw Error(tr('This slot was already submitted.','এই সময়টি ইতোমধ্যে জমা দেওয়া হয়েছে।'));
+  scheduledSlot.current=slot;
+  const result=p.scheduleFollowUp({patient_id:scope.patient_id,related_visit_id:scope.visit_id,scheduled_date:date,scheduled_time:time,reason_en:'Routine follow-up',reason_bn:'নিয়মিত ফলো-আপ',appointment_type:'routine_followup',timezone:'Asia/Dhaka'});
+  if(!result){scheduledSlot.current='';throw Error(tr('Existing appointment service refused the save.','বিদ্যমান অ্যাপয়েন্টমেন্ট সার্ভিস সংরক্ষণ করেনি।'));}
+ });
+ return <div className="space-y-5" data-testid="r11-active">
+  <div className="border border-amber-500/40 bg-amber-500/5 rounded-xl p-3 text-xs space-y-1"><p className="font-semibold">{tr('Session workspace — not a shared team database','সেশন ওয়ার্কস্পেস — শেয়ার করা টিম ডাটাবেজ নয়')}</p><p>{tr('Generic templates remain in this mounted clinician session; tasks are cleared on visit change. Changing user or leaving this workspace clears both. Role handoffs are proposals only; no messages, assignments or clinical approvals are sent. Only appointments use the existing persistent service.','সাধারণ টেমপ্লেট বর্তমান ক্লিনিশিয়ান সেশনে থাকে; ভিজিট বদলালে টাস্ক মুছে যাবে। ইউজার বা ওয়ার্কস্পেস বদলালে উভয়ই মুছে যাবে। অন্য রোলের হ্যান্ডঅফ শুধু প্রস্তাব; বার্তা, অ্যাসাইনমেন্ট বা ক্লিনিক্যাল অনুমোদন পাঠানো হয় না। শুধু অ্যাপয়েন্টমেন্ট বিদ্যমান সংরক্ষণ ব্যবস্থা ব্যবহার করে।')}</p><p>{roleLabel(actor.role,bn)}</p></div>
+  {message&&<p role="status" data-testid="r11-feedback" className={`text-sm break-words ${message.ok?'text-emerald-600':'text-red-600'}`}>{message.text}</p>}
+  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{([{name:tr('Upcoming','আসন্ন'),rows:queue.upcoming},{name:tr('Due today','আজকের'),rows:queue.due},{name:tr('Overdue','বিলম্বিত'),rows:queue.overdue}]).map((g,i)=><div key={i} className="bg-card border border-border rounded-xl p-4 min-w-0"><p className="text-xs text-muted-foreground">{g.name}</p><p className="text-2xl font-bold" data-testid={`r11-queue-${i}`}>{g.rows.length}</p>{g.rows.slice(0,5).map(a=><p key={a.appointment_id} className="text-xs mt-2 break-words">{a.scheduled_date} · {a.scheduled_time||tr('Time unknown','সময় অজানা')}</p>)}</div>)}</div>
+  {!!queue.invalid&&<p className="text-xs text-amber-600">{queue.invalid} {tr('invalid or duplicate appointment records excluded; reconcile in existing schedule.','অবৈধ বা পুনরাবৃত্ত অ্যাপয়েন্টমেন্ট বাদ দেওয়া হয়েছে; শিডিউলে যাচাই করুন।')}</p>}
+  <article className="bg-card border border-border rounded-xl p-4 space-y-3"><h3 className="font-bold">{tr('Schedule follow-up','ফলো-আপ শিডিউল')}</h3><p className="text-xs text-muted-foreground">{tr('Asia/Dhaka. Checks current-patient duplicate slots only, not whole-clinic availability.','এশিয়া/ঢাকা। শুধু বর্তমান রোগীর একই সময়ের অ্যাপয়েন্টমেন্ট যাচাই করে, পুরো ক্লিনিকের নয়।')}</p><div className="grid grid-cols-1 sm:grid-cols-2 gap-2"><label className="text-xs">{tr('Date','তারিখ')}<input data-testid="r11-date" className={field} type="date" min={today} value={date} onChange={e=>setDate(e.target.value)}/></label><label className="text-xs">{tr('Time','সময়')}<input className={field} type="time" value={time} onChange={e=>setTime(e.target.value)}/></label></div><button type="button" className={cls} onClick={schedule} data-testid="r11-schedule">{tr('Save routine follow-up','ফলো-আপ সংরক্ষণ')}</button><button type="button" className={`${cls} ml-2`} onClick={()=>p.setActiveTab('dashboard')}>{tr('Existing practice dashboard','বিদ্যমান প্র্যাকটিস ড্যাশবোর্ড')}</button></article>
+  <article className="bg-card border border-border rounded-xl p-4 space-y-3"><h3 className="font-bold">{tr('Workflow checklist templates','ওয়ার্কফ্লো চেকলিস্ট টেমপ্লেট')}</h3><p className="text-xs text-muted-foreground">{tr('Operational checklists only. Never enter patient names or clinical values. Approval covers checklist structure, not therapy.','শুধু অপারেশনাল চেকলিস্ট। রোগীর নাম বা ক্লিনিক্যাল মান লিখবেন না। অনুমোদন কেবল চেকলিস্ট কাঠামোর জন্য।')}</p>
+  <div className="flex flex-wrap gap-2">{PRESETS.map(t=><button key={t.id} type="button" data-testid={`r11-preset-${t.id}`} className={cls} onClick={()=>{setTitle(t[bn?'bn':'en']);setSelectedChecks(t.checks.filter(c=>visibleChecks.some(v=>v.id===c)));}}>{t[bn?'bn':'en']}</button>)}</div>
+  <label className="text-xs">{tr('Generic workflow title','সাধারণ ওয়ার্কফ্লো শিরোনাম')}<input className={field} maxLength={80} value={title} onChange={e=>setTitle(e.target.value)} data-testid="r11-template-title"/></label>
+  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{visibleChecks.map(c=><label key={c.id} className="flex items-start gap-2 text-xs"><input type="checkbox" checked={selectedChecks.includes(c.id)} onChange={e=>setSelectedChecks(old=>e.target.checked?[...old,c.id]:old.filter(x=>x!==c.id))}/>{c[bn?'bn':'en']}</label>)}</div>
+  <button className={cls} type="button" data-testid="r11-create-template" disabled={!title.trim()||!selectedChecks.length} onClick={()=>attempt(()=>{const t=newTemplate(actor,id(),title,selectedChecks,now());setTemplates(old=>[...old,t]);setTitle('');setSelectedChecks([]);})}>{tr('Create draft template','খসড়া টেমপ্লেট তৈরি')}</button>
+  {templates.map(t=><div className="border border-border rounded-xl p-3 space-y-2 break-words" key={`${t.id}:${t.version}`} data-testid={`r11-template-${t.status}`}><div className="flex flex-wrap gap-2 items-center"><span className="text-sm font-semibold">{t.title} · v{t.version}</span><span className="text-xs text-muted-foreground">{t.status}</span></div><ul className="list-disc pl-5 text-xs">{t.checks.map(c=><li key={c}>{CHECKS.find(x=>x.id===c)?.[bn?'bn':'en']}</li>)}</ul><div className="flex flex-wrap gap-2">{reviewer&&t.status==='draft'&&<button type="button" className={cls} data-testid="r11-approve-template" onClick={()=>attempt(()=>replaceTemplate(approveTemplate(t,actor,now())))}>{tr('Approve checklist','চেকলিস্ট অনুমোদন')}</button>}{reviewer&&t.status==='approved'&&<><button type="button" className={cls} disabled={!selectedChecks.length||templates.some(x=>x.id===t.id&&x.version>t.version)} onClick={()=>attempt(()=>{const v=reviseTemplate(t,actor,selectedChecks,now());setTemplates(old=>[...old,v]);})}>{tr('New version from selected checks','নির্বাচিত চেক থেকে নতুন ভার্সন')}</button><button type="button" className={cls} onClick={()=>attempt(()=>replaceTemplate(retireTemplate(t,actor,now())))}>{tr('Retire','অবসর দিন')}</button></>}</div></div>)}
+  </article>
+  <article className="bg-card border border-border rounded-xl p-4 space-y-3"><h3 className="font-bold">{tr('Task board & role handoff draft','টাস্ক বোর্ড ও রোল হ্যান্ডঅফ খসড়া')}</h3><div className="grid grid-cols-1 sm:grid-cols-2 gap-2"><label className="text-xs">{tr('Due date','সময়সীমা')}<input className={field} type="date" min={today} value={due} onChange={e=>setDue(e.target.value)}/></label><label className="text-xs">{tr('Role','রোল')}<select className={field} value={role} onChange={e=>setRole(e.target.value as Role)}>{(reviewer?ROLES:[actor.role]).map(r=><option value={r} key={r}>{roleLabel(r,bn)}</option>)}</select></label></div><label className="text-xs">{tr('Task','টাস্ক')}<select className={field} value={selectedTask} onChange={e=>setSelectedTask(e.target.value as CheckId)}>{visibleChecks.map(c=><option key={c.id} value={c.id}>{c[bn?'bn':'en']}</option>)}</select></label><button type="button" className={cls} data-testid="r11-add-task" onClick={()=>attempt(()=>addTasks([selectedTask]))}>{tr('Add task / handoff draft','টাস্ক / হ্যান্ডঅফ খসড়া যোগ')}</button>
+  {approved.length>0&&<div className="flex flex-wrap gap-2">{approved.map(t=><button key={`${t.id}:${t.version}`} type="button" className={cls} data-testid="r11-use-template" onClick={()=>attempt(()=>addTasks(t.checks,t))}>{tr('Use','ব্যবহার')} {t.title} v{t.version}</button>)}</div>}
+  <div className="space-y-2">{tasks.map(t=><div key={t.id} className="rounded-xl border border-border p-3 space-y-2 text-xs break-words" data-testid="r11-task"><p className="font-semibold">{CHECKS.find(c=>c.id===t.check)?.[bn?'bn':'en']}</p><p>{roleLabel(t.assignee_role,bn)} · {t.due_date} · <span data-testid="r11-task-state">{t.state}</span>{!t.assignee_id&&` · ${tr('Unassigned handoff proposal','অনির্ধারিত হ্যান্ডঅফ প্রস্তাব')}`}</p><div className="flex flex-wrap gap-2">{t.assignee_id===actor.id&&t.state==='open'&&<button type="button" data-testid="r11-start" className={cls} onClick={()=>attempt(()=>{const n=transitionTask(t,actor,scope,'started',now());setTasks(old=>old.map(x=>x.id===n.id?n:x));})}>{tr('Start','শুরু')}</button>}{t.assignee_id===actor.id&&t.state==='in_progress'&&<button type="button" data-testid="r11-complete" className={cls} onClick={()=>attempt(()=>{const n=transitionTask(t,actor,scope,'completed',now());setTasks(old=>old.map(x=>x.id===n.id?n:x));})}>{tr('Mark task done','টাস্ক সম্পন্ন')}</button>}{!['done','cancelled'].includes(t.state)&&<button type="button" className={cls} onClick={()=>attempt(()=>{const n=transitionTask(t,actor,scope,'cancelled',now());setTasks(old=>old.map(x=>x.id===n.id?n:x));})}>{tr('Cancel task','টাস্ক বাতিল')}</button>}</div><details><summary>{tr('Session history','সেশনের ইতিহাস')}</summary>{t.history.map((h,i)=><p key={i}>{h.action} · {h.at}</p>)}</details></div>)}</div>
+  </article>
+ </div>;
+}

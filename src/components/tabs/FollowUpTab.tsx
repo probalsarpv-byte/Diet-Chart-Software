@@ -30,8 +30,9 @@ import {
 import { FollowUpAppointment, LongitudinalVisit, AppointmentStatus, QuantitativeChange } from '@/types';
 import { ComparativeProgressReportView } from '@/components/reports/ComparativeProgressReportView';
 import { R10LongitudinalStudio } from '@/components/followup/R10LongitudinalStudio';
+import { R11PracticeStudio } from '@/components/followup/R11PracticeStudio';
 
-type FollowUpSubTab = 'schedule' | 'phases_progress' | 'comparison_workspace' | 'progress_reports' | 'r10_longitudinal_studio';
+type FollowUpSubTab = 'schedule' | 'phases_progress' | 'comparison_workspace' | 'progress_reports' | 'r10_longitudinal_studio' | 'r11_practice_studio';
 
 export const FollowUpTab: React.FC = () => {
   const {
@@ -392,6 +393,9 @@ export const FollowUpTab: React.FC = () => {
         >
           <Sparkles className="h-4 w-4" />
           <span>{bn ? '৫. লঙ্গিটিউডিনাল ইন্টেলিজেন্স (U15–U22)' : '5. Longitudinal Studio (U15–U22)'}</span>
+        </button>
+        <button type="button" data-testid="subtab-r11-practice" onClick={() => setActiveSubTab('r11_practice_studio')} className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${activeSubTab === 'r11_practice_studio' ? 'bg-primary text-primary-foreground shadow-subtle' : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'}`}>
+          {bn ? '৬. প্র্যাকটিস ও টিম ওয়ার্কফ্লো (R11)' : '6. Practice & Team Workflow (R11)'}
         </button>
       </div>
 
@@ -1200,6 +1204,7 @@ export const FollowUpTab: React.FC = () => {
 
       {/* ── SUB-TAB 5: R10 Longitudinal Nutrition Intelligence Studio ─── */}
       {activeSubTab === 'r10_longitudinal_studio' && <R10LongitudinalStudio />}
+      {activeSubTab === 'r11_practice_studio' && <R11PracticeStudio />}
 
       {/* ── Modal: Schedule Follow-Up Appointment ──────────────────── */}
       {showScheduleModal && (
