@@ -30,6 +30,10 @@ export function compileR18Constraints(params: {
   const legacyBounds = r5Contract?.nutrient_constraints;
   if (legacyBounds?.carbohydrate_g_max != null && !['clinician_approved','prescriber_documented'].includes(legacyBounds.carbohydrate_g_max_provenance || '') && legacyBounds.carbohydrate_consistency_required) missingAuth.push('carbohydrate_max_authorization_requires_review');
   if (legacyBounds?.protein_g_per_kg != null && (patient.selected_conditions || []).some(c=>/ckd|renal/i.test(c)) && !['clinician_approved','prescriber_documented'].includes(legacyBounds.protein_g_per_kg_max_provenance || '')) missingAuth.push('renal_protein_target_vs_ceiling_review');
+  if (legacyBounds?.potassium_mg_max != null && !['clinician_approved','prescriber_documented'].includes(legacyBounds.potassium_mg_max_provenance || '')) missingAuth.push('potassium_max_authorization_requires_review');
+  if (legacyBounds?.phosphorus_mg_max != null && !['clinician_approved','prescriber_documented'].includes(legacyBounds.phosphorus_mg_max_provenance || '')) missingAuth.push('phosphorus_max_authorization_requires_review');
+  if (legacyBounds?.sodium_mg_max != null && !['clinician_approved','prescriber_documented'].includes(legacyBounds.sodium_mg_max_provenance || '')) missingAuth.push('sodium_max_authorization_requires_review');
+  if (legacyBounds?.fluid_ml_max != null && !['clinician_approved','prescriber_documented'].includes(legacyBounds.fluid_ml_max_provenance || '')) missingAuth.push('fluid_max_authorization_requires_review');
   const preSearchInfeasibilities: R18HardConstraintViolation[] = [];
 
   // Feeding route block

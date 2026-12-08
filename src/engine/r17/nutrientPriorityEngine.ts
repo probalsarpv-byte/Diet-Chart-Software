@@ -18,6 +18,7 @@ import type {
 import { evaluateR7LaboratoryIntelligence } from '../r7/biomarkerIntelligence';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
 import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconciliation';
+import { resolveExplicitNutrientAuthorization } from '../ca01/clinicalEvidenceAuthority';
 
 function extractWeeklyDailyAvg(
   uncertaintyAssessment: R16UncertaintyAssessment | null | undefined,
@@ -188,7 +189,9 @@ export function evaluateNutrientPriorities(params: {
   );
 
   // 2. Potassium
-  const authK = validNum(r5Contract?.nutrient_constraints?.potassium_mg_max);
+  const authK = resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'potassium' }).is_explicit
+    ? resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'potassium' }).value
+    : null;
   const kIntake = extractWeeklyDailyAvg(uncertaintyAssessment, 'potassium');
   const serumK = obs.potassium?.normalized_value ?? patient.labs?.potassium ?? null;
   records.push(
@@ -234,7 +237,9 @@ export function evaluateNutrientPriorities(params: {
   );
 
   // 3. Phosphorus
-  const authP = validNum(r5Contract?.nutrient_constraints?.phosphorus_mg_max);
+  const authP = resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'phosphorus' }).is_explicit
+    ? resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'phosphorus' }).value
+    : null;
   const pIntake = extractWeeklyDailyAvg(uncertaintyAssessment, 'phosphorus');
   records.push(
     applyOverrideIfAllowed({
@@ -261,7 +266,9 @@ export function evaluateNutrientPriorities(params: {
   );
 
   // 4. Sodium & Fluid
-  const authNa = validNum(r5Contract?.nutrient_constraints?.sodium_mg_max);
+  const authNa = resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'sodium' }).is_explicit
+    ? resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'sodium' }).value
+    : null;
   const naIntake = extractWeeklyDailyAvg(uncertaintyAssessment, 'sodium');
   records.push(
     applyOverrideIfAllowed({

@@ -114,8 +114,15 @@ export function buildR5NutritionAdjustmentContract(options: {
   }
 
   let potassiumLimit: number | undefined = undefined;
+  let potassiumLimitProvenance: R5NutritionAdjustmentContract['nutrient_constraints']['potassium_mg_max_provenance'] = undefined;
+  let potassiumLimitAuthorizedBy: string | undefined = undefined;
+  let potassiumLimitAuthorizedAt: string | undefined = undefined;
   let proteinGPerKg: number | undefined = undefined;
   let sodiumLimit: number | undefined = undefined;
+  let sodiumLimitProvenance: R5NutritionAdjustmentContract['nutrient_constraints']['sodium_mg_max_provenance'] = undefined;
+  let sodiumLimitAuthorizedBy: string | undefined = undefined;
+  let sodiumLimitAuthorizedAt: string | undefined = undefined;
+  let phosphorusLimitProvenance: R5NutritionAdjustmentContract['nutrient_constraints']['phosphorus_mg_max_provenance'] = undefined;
 
   const labsAny = (patient.labs || {}) as Record<string, any>;
 
@@ -245,21 +252,39 @@ export function buildR5NutritionAdjustmentContract(options: {
   const patientPrescriptions = (patient as any).prescriptions;
   if (patientPrescriptions?.potassium?.limit_mg) {
     potassiumLimit = patientPrescriptions.potassium.limit_mg;
+    const kRecord = patientPrescriptions.potassium;
+    const kAuthorizationExplicit =
+      kRecord.authorization_status === 'clinician_approved' ||
+      kRecord.authorization_status === 'prescriber_documented' ||
+      kRecord.provenance === 'clinician_approved' ||
+      kRecord.provenance === 'prescriber_documented';
+    if (kAuthorizationExplicit) {
+      potassiumLimitProvenance =
+        kRecord.authorization_status === 'prescriber_documented' || kRecord.provenance === 'prescriber_documented'
+          ? 'prescriber_documented'
+          : 'clinician_approved';
+      potassiumLimitAuthorizedBy = kRecord.authorized_by || kRecord.clinician_id;
+      potassiumLimitAuthorizedAt = kRecord.authorized_at || kRecord.timestamp;
+    }
     clinicalReviewFlags.push({
       parameter: 'potassium',
-      flag: 'CLINICIAN_APPROVED_TARGET',
-      rationale_en: `Clinician documented potassium ceiling of ${potassiumLimit} mg/day approved.`,
-      rationale_bn: `চিকিৎসক কর্তৃক অনুমোদিত পটাশিয়াম সিলিং ${potassiumLimit} মিগ্রা/দিন।`,
-      evidence_status: 'CLINICIAN_VERIFIED'
+      flag: kAuthorizationExplicit ? 'CLINICIAN_APPROVED_TARGET' : 'CLINICAL_REVIEW_REQUIRED',
+      rationale_en: kAuthorizationExplicit
+        ? `Clinician documented potassium ceiling of ${potassiumLimit} mg/day approved.`
+        : `Legacy numeric potassium ceiling ${potassiumLimit} mg/day is missing explicit clinician authorization provenance and requires reconciliation.`,
+      rationale_bn: kAuthorizationExplicit
+        ? `চিকিৎসক কর্তৃক অনুমোদিত পটাশিয়াম সিলিং ${potassiumLimit} মিগ্রা/দিন।`
+        : `সাংস্করণহীন সংখ্যাসূচক পটাশিয়াম সীমা ${potassiumLimit} মিগ্রা/দিন; চিকিৎসকের স্পষ্ট অনুমোদন লাগবে।`,
+      evidence_status: kAuthorizationExplicit ? 'CLINICIAN_VERIFIED' : 'CLINICAL_REVIEW_REQUIRED'
     });
     adjustmentCandidates.push({
       id: 'adj_potassium_prescribed',
       triggering_source: 'Clinician Documented Prescription',
       clinical_rationale: 'Prescribed potassium target',
       relevant_functional_systems: ['renal_electrolyte'],
-      evidence_status: 'CLINICIAN_VERIFIED',
+      evidence_status: kAuthorizationExplicit ? 'CLINICIAN_VERIFIED' : 'CLINICAL_REVIEW_REQUIRED',
       proposed_adjustment: `Enforce ${potassiumLimit} mg/day dietary potassium limit`,
-      clinician_review_required: false,
+      clinician_review_required: !kAuthorizationExplicit,
       affected_diet_components: ['high_potassium_foods']
     });
   } else if (serumK !== undefined && serumK >= 5.0 && serumK < 6.0) {
@@ -415,21 +440,39 @@ export function buildR5NutritionAdjustmentContract(options: {
     Boolean((patient.clinical_safety as any)?.sodium_restriction?.is_restricted);
   if (patientPrescriptions?.sodium?.limit_mg) {
     sodiumLimit = patientPrescriptions.sodium.limit_mg;
+    const naRecord = patientPrescriptions.sodium;
+    const naAuthorizationExplicit =
+      naRecord.authorization_status === 'clinician_approved' ||
+      naRecord.authorization_status === 'prescriber_documented' ||
+      naRecord.provenance === 'clinician_approved' ||
+      naRecord.provenance === 'prescriber_documented';
+    if (naAuthorizationExplicit) {
+      sodiumLimitProvenance =
+        naRecord.authorization_status === 'prescriber_documented' || naRecord.provenance === 'prescriber_documented'
+          ? 'prescriber_documented'
+          : 'clinician_approved';
+      sodiumLimitAuthorizedBy = naRecord.authorized_by || naRecord.clinician_id;
+      sodiumLimitAuthorizedAt = naRecord.authorized_at || naRecord.timestamp;
+    }
     clinicalReviewFlags.push({
       parameter: 'sodium',
-      flag: 'CLINICIAN_APPROVED_TARGET',
-      rationale_en: `Clinician approved sodium ceiling of ${sodiumLimit} mg/day.`,
-      rationale_bn: `চিকিৎসক কর্তৃক অনুমোদিত সোডিয়াম সীমা ${sodiumLimit} মিগ্রা/দিন।`,
-      evidence_status: 'CLINICIAN_VERIFIED'
+      flag: naAuthorizationExplicit ? 'CLINICIAN_APPROVED_TARGET' : 'CLINICAL_REVIEW_REQUIRED',
+      rationale_en: naAuthorizationExplicit
+        ? `Clinician approved sodium ceiling of ${sodiumLimit} mg/day.`
+        : `Legacy numeric sodium ceiling ${sodiumLimit} mg/day is missing explicit authorization provenance and requires reconciliation.`,
+      rationale_bn: naAuthorizationExplicit
+        ? `চিকিৎসক কর্তৃক অনুমোদিত সোডিয়াম সীমা ${sodiumLimit} মিগ্রা/দিন।`
+        : `সংখ্যাসূচক সোডিয়াম সীমা ${sodiumLimit} মিগ্রা/দিন; স্পষ্ট অনুমোদন যাচাই আবশ্যক।`,
+      evidence_status: naAuthorizationExplicit ? 'CLINICIAN_VERIFIED' : 'CLINICAL_REVIEW_REQUIRED'
     });
     adjustmentCandidates.push({
       id: 'adj_sodium_prescribed',
       triggering_source: 'Clinician Documented Prescription',
       clinical_rationale: 'Prescribed sodium target',
       relevant_functional_systems: ['cardiovascular', 'renal_electrolyte'],
-      evidence_status: 'CLINICIAN_VERIFIED',
+      evidence_status: naAuthorizationExplicit ? 'CLINICIAN_VERIFIED' : 'CLINICAL_REVIEW_REQUIRED',
       proposed_adjustment: `Enforce ${sodiumLimit} mg/day sodium ceiling`,
-      clinician_review_required: false,
+      clinician_review_required: !naAuthorizationExplicit,
       affected_diet_components: ['sodium_salt']
     });
   } else if (hasSodiumRestrictedDiagnosis) {
@@ -568,17 +611,50 @@ export function buildR5NutritionAdjustmentContract(options: {
       };
     }
   }
-  const fluidLimit = patient.fluid_prescription?.total_fluid_limit_ml || patient.clinical_safety?.fluid_restriction?.limit_ml;
+  const fluidPrescriptionRecord = (patient as any).fluid_prescription?.authorization || (patient as any).prescriptions?.fluid;
+  const fluidLimit =
+    fluidPrescriptionRecord?.authorization_status === 'clinician_approved' ||
+    fluidPrescriptionRecord?.authorization_status === 'prescriber_documented' ||
+    fluidPrescriptionRecord?.provenance === 'clinician_approved' ||
+    fluidPrescriptionRecord?.provenance === 'prescriber_documented'
+      ? (patient.fluid_prescription?.total_fluid_limit_ml || fluidPrescriptionRecord.limit_ml)
+      : undefined;
+  const fluidLimitProvenance =
+    fluidPrescriptionRecord?.authorization_status === 'clinician_approved' ||
+    fluidPrescriptionRecord?.provenance === 'clinician_approved'
+      ? 'clinician_approved'
+      : fluidPrescriptionRecord?.authorization_status === 'prescriber_documented' ||
+          fluidPrescriptionRecord?.provenance === 'prescriber_documented'
+        ? 'prescriber_documented'
+        : undefined;
+  const fluidLimitAuthorizedBy = fluidPrescriptionRecord?.authorized_by || fluidPrescriptionRecord?.clinician_id;
+  const fluidLimitAuthorizedAt = fluidPrescriptionRecord?.authorized_at || fluidPrescriptionRecord?.timestamp;
   const phosEval = classifyMarkerState(r7LabSummary.observations.phosphorus, labsAny.phosphorus ?? labsAny.serum_phosphorus);
   const serumP = phosEval.value;
   const phosphorusLimit = patientPrescriptions?.phosphorus?.limit_mg;
   if (phosphorusLimit) {
+    const pRecord = patientPrescriptions.phosphorus;
+    const pAuthorizationExplicit =
+      pRecord.authorization_status === 'clinician_approved' ||
+      pRecord.authorization_status === 'prescriber_documented' ||
+      pRecord.provenance === 'clinician_approved' ||
+      pRecord.provenance === 'prescriber_documented';
+    if (pAuthorizationExplicit) {
+      phosphorusLimitProvenance =
+        pRecord.authorization_status === 'prescriber_documented' || pRecord.provenance === 'prescriber_documented'
+          ? 'prescriber_documented'
+          : 'clinician_approved';
+    }
     clinicalReviewFlags.push({
       parameter: 'phosphorus',
-      flag: 'CLINICIAN_APPROVED_TARGET',
-      rationale_en: `Clinician approved phosphorus ceiling of ${phosphorusLimit} mg/day.`,
-      rationale_bn: `চিকিৎসক কর্তৃক অনুমোদিত ফসফরাস সীমা ${phosphorusLimit} মিগ্রা/দিন।`,
-      evidence_status: 'CLINICIAN_VERIFIED'
+      flag: pAuthorizationExplicit ? 'CLINICIAN_APPROVED_TARGET' : 'CLINICAL_REVIEW_REQUIRED',
+      rationale_en: pAuthorizationExplicit
+        ? `Clinician approved phosphorus ceiling of ${phosphorusLimit} mg/day.`
+        : `Legacy numeric phosphorus ceiling ${phosphorusLimit} mg/day is missing explicit authorization provenance and requires reconciliation.`,
+      rationale_bn: pAuthorizationExplicit
+        ? `চিকিৎসক কর্তৃক অনুমোদিত ফসফরাস সীমা ${phosphorusLimit} মিগ্রা/দিন।`
+        : `সংখ্যাসূচক ফসফরাস সীমা ${phosphorusLimit} মিগ্রা/দিন; স্পষ্ট অনুমোদন যাচাই আবশ্যক।`,
+      evidence_status: pAuthorizationExplicit ? 'CLINICIAN_VERIFIED' : 'CLINICAL_REVIEW_REQUIRED'
     });
   } else if (isCKDNonDialysis && ((effectiveEgfr !== undefined && effectiveEgfr < 45) || (serumP !== undefined && serumP > 4.5))) {
     clinicalReviewFlags.push({
@@ -773,10 +849,20 @@ export function buildR5NutritionAdjustmentContract(options: {
     clinical_pathway_ids: pathwayIds,
     nutrient_constraints: {
       potassium_mg_max: potassiumLimit,
+      potassium_mg_max_provenance: potassiumLimitProvenance,
+      potassium_mg_max_authorized_by: potassiumLimitAuthorizedBy,
+      potassium_mg_max_authorized_at: potassiumLimitAuthorizedAt,
       sodium_mg_max: sodiumLimit,
+      sodium_mg_max_provenance: sodiumLimitProvenance,
+      sodium_mg_max_authorized_by: sodiumLimitAuthorizedBy,
+      sodium_mg_max_authorized_at: sodiumLimitAuthorizedAt,
       phosphorus_mg_max: phosphorusLimit,
+      phosphorus_mg_max_provenance: phosphorusLimitProvenance,
       protein_g_per_kg: proteinGPerKg,
       fluid_ml_max: fluidLimit,
+      fluid_ml_max_provenance: fluidLimitProvenance,
+      fluid_ml_max_authorized_by: fluidLimitAuthorizedBy,
+      fluid_ml_max_authorized_at: fluidLimitAuthorizedAt,
       carbohydrate_g_max: dailyChoBase,
       carbohydrate_consistency_required:
         insulin.regimen_context.active || diabetesRisk.meal_carbohydrate_consistency_required

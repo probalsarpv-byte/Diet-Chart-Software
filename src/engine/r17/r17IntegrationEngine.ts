@@ -36,6 +36,7 @@ import { buildClinicalConflictMap } from './clinicalConflictMap';
 import { evaluateNutrientPriorities } from './nutrientPriorityEngine';
 import { evaluateNutrientInteractions } from './nutrientInteractionEngine';
 import { evaluateFoodMatrixProfile, evaluateWeeklyPlanFoodMatrix } from './foodMatrixEngine';
+import { resolveExplicitNutrientAuthorization } from '../ca01/clinicalEvidenceAuthority';
 
 export interface StorageLike {
   getItem: <T = any>(key: string) => T | null;
@@ -293,16 +294,19 @@ export function buildR17IntegratedNutritionContract(params: {
     r5Contract?.nutrient_constraints?.protein_g_per_kg != null && patient.weight_kg > 0
       ? Math.round(r5Contract.nutrient_constraints.protein_g_per_kg * patient.weight_kg * 10) / 10
       : null;
+  const potassiumAuth = resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'potassium' });
+  const phosphorusAuth = resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'phosphorus' });
+  const sodiumAuth = resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'sodium' });
+  const fluidAuth = resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'fluid' });
+  const explicitFluidValue = fluidAuth.is_explicit
+    ? fluidAuth.value
+    : (r5Contract?.nutrient_constraints?.fluid_ml_max ?? patient.fluid_prescription?.total_fluid_limit_ml) ?? null;
+
   const explicitlyAuthorized: Record<string, R18TargetSpec> = {
-    potassium_max_mg: makeSpec(r5Contract?.nutrient_constraints?.potassium_mg_max, 'mg/day', 'clinician_authorized', 'day'),
-    phosphorus_max_mg: makeSpec(r5Contract?.nutrient_constraints?.phosphorus_mg_max, 'mg/day', 'clinician_authorized', 'day'),
-    sodium_max_mg: makeSpec(r5Contract?.nutrient_constraints?.sodium_mg_max, 'mg/day', 'clinician_authorized', 'day'),
-    fluid_max_ml: makeSpec(
-      r5Contract?.nutrient_constraints?.fluid_ml_max ?? patient.fluid_prescription?.total_fluid_limit_ml,
-      'mL/day',
-      'clinician_authorized',
-      'day'
-    ),
+    potassium_max_mg: makeSpec(potassiumAuth.is_explicit ? potassiumAuth.value : null, 'mg/day', potassiumAuth.is_explicit ? 'clinician_authorized' : 'missing_unresolved', 'day'),
+    phosphorus_max_mg: makeSpec(phosphorusAuth.is_explicit ? phosphorusAuth.value : null, 'mg/day', phosphorusAuth.is_explicit ? 'clinician_authorized' : 'missing_unresolved', 'day'),
+    sodium_max_mg: makeSpec(sodiumAuth.is_explicit ? sodiumAuth.value : null, 'mg/day', sodiumAuth.is_explicit ? 'clinician_authorized' : 'missing_unresolved', 'day'),
+    fluid_max_ml: makeSpec(fluidAuth.is_explicit ? explicitFluidValue : null, 'mL/day', fluidAuth.is_explicit ? 'clinician_authorized' : 'missing_unresolved', 'day'),
     protein_max_g: makeSpec(isRenalSelected && ['clinician_approved','prescriber_documented'].includes(r5Contract?.nutrient_constraints?.protein_g_per_kg_max_provenance || '') && patient.weight_kg > 0 && typeof r5Contract?.nutrient_constraints?.protein_g_per_kg_max === 'number' ? r5Contract.nutrient_constraints.protein_g_per_kg_max * patient.weight_kg : null, 'g/day', 'clinician_authorized', 'day'),
     protein_target_g: makeSpec(!isRenalSelected ? proteinAuthKg : null, 'g/day', 'clinician_authorized', 'day'),
     carbohydrate_max_g: makeSpec(['clinician_approved','prescriber_documented'].includes(r5Contract?.nutrient_constraints?.carbohydrate_g_max_provenance || '') ? r5Contract?.nutrient_constraints?.carbohydrate_g_max : null, 'g/day', 'clinician_authorized', 'day'),

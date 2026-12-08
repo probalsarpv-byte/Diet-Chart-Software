@@ -73,6 +73,7 @@
     "test:r1920": "node --import tsx --test test/r1920_adaptive_intelligence.test.ts",
     "test:r1920:browser": "node --import tsx test/r1920_browser_e2e.test.ts",
     "test:consolidated": "node --import tsx --test test/consolidated_corrections.test.ts",
+    "test:ca01": "node --import tsx --test test/ca01_clinical_evidence_audit.test.ts",
     "test:r11": "node --import tsx --test test/r11_practice_workflow.test.ts",
     "test:r11:browser": "node --import tsx test/r11_browser_e2e.test.ts"
   },

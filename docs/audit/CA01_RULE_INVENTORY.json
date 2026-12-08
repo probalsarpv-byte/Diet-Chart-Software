@@ -1,0 +1,150 @@
+{
+  "schema_version": "ca01.v1",
+  "reviewed_commit": "879220a25c4a3435ea5bace1a6c8d621b022d3a8",
+  "rules": [
+    {
+      "rule_id": "CA01-R05-K-P-NA-NUMERIC-AUTH",
+      "domain": "nutrient_authorization",
+      "source_location": "src/engine/r5NutritionContract.ts",
+      "purpose": "Prevent legacy R5 numeric potassium, phosphorus, and sodium values from becoming explicit clinician ceilings",
+      "authority_class": "clinician_authorized_maximum",
+      "trigger": "Numeric R5 restriction with clinician/prescriber provenance",
+      "applicable_population": "Patient-specific, scoped to current visit",
+      "evidence_status": "partially_verified",
+      "clinical_priority": "critical",
+      "implementation_status": "corrected"
+    },
+    {
+      "rule_id": "CA01-R17-K-P-NA-HANDOVER",
+      "domain": "nutrient_handover",
+      "source_location": "src/engine/r17/r17IntegrationEngine.ts",
+      "purpose": "Carry only explicit authorized nutrient maxima into R18",
+      "authority_class": "clinician_authorized_maximum",
+      "trigger": "R17 to R18 handover",
+      "applicable_population": "Patient and visit specific",
+      "evidence_status": "verified",
+      "clinical_priority": "critical",
+      "implementation_status": "corrected"
+    },
+    {
+      "rule_id": "CA01-R18-FLUID-AUTH",
+      "domain": "fluid_safety",
+      "source_location": "src/engine/r18/optimizationContract.ts",
+      "purpose": "Use fluid restriction only with explicit clinician/prescriber provenance",
+      "authority_class": "clinician_authorized_maximum",
+      "trigger": "R18 fluid contract compilation",
+      "applicable_population": "Patient and visit specific",
+      "evidence_status": "partially_verified",
+      "clinical_priority": "critical",
+      "implementation_status": "corrected"
+    },
+    {
+      "rule_id": "CA01-R18-PROTEIN-TARGET",
+      "domain": "protein_authorization",
+      "source_location": "src/engine/r17/nutrientPriorityEngine.ts",
+      "purpose": "Distinguish protein target from renal protein maximum",
+      "authority_class": "calculated_nutritional_target",
+      "trigger": "Protein target evaluation",
+      "applicable_population": "Population and patient specific",
+      "evidence_status": "verified",
+      "clinical_priority": "high",
+      "implementation_status": "preserved"
+    },
+    {
+      "rule_id": "CA01-R16-PREGNANCY-FASTING",
+      "domain": "pregnancy_safety",
+      "source_location": "src/data/r16/evidenceRegistry.json",
+      "purpose": "Prevent pregnancy fasting and hypocaloric release",
+      "authority_class": "non_overridable_safety_restriction",
+      "trigger": "Pregnancy and fasting status",
+      "applicable_population": "Pregnant and lactating patients",
+      "evidence_status": "unverified_pending_metadata",
+      "clinical_priority": "critical",
+      "implementation_status": "preserved_with_review_queue"
+    },
+    {
+      "rule_id": "CA01-R16-PEDS-GROWTH",
+      "domain": "pediatric_safety",
+      "source_location": "src/data/r16/evidenceRegistry.json",
+      "purpose": "Prevent adult caloric and supplement rules in pediatric patients",
+      "authority_class": "non_overridable_safety_restriction",
+      "trigger": "Population group pediatric",
+      "applicable_population": "Patients under 18",
+      "evidence_status": "unverified_pending_metadata",
+      "clinical_priority": "critical",
+      "implementation_status": "preserved_with_review_queue"
+    },
+    {
+      "rule_id": "CA01-R16-ALLERGY",
+      "domain": "allergy_safety",
+      "source_location": "src/data/r16/evidenceRegistry.json",
+      "purpose": "Exclude confirmed allergens and allergen-containing recipe ingredients",
+      "authority_class": "established_contraindication",
+      "trigger": "Confirmed allergy or recipe allergen",
+      "applicable_population": "Affected patient",
+      "evidence_status": "reviewed_internal",
+      "clinical_priority": "critical",
+      "implementation_status": "preserved"
+    },
+    {
+      "rule_id": "CA01-R16-WARFARIN-VITK",
+      "domain": "medication_nutrition",
+      "source_location": "src/data/r16/evidenceRegistry.json",
+      "purpose": "Maintain Vitamin K consistency for warfarin patients",
+      "authority_class": "guideline_derived_recommendation",
+      "trigger": "Active warfarin and variable Vitamin K",
+      "applicable_population": "Warfarin patients",
+      "evidence_status": "verified_source",
+      "clinical_priority": "high",
+      "implementation_status": "preserved"
+    },
+    {
+      "rule_id": "CA01-P2-LOW-HB",
+      "domain": "laboratory_interpretation",
+      "source_location": "src/engine/r7/biomarkerIntelligence.ts",
+      "purpose": "Avoid diagnosing iron deficiency from low hemoglobin alone",
+      "authority_class": "conditional_recommendation",
+      "trigger": "Low hemoglobin",
+      "applicable_population": "All populations",
+      "evidence_status": "guidance_pending_full_validation",
+      "clinical_priority": "high",
+      "implementation_status": "preserved"
+    },
+    {
+      "rule_id": "CA01-FUNCTIONAL-QUESTIONNAIRE",
+      "domain": "functional_nutrition",
+      "source_location": "src/questionnaire/registry.ts",
+      "purpose": "Keep questionnaire-derived microbiome, permeability, mitochondrial and sensitivity patterns advisory",
+      "authority_class": "exploratory_hypothesis",
+      "trigger": "Functional questionnaire response",
+      "applicable_population": "Questionnaire-responding patient",
+      "evidence_status": "unverified_pending_scientific_review",
+      "clinical_priority": "moderate",
+      "implementation_status": "preserved"
+    },
+    {
+      "rule_id": "CA01-AYURVEDIC-COMPLEMENTARY",
+      "domain": "traditional_complementary",
+      "source_location": "src/engine/p2",
+      "purpose": "Classify Prakriti/Vikriti/Agni interpretations as complementary and non-diagnostic",
+      "authority_class": "traditional_complementary_concept",
+      "trigger": "Ayurvedic assessment",
+      "applicable_population": "Interested patients",
+      "evidence_status": "traditional_framework",
+      "clinical_priority": "moderate",
+      "implementation_status": "preserved"
+    },
+    {
+      "rule_id": "CA01-R16-EVIDENCE-LIFECYCLE",
+      "domain": "evidence_governance",
+      "source_location": "src/engine/r16/livingEvidenceEngine.ts",
+      "purpose": "Prevent unverified evidence approval and preserve superseded history",
+      "authority_class": "non_overridable_safety_restriction",
+      "trigger": "Evidence lifecycle transition",
+      "applicable_population": "Shared evidence governance",
+      "evidence_status": "verified_implementation",
+      "clinical_priority": "critical",
+      "implementation_status": "preserved"
+    }
+  ]
+}

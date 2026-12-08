@@ -18,6 +18,7 @@ import type {
   R17ClinicalConflictMap,
   R17ConflictRecord,
 } from '../../types/r17NutrientIntelligence';
+import { resolveExplicitNutrientAuthorization } from '../ca01/clinicalEvidenceAuthority';
 import { resolveMultimorbidityConflicts } from '../r5MultimorbidityEngine';
 import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconciliation';
 import { evaluateR7LaboratoryIntelligence } from '../r7/biomarkerIntelligence';
@@ -205,7 +206,11 @@ export function buildClinicalConflictMap(params: {
 
   // 3. Diabetes + CKD
   if (hasT2D && hasCKD) {
-    const hasMissingAuthK = r5Contract?.nutrient_constraints?.potassium_mg_max == null;
+    const potassiumAuthorization = resolveExplicitNutrientAuthorization({
+      constraints: r5Contract?.nutrient_constraints,
+      nutrient: 'potassium',
+    });
+    const hasMissingAuthK = !potassiumAuthorization.is_explicit;
     pushConflict({
       conflict_id: 'R17_CONFLICT_T2D_CKD',
       axis: 'disease_nutrient_requirement',
@@ -217,8 +222,10 @@ export function buildClinicalConflictMap(params: {
       ],
       nutrient_or_intervention: 'carbohydrate_and_potassium',
       applicable_constraints: [
-        ...(r5Contract?.nutrient_constraints?.potassium_mg_max != null ? [`K_MAX:${r5Contract.nutrient_constraints.potassium_mg_max}mg`] : []),
-        ...(r5Contract?.nutrient_constraints?.phosphorus_mg_max != null ? [`P_MAX:${r5Contract.nutrient_constraints.phosphorus_mg_max}mg`] : []),
+        ...(potassiumAuthorization.is_explicit && potassiumAuthorization.value !== null ? [`K_MAX:${potassiumAuthorization.value}mg`] : []),
+        ...(resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'phosphorus' }).is_explicit
+          ? [`P_MAX:${resolveExplicitNutrientAuthorization({ constraints: r5Contract?.nutrient_constraints, nutrient: 'phosphorus' }).value}mg`]
+          : []),
       ],
       clinical_rationale_en: hasMissingAuthK
         ? 'Diabetes + CKD co-exist, but individualized renal potassium ceiling is missing from authorized R5 constraints.'

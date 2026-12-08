@@ -23,6 +23,7 @@ import type {
   R18OptimizationContract,
   R18SoftObjectiveWeights,
 } from '../../types/r18PrecisionOptimization';
+import { resolveExplicitNutrientAuthorization } from '../ca01/clinicalEvidenceAuthority';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
 import {
   buildR17IntegratedNutritionContract,
@@ -132,11 +133,13 @@ export function buildR18OptimizationContract(params: {
     suppTotals[k] = b.combined_daily;
   }
 
-  const fluidLimit =
-    r5Contract?.nutrient_constraints?.fluid_ml_max ??
-    patient.fluid_prescription?.total_fluid_limit_ml ??
-    (patient.clinical_safety?.fluid_restriction?.is_restricted ? patient.clinical_safety.fluid_restriction.limit_ml : null) ??
-    null;
+  const explicitFluid = resolveExplicitNutrientAuthorization({
+    constraints: r5Contract?.nutrient_constraints,
+    nutrient: 'fluid',
+  });
+  const fluidLimit = explicitFluid.is_explicit
+    ? explicitFluid.value
+    : null;
 
   const mealCarbConstraints: R18OptimizationContract['meal_carb_constraints'] = {};
   const r5MealTargets = r5Contract?.meal_carbohydrate_targets || (r5Contract as any)?.meal_carb_targets || (patient.clinician_meal_carb_targets as any);

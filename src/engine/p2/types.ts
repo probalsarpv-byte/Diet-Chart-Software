@@ -259,6 +259,9 @@ export interface PrescribedNutrientRestriction {
   clarificationNote_en?: string;
   clarificationNote_bn?: string;
   clinicalReason?: string;
+  authorization_status?: 'clinician_authorized' | 'patient_reported' | 'legacy_unverified' | 'calculated_candidate' | 'missing_unresolved';
+  authorized_by?: string;
+  authorized_at?: string;
 }
 
 // ─── Targeted Laboratory Recommendation ──────────────────────────

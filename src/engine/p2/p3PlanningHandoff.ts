@@ -45,7 +45,7 @@ export interface ConstructP3Params {
   assessmentId?: string;
 }
 
-function parseNutrientPrescription(
+export function parseNutrientPrescription(
   nutrient: 'sodium' | 'potassium' | 'protein' | 'fluid',
   options: {
     rawFlag?: boolean | string;
@@ -73,9 +73,16 @@ function parseNutrientPrescription(
 
   if (rawNumericValue !== undefined && rawNumericValue !== null && rawNumericValue !== '') {
     const parsed = Number(rawNumericValue);
-    if (!isNaN(parsed) && parsed >= minValid && parsed <= maxValid) {
+    const canBeConfirmed = source === 'clinician_order' || source === 'feeding_status';
+    if (!isNaN(parsed) && parsed >= minValid && parsed <= maxValid && canBeConfirmed) {
       numericalLimit = parsed;
       hasConfirmedLimit = true;
+    } else if (!isNaN(parsed) && parsed >= minValid && parsed <= maxValid) {
+      numericalLimit = parsed;
+      hasConfirmedLimit = false;
+      requiresClarification = true;
+      clarificationNote_en = `Numeric ${nutrient} value is patient-reported or assessment-derived, not explicit clinician authorization. Verification required before therapeutic enforcement.`;
+      clarificationNote_bn = `${nutrient}-এর সংখ্যাসূচক মান রোগী/অ্যাসেসমেন্ট থেকে এসেছে, চিকিৎসকের স্পষ্ট অনুমোদন নয়।`;
     } else {
       requiresClarification = true;
       clarificationNote_en = `Documented numerical value (${rawNumericValue}) for ${nutrient} restriction is outside clinically plausible range (${minValid}-${maxValid} ${defaultUnit}). Verification required.`;
@@ -102,6 +109,11 @@ function parseNutrientPrescription(
     requiresClarification,
     clarificationNote_en,
     clarificationNote_bn,
+    authorization_status: hasConfirmedLimit
+      ? 'clinician_authorized'
+      : isRestricted
+        ? 'patient_reported'
+        : 'missing_unresolved',
   };
 }
 
@@ -259,12 +271,18 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
     (patient as any).prescribed_sodium_limit_mg ??
     ans['safety_prescribed_sodium_limit_mg'] ??
     renalData?.prescribed_sodium_limit_mg;
+  const sodiumSource: 'patient_profile' | 'clinical_assessment' | 'feeding_status' | 'clinician_order' =
+    feeding?.prescribed_sodium_limit_mg ||
+    (patient as any).prescribed_sodium_limit_mg ||
+    renalData?.prescribed_sodium_limit_mg
+      ? 'clinician_order'
+      : 'clinical_assessment';
 
   const sodiumPrescription = parseNutrientPrescription('sodium', {
     rawFlag: rawSodiumFlag,
     rawNumericValue: rawSodiumNum,
     defaultUnit: 'mg/day',
-    source: rawSodiumNum ? (feeding?.prescribed_sodium_limit_mg ? 'feeding_status' : 'clinician_order') : 'clinical_assessment',
+    source: sodiumSource,
     date: patient.visit_date,
     minValid: 200,
     maxValid: 3500,
@@ -279,12 +297,16 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
     (patient as any).prescribed_potassium_limit_mg ??
     ans['safety_prescribed_potassium_limit_mg'] ??
     renalData?.prescribed_potassium_limit_mg;
+  const potassiumSource: 'patient_profile' | 'clinical_assessment' | 'feeding_status' | 'clinician_order' =
+    (patient as any).prescribed_potassium_limit_mg || renalData?.prescribed_potassium_limit_mg
+      ? 'clinician_order'
+      : 'clinical_assessment';
 
   const potassiumPrescription = parseNutrientPrescription('potassium', {
     rawFlag: rawPotassiumFlag,
     rawNumericValue: rawPotassiumNum,
     defaultUnit: 'mg/day',
-    source: rawPotassiumNum ? 'clinician_order' : 'clinical_assessment',
+    source: potassiumSource,
     date: patient.visit_date,
     minValid: 500,
     maxValid: 4500,
@@ -302,12 +324,18 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
     (patient as any).prescribed_protein_cap ??
     ans['renal_prescribed_protein_cap'] ??
     renalData?.prescribed_protein_cap_g;
+  const proteinSource: 'patient_profile' | 'clinical_assessment' | 'feeding_status' | 'clinician_order' =
+    (patient as any).prescribed_protein_cap_g ||
+    (patient as any).prescribed_protein_cap ||
+    renalData?.prescribed_protein_cap_g
+      ? 'clinician_order'
+      : 'clinical_assessment';
 
   const proteinPrescription = parseNutrientPrescription('protein', {
     rawFlag: rawProteinFlag,
     rawNumericValue: rawProteinNum,
     defaultUnit: 'g/day',
-    source: rawProteinNum ? 'clinician_order' : 'clinical_assessment',
+    source: proteinSource,
     date: patient.visit_date,
     minValid: 20,
     maxValid: 180,
@@ -327,12 +355,18 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
     (patient as any).prescribed_fluid_limit_ml ??
     ans['safety_prescribed_fluid_limit_ml'] ??
     renalData?.prescribed_fluid_limit_ml;
+  const fluidSource: 'patient_profile' | 'clinical_assessment' | 'feeding_status' | 'clinician_order' =
+    feeding?.fluid_limit_ml ||
+    (patient as any).prescribed_fluid_limit_ml ||
+    renalData?.prescribed_fluid_limit_ml
+      ? 'clinician_order'
+      : 'clinical_assessment';
 
   const fluidPrescription = parseNutrientPrescription('fluid', {
     rawFlag: rawFluidFlag,
     rawNumericValue: rawFluidNum,
     defaultUnit: 'mL/day',
-    source: rawFluidNum ? (feeding?.fluid_limit_ml ? 'feeding_status' : 'clinician_order') : 'clinical_assessment',
+    source: fluidSource,
     date: patient.visit_date,
     minValid: 500,
     maxValid: 4000,

@@ -536,10 +536,22 @@ export interface R5NutritionAdjustmentContract {
   clinical_pathway_ids: string[];
   nutrient_constraints: {
     potassium_mg_max?: number;
+    potassium_mg_max_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate';
+    potassium_mg_max_authorized_by?: string;
+    potassium_mg_max_authorized_at?: string;
     sodium_mg_max?: number;
+    sodium_mg_max_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate';
+    sodium_mg_max_authorized_by?: string;
+    sodium_mg_max_authorized_at?: string;
     phosphorus_mg_max?: number;
+    phosphorus_mg_max_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate';
+    phosphorus_mg_max_authorized_by?: string;
+    phosphorus_mg_max_authorized_at?: string;
     protein_g_per_kg?: number;
     fluid_ml_max?: number;
+    fluid_ml_max_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate';
+    fluid_ml_max_authorized_by?: string;
+    fluid_ml_max_authorized_at?: string;
     carbohydrate_g_max?: number;
     carbohydrate_g_max_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate';
     protein_g_per_kg_max?: number;

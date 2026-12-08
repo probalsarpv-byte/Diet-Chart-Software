@@ -200,6 +200,16 @@ export interface LivingEvidenceRecord {
   publication_year: number | null;
   guideline_version: string;
   source_identifier: string | null;
+  doi?: string | null;
+  pmid?: string | null;
+  specific_recommendation?: string | null;
+  intervention_scope?: string | null;
+  recommendation_strength?: string | null;
+  certainty_of_evidence?: string | null;
+  verification_date?: string | null;
+  superseding_evidence_id?: string | null;
+  known_limitations_en?: string | null;
+  known_limitations_bn?: string | null;
   source_verified: boolean;
   applicable_population: string;
   recommendation_en: string;
