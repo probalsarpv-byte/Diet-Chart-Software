@@ -60,7 +60,7 @@ function makeMultiPt(overrides: Partial<PatientProfile> = {}): PatientProfile {
 describe('SHUDDHO R18 — Multimorbidity Optimization Scenarios (3–8 & Clinical Pairs)', () => {
   it('Scenarios 3–8: T2D+CKD, T2D+HTN+Dyslipidemia, CKD+Malnutrition, CKD without universal K+ cap, CKD+Anemia & Incompatible Protein Bounds', () => {
     const r5Renal: R5NutritionAdjustmentContract = {
-      nutrient_constraints: { protein_g_per_kg: 0.8, potassium_mg_max: 2200, phosphorus_mg_max: 850, sodium_mg_max: 2000, carbohydrate_consistency_required: true },
+      nutrient_constraints: { protein_g_per_kg: 0.8, protein_g_per_kg_max_provenance: 'clinician_approved', potassium_mg_max: 2200, phosphorus_mg_max: 850, sodium_mg_max: 2000, carbohydrate_consistency_required: true },
     } as any;
 
     // 3. Diabetes + CKD

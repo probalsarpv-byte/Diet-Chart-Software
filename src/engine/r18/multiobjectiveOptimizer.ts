@@ -84,8 +84,8 @@ export function runPrecisionOptimization(
     r9Config,
     chronobiologyInput,
     foods = ALL_CANONICAL_FOODS,
-    maxIterations = 9,
-    maxDurationMs = 15000,
+    maxIterations = 36,
+    maxDurationMs = 180000,
     shouldCancel,
     onProgress,
   } = params;

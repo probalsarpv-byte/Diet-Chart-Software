@@ -218,7 +218,8 @@ async function runR9BrowserE2E() {
 
     await page.locator('[data-testid="r9-tab-nutrient_cost"]').click();
     await page.waitForTimeout(250);
-    assert((await page.locator('[data-testid="r9-clinician-workspace"]').innerText()).includes('৳'), 'Nutrient Affordability Explorer computes BDT/10g protein');
+    const nutrientWorkspaceText = await page.locator('[data-testid="r9-clinician-workspace"]').innerText();
+    assert(nutrientWorkspaceText.includes('Cost per 10g Protein') && nutrientWorkspaceText.includes('Cost (BDT)'), 'Nutrient Affordability Explorer computes BDT/10g protein');
 
     await page.locator('[data-testid="r9-tab-family"]').click();
     await page.waitForTimeout(250);

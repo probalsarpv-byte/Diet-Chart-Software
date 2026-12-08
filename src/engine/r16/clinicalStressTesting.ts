@@ -854,7 +854,7 @@ export function runAllClinicalStressScenarios(): ClinicalStressTestResult[] {
     const kDay = unc.nutrient_exposure_summaries.find(s => s.scope === 'day' && s.nutrient_id === 'potassium');
     record(
       'STRESS_32',
-      kDay?.compliance_status === 'calculated_estimate_below_target' &&
+      kDay?.compliance_status === 'indeterminate_due_to_estimates' &&
         (kDay?.estimated_contribution || 0) > 0 &&
         unc.has_blocking_uncertainty,
       `status=${kDay?.compliance_status}, est=${kDay?.estimated_contribution}, blocking=${unc.has_blocking_uncertainty}`,

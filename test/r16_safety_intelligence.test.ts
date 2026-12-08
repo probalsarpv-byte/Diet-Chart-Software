@@ -392,7 +392,7 @@ describe('SHUDDHO R16 — Clinical Safety, Living Evidence & Uncertainty Intelli
       weeklyDietPlan: mealPlan,
       r5Contract: {
         nutrient_constraints: { potassium_mg_max: 2000, carbohydrate_consistency_required: true },
-        meal_carbohydrate_targets: { breakfast: { meal_slot: 'breakfast', target_carbs_g: 30, max_carbs_g: 35, required_meal_occasion: true, provenance: 'clinician_entered', rationale_en: 'Bolus control' } },
+        meal_carbohydrate_targets: { breakfast: { meal_slot: 'breakfast', target_carbs_g: 30, max_carbs_g: 35, required_meal_occasion: true, provenance: 'clinician_approved', rationale_en: 'Bolus control' } },
       } as any,
     });
     assert.ok(mealUnc.records.some(r => r.uncertainty_id.includes('unc_portion_invalid')));
