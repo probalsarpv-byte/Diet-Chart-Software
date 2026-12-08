@@ -59,6 +59,15 @@ export function validatePriorityOverride(
       error: `Cannot override protected safety-critical priority for ${record.nutrient_id}. Non-overridable constraints remain locked.`,
     };
   }
+  if (
+    ['potassium', 'phosphorus', 'sodium'].includes(record.nutrient_id) &&
+    newCategory === 'routine_nutritional_adequacy'
+  ) {
+    return {
+      ok: false,
+      error: `Cannot downgrade unresolved ${record.nutrient_id} safety authorization to routine nutritional adequacy.`,
+    };
+  }
   return {
     ok: true,
     updated: {
