@@ -110,11 +110,10 @@ async function runR9BrowserE2E() {
     await page.waitForTimeout(700);
 
     // 1. Load Demo Case + Verify R9 is opt-in (disabled by default)
-    const loadDemoBtn = page
-      .locator('button:has-text("ডেমো কেস লোড করুন"), button:has-text("Load Demo Case"), button:has-text("Load Demo Patient")')
-      .first();
+    const loadDemoBtn = page.locator('button[title="Load Mrs. Nasreen Akhter demonstration consultation"]').first();
     assert((await loadDemoBtn.count()) > 0, 'Demo Case button visible');
-    await loadDemoBtn.click();
+    await loadDemoBtn.waitFor({ state: 'visible' });
+    await loadDemoBtn.dispatchEvent('click');
     await page.waitForTimeout(700);
 
     // Sign off R4 + P2 + Initial Weekly Plan with R9 disabled

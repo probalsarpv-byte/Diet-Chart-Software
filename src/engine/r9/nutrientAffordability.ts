@@ -41,7 +41,7 @@ export function computeNutrientAffordabilityForFood(options: {
   const densityPer100g = measurement.value;
 
   if (
-    measurement.quality !== 'measured_numeric' ||
+    !['measured_numeric', 'estimated_category', 'calculated_estimate', 'trace_amount'].includes(measurement.quality as any) ||
     densityPer100g === null ||
     !Number.isFinite(densityPer100g) ||
     densityPer100g <= 0.0001
