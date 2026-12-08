@@ -366,7 +366,15 @@ describe('SHUDDHO R17 — Advanced Nutrient Intelligence (U36–U39 & Integratio
 
     const ptA = makePatient({ id: 'pt_A', current_visit_id: 'vis_A1' });
     const r5CKD: R5NutritionAdjustmentContract = {
-      nutrient_constraints: { potassium_mg_max: 2000, phosphorus_mg_max: 800, sodium_mg_max: 2000, carbohydrate_consistency_required: false },
+      nutrient_constraints: {
+        potassium_mg_max: 2000,
+        potassium_mg_max_provenance: 'clinician_approved',
+        phosphorus_mg_max: 800,
+        phosphorus_mg_max_provenance: 'clinician_approved',
+        sodium_mg_max: 2000,
+        sodium_mg_max_provenance: 'clinician_approved',
+        carbohydrate_consistency_required: false,
+      },
     } as any;
     const planA = generateWeeklyDietPlan(ptA, ALL_FOODS, resolveConflicts(ALL_FOODS, ptA.selected_conditions, [], [], [], [], 1));
     planA.days[0].meals[0].items[0].is_locked = true;
