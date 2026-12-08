@@ -86,7 +86,7 @@ export const StepAssessmentReview: React.FC = () => {
       <div>
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-foreground">
-            {bn ? 'ধাপ ৯: ক্লিনিক্যাল অ্যাসেসমেন্ট পর্যালোচনা ও P2 হ্যান্ডঅফ' : 'Step 9: Clinical Assessment Review & P2 Handoff'}
+            {bn ? 'ধাপ ১১: ক্লিনিক্যাল অ্যাসেসমেন্ট পর্যালোচনা ও P2 হ্যান্ডঅফ' : 'Step 11: Clinical Assessment Review & P2 Handoff'}
           </h3>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
             {completionPercentage}% {bn ? 'সম্পন্ন' : 'Completed'}
@@ -99,6 +99,11 @@ export const StepAssessmentReview: React.FC = () => {
         </p>
       </div>
 
+      <div className="rounded-xl border border-border bg-secondary/30 p-3 space-y-2 text-xs">
+        <p className="font-semibold">{bn ? 'R19/R20 বিশেষায়িত ও বাস্তবায়ন মূল্যায়ন' : 'R19/R20 specialty and practical review'}</p>
+        <p className="text-muted-foreground">{bn ? 'ঐচ্ছিক অতিরিক্ত উত্তরগুলো বর্তমান অ্যাসেসমেন্টের সঙ্গে যায়; এগুলো বাধ্যতামূলক নিরাপত্তা প্রশ্নের বিকল্প নয়।' : 'Optional additional answers travel with this assessment; they never replace mandatory safety screening.'}</p>
+        <div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={() => setCurrentStep('step_specialty')}>{bn ? 'বিশেষায়িত প্রশ্ন' : 'Specialty questions'}</button><button type="button" className="rounded-lg border border-border px-3 py-1.5" onClick={() => setCurrentStep('step_behaviour')}>{bn ? 'বাস্তবায়ন প্রশ্ন' : 'Practical questions'}</button></div>
+      </div>
       {/* Completion Status Alert */}
       <div className={`p-4 rounded-2xl border flex items-start gap-3 ${
         completionStatus.clinical_safety_completed

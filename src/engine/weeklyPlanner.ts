@@ -439,7 +439,7 @@ export function createPlanMealItem(
   yellowIds: Set<string>,
   trafficStatus: 'GREEN' | 'YELLOW' = 'GREEN'
 ): DietChartMealItem {
-  const cookedG = Math.round(rawG * food.raw_to_cooked_ratio);
+  const cookedG = Math.round(rawG * (food.raw_to_cooked_ratio || 1));
   const display = getCookedDisplay(food, rawG, cookedG);
   const multiplier = rawG / 100;
   return {

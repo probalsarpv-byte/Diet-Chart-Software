@@ -6,6 +6,8 @@ import { DISEASE_RULES } from '@/engine/diseaseRules';
 import { mapPathwaysToConditionIds } from '@/engine/r5PathwayRegistry';
 import { foodBelongsToCategory } from '@/engine/r8/foodFoundation';
 import { R16SafetyStudio } from '@/components/safety-intelligence/R16SafetyStudio';
+import { R17NutrientIntelligenceStudio } from '@/components/nutrient-intelligence/R17NutrientIntelligenceStudio';
+import { R1920SpecialtyStudio } from '@/components/specialty/R1920SpecialtyStudio';
 import { 
   ShieldAlert, 
   CheckCircle, 
@@ -29,7 +31,7 @@ export const ConditionsTab: React.FC = () => {
   const bn = language === 'bn';
 
   const [activeTrafficTab, setActiveTrafficTab] = useState<'GREEN' | 'YELLOW' | 'RED'>('GREEN');
-  const [conditionsSubTab, setConditionsSubTab] = useState<'traffic_light' | 'r16_safety'>('traffic_light');
+  const [conditionsSubTab, setConditionsSubTab] = useState<'traffic_light' | 'r16_safety' | 'r17_nutrient' | 'r1920_specialty'>('traffic_light');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [expandedFoodId, setExpandedFoodId] = useState<string | null>(null);
@@ -97,10 +99,29 @@ export const ConditionsTab: React.FC = () => {
         >
           {bn ? 'নিরাপত্তা, প্রমাণ ও স্যান্ডবক্স' : 'Safety, Evidence & Sandbox'}
         </button>
+        <button
+          type="button"
+          data-testid="subtab-r17-nutrient-studio"
+          onClick={() => setConditionsSubTab('r17_nutrient')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+            conditionsSubTab === 'r17_nutrient'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'bg-secondary/60 text-foreground hover:bg-secondary'
+          }`}
+        >
+          {bn ? 'উন্নত পুষ্টি ও দ্বন্দ্ব (R17)' : 'Nutrient Intelligence (R17)'}
+        </button>
+        <button type="button" data-testid="subtab-r1920-specialty-studio" onClick={() => setConditionsSubTab('r1920_specialty')} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${conditionsSubTab === 'r1920_specialty' ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-secondary/60 text-foreground hover:bg-secondary'}`}>
+          {bn ? 'বিশেষায়িত পুষ্টি ও বাস্তবতা (R19/20)' : 'Specialty & Practical Care (R19/20)'}
+        </button>
       </div>
 
-      {conditionsSubTab === 'r16_safety' ? (
+      {conditionsSubTab === 'r1920_specialty' ? (
+        <R1920SpecialtyStudio />
+      ) : conditionsSubTab === 'r16_safety' ? (
         <R16SafetyStudio />
+      ) : conditionsSubTab === 'r17_nutrient' ? (
+        <R17NutrientIntelligenceStudio />
       ) : (
         <>
       
@@ -413,10 +434,16 @@ export const ConditionsTab: React.FC = () => {
                     F: {food.per_100g.fat_g}g
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-500 font-medium">
-                    GL: {food.glycemic_load}
+                    GL: {food.glycemic_load ?? 'Unknown'}
                   </span>
-                  <span className={`px-1.5 py-0.5 rounded font-medium ${food.pral_score < 0 ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'}`}>
-                    PRAL: {food.pral_score}
+                  <span className={`px-1.5 py-0.5 rounded font-medium ${
+                    food.pral_score === null || food.pral_score === undefined
+                      ? 'bg-muted text-muted-foreground'
+                      : food.pral_score < 0
+                      ? 'bg-emerald-500/10 text-emerald-500'
+                      : 'bg-rose-500/10 text-rose-500'
+                  }`}>
+                    PRAL: {food.pral_score ?? 'N/A'}
                   </span>
                   {food.secondary_categories?.length ? (
                     <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold">

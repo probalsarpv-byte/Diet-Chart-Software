@@ -1,0 +1,837 @@
+[
+  {
+    "code": "09_0013",
+    "proximate_sum_g": 96.9,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "09_0014",
+    "proximate_sum_g": 96.1,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "09_0028",
+    "proximate_sum_g": 96.5,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "09_0029",
+    "proximate_sum_g": 104.8,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "09_0049",
+    "proximate_sum_g": 103.3,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "09_0050",
+    "proximate_sum_g": 96.7,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "10_0012",
+    "proximate_sum_g": 104.8,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "11_0001",
+    "proximate_sum_g": 96.6,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "11_0005",
+    "proximate_sum_g": 96.1,
+    "note": "Source / extraction review; not automatically corrected"
+  },
+  {
+    "code": "15_0001",
+    "note": "Source energy parentheses differ; verify printed energy columns"
+  },
+  {
+    "shuddho_id": "f_usda_168884",
+    "central_code": "01_USDA_168884",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168914",
+    "central_code": "01_USDA_168914",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168917",
+    "central_code": "01_USDA_168917",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169699",
+    "central_code": "01_USDA_169699",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169700",
+    "central_code": "01_USDA_169700",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169736",
+    "central_code": "01_USDA_169736",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169737",
+    "central_code": "01_USDA_169737",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169742",
+    "central_code": "01_USDA_169742",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170284",
+    "central_code": "01_USDA_170284",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170285",
+    "central_code": "01_USDA_170285",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170286",
+    "central_code": "01_USDA_170286",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170287",
+    "central_code": "01_USDA_170287",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170682",
+    "central_code": "01_USDA_170682",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170683",
+    "central_code": "01_USDA_170683",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170686",
+    "central_code": "01_USDA_170686",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170688",
+    "central_code": "01_USDA_170688",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172684",
+    "central_code": "01_USDA_172684",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172688",
+    "central_code": "01_USDA_172688",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173905",
+    "central_code": "01_USDA_173905",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174288",
+    "central_code": "01_USDA_174288",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168411",
+    "central_code": "02_USDA_168411",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172425",
+    "central_code": "02_USDA_172425",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172475",
+    "central_code": "02_USDA_172475",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172476",
+    "central_code": "02_USDA_172476",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173734",
+    "central_code": "02_USDA_173734",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173735",
+    "central_code": "02_USDA_173735",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173744",
+    "central_code": "02_USDA_173744",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173758",
+    "central_code": "02_USDA_173758",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173759",
+    "central_code": "02_USDA_173759",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174272",
+    "central_code": "02_USDA_174272",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174289",
+    "central_code": "02_USDA_174289",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_175194",
+    "central_code": "02_USDA_175194",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_175200",
+    "central_code": "02_USDA_175200",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_175203",
+    "central_code": "02_USDA_175203",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168389",
+    "central_code": "03_USDA_168389",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168409",
+    "central_code": "03_USDA_168409",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168424",
+    "central_code": "03_USDA_168424",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168580",
+    "central_code": "03_USDA_168580",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169094",
+    "central_code": "03_USDA_169094",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169141",
+    "central_code": "03_USDA_169141",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169242",
+    "central_code": "03_USDA_169242",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169246",
+    "central_code": "03_USDA_169246",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169250",
+    "central_code": "03_USDA_169250",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169255",
+    "central_code": "03_USDA_169255",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169291",
+    "central_code": "03_USDA_169291",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169383",
+    "central_code": "03_USDA_169383",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169967",
+    "central_code": "03_USDA_169967",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169977",
+    "central_code": "03_USDA_169977",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169988",
+    "central_code": "03_USDA_169988",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170108",
+    "central_code": "03_USDA_170108",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170383",
+    "central_code": "03_USDA_170383",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168421",
+    "central_code": "04_USDA_168421",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169247",
+    "central_code": "04_USDA_169247",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169248",
+    "central_code": "04_USDA_169248",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169249",
+    "central_code": "04_USDA_169249",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169387",
+    "central_code": "04_USDA_169387",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170390",
+    "central_code": "04_USDA_170390",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169985",
+    "central_code": "05_USDA_169985",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170073",
+    "central_code": "05_USDA_170073",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168588",
+    "central_code": "06_USDA_168588",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170148",
+    "central_code": "06_USDA_170148",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170158",
+    "central_code": "06_USDA_170158",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170178",
+    "central_code": "06_USDA_170178",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170182",
+    "central_code": "06_USDA_170182",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170189",
+    "central_code": "06_USDA_170189",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170569",
+    "central_code": "06_USDA_170569",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170581",
+    "central_code": "06_USDA_170581",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172470",
+    "central_code": "06_USDA_172470",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170416",
+    "central_code": "07_USDA_170416",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170924",
+    "central_code": "07_USDA_170924",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170926",
+    "central_code": "07_USDA_170926",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170938",
+    "central_code": "07_USDA_170938",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171325",
+    "central_code": "07_USDA_171325",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171328",
+    "central_code": "07_USDA_171328",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171333",
+    "central_code": "07_USDA_171333",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172232",
+    "central_code": "07_USDA_172232",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_167755",
+    "central_code": "08_USDA_167755",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_167759",
+    "central_code": "08_USDA_167759",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_168162",
+    "central_code": "08_USDA_168162",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169092",
+    "central_code": "08_USDA_169092",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169105",
+    "central_code": "08_USDA_169105",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169108",
+    "central_code": "08_USDA_169108",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169118",
+    "central_code": "08_USDA_169118",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169913",
+    "central_code": "08_USDA_169913",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169928",
+    "central_code": "08_USDA_169928",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169949",
+    "central_code": "08_USDA_169949",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171697",
+    "central_code": "08_USDA_171697",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171719",
+    "central_code": "08_USDA_171719",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173941",
+    "central_code": "08_USDA_173941",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173946",
+    "central_code": "08_USDA_173946",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174665",
+    "central_code": "08_USDA_174665",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174673",
+    "central_code": "08_USDA_174673",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171955",
+    "central_code": "09_USDA_171955",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171978",
+    "central_code": "09_USDA_171978",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173717",
+    "central_code": "09_USDA_173717",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174204",
+    "central_code": "09_USDA_174204",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174208",
+    "central_code": "09_USDA_174208",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174223",
+    "central_code": "09_USDA_174223",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_175139",
+    "central_code": "09_USDA_175139",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_175167",
+    "central_code": "09_USDA_175167",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_175168",
+    "central_code": "09_USDA_175168",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171477",
+    "central_code": "10_USDA_171477",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171496",
+    "central_code": "10_USDA_171496",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172388",
+    "central_code": "10_USDA_172388",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172419",
+    "central_code": "10_USDA_172419",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172183",
+    "central_code": "11_USDA_172183",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172191",
+    "central_code": "11_USDA_172191",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170845",
+    "central_code": "12_USDA_170845",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170848",
+    "central_code": "12_USDA_170848",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_170851",
+    "central_code": "12_USDA_170851",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171284",
+    "central_code": "12_USDA_171284",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171304",
+    "central_code": "12_USDA_171304",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173418",
+    "central_code": "12_USDA_173418",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173420",
+    "central_code": "12_USDA_173420",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171013",
+    "central_code": "13_USDA_171013",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171017",
+    "central_code": "13_USDA_171017",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171029",
+    "central_code": "13_USDA_171029",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171412",
+    "central_code": "13_USDA_171412",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172336",
+    "central_code": "13_USDA_172336",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173430",
+    "central_code": "13_USDA_173430",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173573",
+    "central_code": "13_USDA_173573",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171890",
+    "central_code": "14_USDA_171890",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_171917",
+    "central_code": "14_USDA_171917",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173227",
+    "central_code": "14_USDA_173227",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174832",
+    "central_code": "14_USDA_174832",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_169593",
+    "central_code": "15_USDA_169593",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172234",
+    "central_code": "15_USDA_172234",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_172241",
+    "central_code": "15_USDA_172241",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_173469",
+    "central_code": "15_USDA_173469",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174277",
+    "central_code": "15_USDA_174277",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  },
+  {
+    "shuddho_id": "f_usda_174531",
+    "central_code": "15_USDA_174531",
+    "flag": "unreviewed_import_requires_clinical_curation",
+    "missing_edible_portion": true
+  }
+]

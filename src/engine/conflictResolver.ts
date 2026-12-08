@@ -557,6 +557,21 @@ export function resolveConflicts(
       }
     }
 
+    // 5b. R18.1 Governance: Newly imported / unreviewed central foods must NOT auto-pass as GREEN without clinician review
+    if (food.review_status === 'unreviewed_import' || food.review_status === 'flagged_for_review') {
+      reasons.push({
+        conditionId: selectedRules[0]?.id || 't2d_ir',
+        conditionNameBn: "ক্লিনিক্যাল রিভিউ প্রয়োজন",
+        conditionNameEn: "Requires Clinical Curation Review",
+        status: 'YELLOW',
+        category: 'evidence_conditional',
+        provenance: 'R18.1 Central Food Import Governance',
+        isOverridable: true,
+        note_bn: "নতুন কেন্দ্রীয় ডাটাবেস থেকে যুক্ত খাবার; রোগী-নির্দিষ্ট ব্যবহারের আগে পুষ্টিবিদের যাচাই প্রয়োজন।",
+        note_en: "Newly imported central food record; requires clinician/allergy/renal verification before automatic green clearance."
+      });
+    }
+
     // 6. Strictest-Wins Determination: RED > YELLOW > GREEN
     let finalStatus: 'GREEN' | 'YELLOW' | 'RED' = 'GREEN';
     const hasRed = reasons.some(r => r.status === 'RED');
@@ -608,7 +623,7 @@ export function resolveConflicts(
   }
 
   // Sort logically: most relevant / safe first
-  result.green.sort((a, b) => b.tags.length - a.tags.length);
+  result.green.sort((a, b) => (b.tags?.length || 0) - (a.tags?.length || 0));
   result.yellow.sort((a, b) => b.reasons.length - a.reasons.length);
   result.red.sort((a, b) => b.reasons.length - a.reasons.length);
 

@@ -9,6 +9,7 @@
  */
 
 import foodsData from '../../data/foods.json';
+import databaseManifest from '../../data/food-composition/databaseManifest.json';
 import type { FoodItem, PatientProfile, WeeklyDietPlan } from '../../types';
 import type { R4ProtocolStudioData } from '../../types/r4Protocol';
 import type { R5MedicationRecord, R5NutritionAdjustmentContract } from '../../types/r5Systems';
@@ -51,28 +52,36 @@ export function computeFoodCompositionVersionDigest(foodPool: FoodItem[] = ALL_F
   if (cached && cached.len === foodPool.length) {
     return cached.digest;
   }
-  const serialized = foodPool
-    .map(f =>
-      [
-        f.id,
-        f.per_100g?.kcal ?? 'null',
-        f.per_100g?.protein_g ?? 'null',
-        f.per_100g?.carbs_g ?? 'null',
-        f.per_100g?.fat_g ?? 'null',
-        f.per_100g?.saturated_fat_g ?? 'null',
-        f.micronutrients?.potassium_mg ?? 'null',
-        f.micronutrients?.phosphorus_mg ?? 'null',
-        f.micronutrients?.sodium_mg ?? 'null',
-        f.micronutrients?.vitamin_k_mcg ?? 'null',
-        f.micronutrients?.vitamin_b12_mcg ?? 'null',
-        f.edible_portion_factor ?? 1,
-        f.raw_to_cooked_ratio ?? 1,
-        f.nutrient_provenance?.baseline_source || '',
-        f.nutrient_provenance?.supplemented_source || '',
-      ].join('|')
-    )
-    .sort()
-    .join(';');
+  const manifestPrefix =
+    foodPool === ALL_FOODS_DEFAULT
+      ? `manifest:${databaseManifest.databaseVersion}:${databaseManifest.sourceCommitSha}:${databaseManifest.runtimeFoodsSha256}||`
+      : `custom_pool:${foodPool.length}||`;
+  const serialized =
+    manifestPrefix +
+    foodPool
+      .map(f =>
+        [
+          f.id,
+          f.central_source_code || '',
+          f.per_100g?.kcal ?? 'null',
+          f.per_100g?.protein_g ?? 'null',
+          f.per_100g?.carbs_g ?? 'null',
+          f.per_100g?.fat_g ?? 'null',
+          f.per_100g?.saturated_fat_g ?? 'null',
+          f.micronutrients?.potassium_mg ?? 'null',
+          f.micronutrients?.phosphorus_mg ?? 'null',
+          f.micronutrients?.sodium_mg ?? 'null',
+          f.micronutrients?.vitamin_k_mcg ?? 'null',
+          f.micronutrients?.vitamin_b12_mcg ?? 'null',
+          f.edible_portion_factor ?? 'null',
+          f.raw_to_cooked_ratio ?? 'null',
+          f.review_status || '',
+          f.nutrient_provenance?.baseline_source || '',
+          f.nutrient_provenance?.supplemented_source || '',
+        ].join('|')
+      )
+      .sort()
+      .join(';');
   const digest = stableHash(serialized);
   FOOD_POOL_DIGEST_CACHE.set(foodPool, { len: foodPool.length, digest });
   return digest;
@@ -141,8 +150,8 @@ export function getAuthorizedCeilingForNutrient(
   if (nutrientId === 'available_carbohydrate') {
     // Only treat an explicit clinician-set carbohydrate_g_max differing from anthropometric dailyChoBase target as a hard cap
     const cap = c?.carbohydrate_g_max;
-    const calcTarget = patient.calculated?.target_carbs_g;
-    if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0 && (calcTarget == null || cap !== calcTarget) && c?.carbohydrate_consistency_required) {
+    const provenance = (c as (typeof c & { carbohydrate_g_max_provenance?: string }))?.carbohydrate_g_max_provenance;
+    if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0 && (provenance === 'clinician_approved' || provenance === 'prescriber_documented')) {
       return { ceiling: cap, direction: 'max', constraint_source: 'clinician_authorized_contract' };
     }
     return { ceiling: null, direction: 'max', constraint_source: 'none' };
@@ -177,11 +186,11 @@ function getAuthorizedMealCeiling(
   if (slotKey) {
     const contractSlot = r5Contract?.meal_carbohydrate_targets?.[slotKey];
     const contractCap = contractSlot?.max_carbs_g;
-    if (typeof contractCap === 'number' && Number.isFinite(contractCap) && contractCap > 0) {
+    if (typeof contractCap === 'number' && Number.isFinite(contractCap) && contractCap > 0 && (contractSlot?.provenance === 'clinician_approved' || contractSlot?.provenance === 'prescriber_documented')) {
       return { ceiling: contractCap, constraint_source: 'clinician_authorized_contract' };
     }
     const clinicianSlot = (patient.clinician_meal_carb_targets as Record<string, any> | undefined)?.[slotKey];
-    const clinicianCap = typeof clinicianSlot === 'number' ? clinicianSlot : clinicianSlot?.max_carbs_g ?? clinicianSlot?.max_g;
+    const clinicianCap = (clinicianSlot?.provenance === 'clinician_approved' || clinicianSlot?.provenance === 'prescriber_documented') ? clinicianSlot.max_carbs_g : undefined;
     if (typeof clinicianCap === 'number' && Number.isFinite(clinicianCap) && clinicianCap > 0) {
       return { ceiling: clinicianCap, constraint_source: 'patient_specific_prescription' };
     }

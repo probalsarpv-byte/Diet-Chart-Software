@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePractice } from '@/context/PracticeContext';
+import { R18OptimizationStudio } from '@/components/precision-optimization/R18OptimizationStudio';
 import { 
   Utensils, 
   RotateCcw, 
@@ -105,6 +106,7 @@ export const DietChartTab: React.FC = () => {
     clearWeeklyPlanApprovalError,
     activeFlexibleRx,
     generateFlexibleRxDraft,
+    r17Contract,
     setActiveTab
   } = usePractice();
 
@@ -122,6 +124,7 @@ export const DietChartTab: React.FC = () => {
 
   // Copy Day Modal state
   const [isCopyModalOpen, setIsCopyModalOpen] = useState<boolean>(false);
+  const [showR18Studio, setShowR18Studio] = useState<boolean>(false);
   const [copySourceDay, setCopySourceDay] = useState<number>(activeDayNumber);
   const [copyTargetDay, setCopyTargetDay] = useState<number>(activeDayNumber === 1 ? 2 : 1);
 
@@ -822,6 +825,61 @@ export const DietChartTab: React.FC = () => {
 
         return (
           <div className="space-y-3">
+            {/* R17 Advanced Nutrient Intelligence Advisory Strip (Non-Mutating, Preserves Locked Items & Modes) */}
+            <div data-testid="diet-r17-advisory" className="bg-card border border-border rounded-2xl p-3.5 shadow-subtle space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-foreground flex items-center gap-2">
+                  <span>{bn ? 'R17 পুষ্টি অগ্রাধিকার ও দ্বন্দ্ব পরামর্শ' : 'R17 Nutrient Priorities, Conflicts & Matrix Advisory'}</span>
+                  <span className="px-2 py-0.5 rounded-lg bg-secondary font-mono text-[10px]">{r17Contract.feasibility_status}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    data-testid="diet-btn-r18-optimizer"
+                    onClick={() => setShowR18Studio(prev => !prev)}
+                    className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold hover:opacity-90"
+                  >
+                    {showR18Studio ? (bn ? 'R18 অপ্টিমাইজার লুকান' : 'Hide R18 Optimizer') : (bn ? 'R18 প্রিসিশন অপ্টিমাইজার' : 'Open R18 Optimizer')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="diet-btn-open-r17"
+                    onClick={() => setActiveTab('conditions')}
+                    className="text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    {bn ? 'R17 স্টুডিও দেখুন →' : 'Open R17 Studio →'}
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {r17Contract.nutrient_priorities.records.slice(0, 5).map(p => (
+                  <span key={p.nutrient_id} className="px-2 py-0.5 rounded-lg border border-border bg-background/80 text-[11px]">
+                    {bn ? p.nutrient_label_bn : p.nutrient_label_en}: <strong>{p.priority_category}</strong>
+                  </span>
+                ))}
+              </div>
+              {r17Contract.clinical_conflicts.conflicts.length > 0 && (
+                <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                  {bn ? 'সক্রিয় দ্বন্দ্ব/সমন্বয় নোট: ' : 'Active conflict/trade-off notes: '}
+                  {r17Contract.clinical_conflicts.conflicts.map(c => c.nutrient_or_intervention).join(', ')}
+                </div>
+              )}
+              {r17Contract.applicable_interactions.length > 0 && (
+                <div className="text-[11px] text-muted-foreground">
+                  {bn ? 'ইন্টারঅ্যাকশন সতর্কতা: ' : 'Interactions: '}
+                  {r17Contract.applicable_interactions.map(i => `${i.entity_a}↔${i.entity_b} (${i.action_classification})`).join('; ')}
+                </div>
+              )}
+              {r17Contract.dependency_graph.reassessment_triggers.length > 0 && (
+                <div className="text-[11px] text-rose-700 dark:text-rose-300 font-semibold">
+                  {bn ? 'টার্গেটেড পুনর্মূল্যায়ন প্রয়োজন: ' : 'Targeted Reassessment Requested: '}
+                  {r17Contract.dependency_graph.reassessment_triggers.map(t => (bn ? t.change_summary_bn : t.change_summary_en)).join(' | ')}
+                </div>
+              )}
+            </div>
+
+            {showR18Studio && <R18OptimizationStudio />}
+
             {/* Independent Authoring Mode × Delivery Mode Bar (E09 Non-Destructive Workspaces) */}
             <div data-testid="diet-authoring-delivery-bar" className="bg-card border border-border rounded-2xl p-4 shadow-subtle space-y-3">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

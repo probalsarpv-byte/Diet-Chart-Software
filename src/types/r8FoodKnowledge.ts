@@ -269,6 +269,7 @@ export interface R8Recipe {
 }
 
 export interface R8ComputedNutrientSubtotal {
+  estimated_food_ids?: string[];
   canonical_nutrient_id: string;
   label_en: string;
   unit: string;

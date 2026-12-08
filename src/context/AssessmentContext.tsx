@@ -410,6 +410,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
   ]);
 
   const resetAssessment = useCallback(() => {
+    invalidateP2Approval("Assessment reset; R19/R20 review must be re-analyzed");
     setFunctionalAnswers({});
     setFfqItems({});
     setFfqHabits(defaultHabits);
@@ -430,7 +431,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     if (typeof window !== "undefined") {
       localStorage.removeItem(storageKey);
     }
-  }, [storageKey]);
+  }, [storageKey, invalidateP2Approval]);
 
   // 3. Computed Sub-Assessments
   const prakritiResult = useMemo(() => {

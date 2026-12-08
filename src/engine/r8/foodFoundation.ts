@@ -8,6 +8,11 @@
  */
 
 import foodsJson from '../../data/foods.json';
+import { validEdibleFactor, validYield, importedValueIsUnverified } from '../consolidated/foodSemantics';
+import { advancedMeasurement, ADVANCED_COMPONENTS, type AdvancedId } from '../consolidated/advancedComposition';
+import advancedProfiles from '../../data/food-composition/advancedNutrients.json';
+import componentRegistry from '../../data/food-composition/nutrientRegistry.json';
+import nutrientProvenanceData from '../../data/food-composition/nutrientProvenance.json';
 import { FoodCategory, FoodItem } from '../../types';
 
 /**
@@ -52,7 +57,26 @@ import {
 } from '../../types/r8FoodKnowledge';
 import { canonicalizeNutrientId } from '../r7/supplementIntelligence';
 
-export const R8_BASELINE_FOODS: FoodItem[] = foodsJson as FoodItem[];
+export const R8_BASELINE_FOODS: FoodItem[] = foodsJson as unknown as FoodItem[];
+
+interface CentralFieldProvenance {
+  value?: number | null;
+  status?: string;
+  source_nutrient_name?: string;
+  source_note?: string;
+}
+
+interface CentralFoodProvenance {
+  source_id?: string;
+  source_record_id?: string;
+  central_source_code?: string;
+  match_kind?: string;
+  recipe_calculated?: boolean;
+  carb_estimated?: boolean;
+  fields?: Record<string, CentralFieldProvenance>;
+}
+
+const CENTRAL_PROVENANCE_MAP = nutrientProvenanceData as unknown as Record<string, CentralFoodProvenance>;
 
 /**
  * Unified canonical nutrient registry bridging R8 food composition and R7 supplement/lab IDs.
@@ -299,6 +323,7 @@ export const R8_CANONICAL_NUTRIENTS: R8CanonicalNutrientDefinition[] = [
   },
   {
     canonical_id: 'selenium',
+    food_json_key: 'selenium_mcg',
     r7_nutrient_id: 'selenium',
     group: 'mineral',
     label_en: 'Selenium',
@@ -623,23 +648,32 @@ export function convertR8NutrientUnit(
  */
 export function deriveFoodMetadataExtension(food: FoodItem): R8FoodMetadataExtension {
   const n = `${food.name_en} ${food.name_bn}`.toLowerCase();
-  let state: R8FoodState = 'raw';
-  if (n.includes('cooked') || n.includes('boiled') || n.includes('রান্না') || n.includes('সিদ্ধ') || n.includes('ভাত')) {
-    state = 'cooked';
-  } else if (n.includes('dried') || n.includes('শুঁটকি') || n.includes('dry')) {
-    state = 'dried';
-  } else if (n.includes('curd') || n.includes('yogurt') || n.includes('দই') || n.includes('ferment')) {
-    state = 'fermented';
-  } else if (n.includes('bread') || n.includes('biscuit') || n.includes('রুটি') || n.includes('oil') || n.includes('ghee')) {
-    state = 'processed';
+  let state: R8FoodState =
+    food.raw_vs_cooked_state === 'cooked'
+      ? 'cooked'
+      : food.raw_vs_cooked_state === 'dry'
+      ? 'dried'
+      : food.raw_vs_cooked_state === 'processed'
+      ? 'processed'
+      : 'raw';
+  if (food.raw_vs_cooked_state === undefined || food.raw_vs_cooked_state === 'unknown') {
+    if (n.includes('cooked') || n.includes('boiled') || n.includes('রান্না') || n.includes('সিদ্ধ') || n.includes('ভাত')) {
+      state = 'cooked';
+    } else if (n.includes('dried') || n.includes('শুঁটকি') || n.includes('dry')) {
+      state = 'dried';
+    } else if (n.includes('curd') || n.includes('yogurt') || n.includes('দই') || n.includes('ferment')) {
+      state = 'fermented';
+    } else if (n.includes('bread') || n.includes('biscuit') || n.includes('রুটি') || n.includes('oil') || n.includes('ghee')) {
+      state = 'processed';
+    }
   }
 
   return {
     food_id: food.id,
-    source_database_id: food.code || food.id,
-    source_version: food.nutrient_provenance?.supplemented_source
+    source_database_id: food.central_source_code || food.code || food.id,
+    source_version: food.source_reference || (food.nutrient_provenance?.supplemented_source
       ? 'FCTB-V6-2013+USDA-IFCT-SHUDDHO'
-      : 'FCTB-V6-2013-SHUDDHO',
+      : 'Central-DB-V7.2-SHUDDHO'),
     food_state: state,
     measurement_basis: 'per_100g_edible',
     regional_aliases_bn: [food.name_bn],
@@ -660,6 +694,15 @@ export function extractFoodNutrientMeasurement(
   const cid = resolveR8NutrientId(nutrientId);
   const def = NUTRIENT_BY_ID.get(cid);
   const meta = deriveFoodMetadataExtension(food);
+  const advancedId = (Object.prototype.hasOwnProperty.call(ADVANCED_COMPONENTS, cid) ? cid : null) as AdvancedId | null;
+  if (advancedId || cid === 'epa_dha') {
+    const input = { food_id: food.id, central_source_code: food.central_source_code };
+    const get = (id: AdvancedId) => advancedMeasurement(input, id, advancedProfiles as unknown as Record<string, import('../consolidated/advancedComposition').AdvancedProfile>, componentRegistry);
+    const epa = cid === 'epa_dha' ? get('epa') : null;
+    const dha = cid === 'epa_dha' ? get('dha') : null;
+    const m = advancedId ? get(advancedId) : { value: epa?.value != null && dha?.value != null ? (epa.value + dha.value) * 1000 : null, unit: 'mg' };
+    return { canonical_nutrient_id: cid, value: m.value, unit: m.unit, quality: m.value === null ? 'missing_unknown' : 'estimated_category', basis: meta.measurement_basis, food_state: meta.food_state, source: food.source_reference || 'Central annex', provenance_tier: m.value === null ? 'unknown' : 'estimated', uncertainty_note_en: 'Published annex value; analytical verification and exact source definition require review.' };
+  }
 
   if (!def || !def.food_json_key) {
     return {
@@ -680,13 +723,21 @@ export function extractFoodNutrientMeasurement(
   const rawVal =
     def.food_json_key in macroDict ? macroDict[def.food_json_key] : microDict[def.food_json_key];
 
+  const centralFoodProv = CENTRAL_PROVENANCE_MAP[food.id];
+  const centralFieldProv = centralFoodProv?.fields?.[def.food_json_key];
+  const centralStatus = centralFieldProv?.status;
+  if (cid === 'dietary_fiber' && typeof food.per_100g?.crude_fibre_g === 'number' && centralStatus !== 'reported') {
+    return { canonical_nutrient_id: cid, value: null, unit: def.canonical_unit, quality: 'missing_unknown', basis: meta.measurement_basis, food_state: meta.food_state, source: food.source_reference || 'Central DB', provenance_tier: 'unknown', uncertainty_note_en: 'Crude fibre does not establish total dietary fibre.' };
+  }
+
   const isSupplementedField = Boolean(
-    food.nutrient_provenance?.supplemented_source &&
-    food.nutrient_provenance.supplemented_fields?.includes(def.food_json_key)
+    centralStatus === 'legacy_supplemented' ||
+    (food.nutrient_provenance?.supplemented_source &&
+      food.nutrient_provenance.supplemented_fields?.includes(def.food_json_key))
   );
   const provenanceSource = isSupplementedField
-    ? `${food.nutrient_provenance!.baseline_source} [${food.nutrient_provenance!.supplemented_source}]`
-    : food.source_reference || 'FCTB V6';
+    ? `${food.nutrient_provenance?.baseline_source || food.source_reference || 'Central DB V7.2'} [${centralFieldProv?.source_note || food.nutrient_provenance?.supplemented_source || 'Legacy Supplemented'}]`
+    : food.source_reference || centralFoodProv?.source_id || 'Central DB V7.2';
 
   if (rawVal === null || rawVal === undefined || !Number.isFinite(rawVal) || rawVal < 0) {
     return {
@@ -702,12 +753,31 @@ export function extractFoodNutrientMeasurement(
     };
   }
 
-  const provenanceTier = isSupplementedField ? 'estimated' : 'direct_source';
-  const quality: R8NutrientDataQuality = isSupplementedField
-    ? 'estimated_category'
-    : rawVal === 0
-    ? 'measured_zero'
-    : 'measured_numeric';
+  let provenanceTier: 'direct_source' | 'estimated' | 'unknown' = 'direct_source';
+  let quality: R8NutrientDataQuality = rawVal === 0 ? 'measured_zero' : 'measured_numeric';
+  let uncertaintyNote: string | undefined;
+
+  if (centralStatus === 'calculated_estimate' || (def.food_json_key === 'carbs_g' && centralFoodProv?.carb_estimated)) {
+    quality = 'calculated_estimate';
+    provenanceTier = 'estimated';
+    uncertaintyNote = 'Calculated estimate (e.g., available carbohydrate = total carbohydrate minus dietary fiber).';
+  } else if (centralStatus === 'trace') {
+    quality = 'trace_amount';
+    provenanceTier = 'estimated';
+    uncertaintyNote = 'Trace amount reported in central food composition database.';
+  } else if (centralStatus === 'bracketed' || centralFoodProv?.recipe_calculated) {
+    quality = 'estimated_category';
+    provenanceTier = 'estimated';
+    uncertaintyNote = centralFoodProv?.recipe_calculated
+      ? 'Recipe-calculated composition value in central FCTB.'
+      : 'Bracketed / lower-confidence value in central FCTB.';
+  } else if (isSupplementedField) {
+    quality = 'estimated_category';
+    provenanceTier = 'estimated';
+    uncertaintyNote = `Supplemented estimate (${food.nutrient_provenance?.supplemented_source || centralFieldProv?.source_note || 'legacy supplement'}); not a direct local analytical measurement.`;
+  }
+
+  if (centralFoodProv && provenanceTier === 'direct_source' && importedValueIsUnverified(centralStatus)) { quality = 'estimated_category'; provenanceTier = 'estimated'; uncertaintyNote = 'Published or legacy value; analytical method not verified.'; }
   return {
     canonical_nutrient_id: cid,
     value: rawVal,
@@ -717,9 +787,7 @@ export function extractFoodNutrientMeasurement(
     food_state: meta.food_state,
     source: provenanceSource,
     provenance_tier: provenanceTier,
-    uncertainty_note_en: isSupplementedField
-      ? `Supplemented estimate (${food.nutrient_provenance!.supplemented_source}); not a direct local analytical measurement.`
-      : undefined
+    uncertainty_note_en: uncertaintyNote
   };
 }
 
@@ -768,16 +836,11 @@ export function convertFoodWeightBasis(
     return null;
   }
   const meta = deriveFoodMetadataExtension(food);
-  const epf = typeof food.edible_portion_factor === 'number' && food.edible_portion_factor > 0 && food.edible_portion_factor <= 1
-    ? food.edible_portion_factor
-    : 1;
-  const rawEdibleG = basis === 'as_purchased' ? inputGrams * epf : inputGrams;
-  const yieldRatio =
-    meta.food_state === 'cooked' || meta.food_state === 'ready_to_eat'
-      ? 1
-      : typeof food.raw_to_cooked_ratio === 'number' && food.raw_to_cooked_ratio > 0
-      ? food.raw_to_cooked_ratio
-      : 1;
+  if (basis === 'as_purchased' && !validEdibleFactor(food.edible_portion_factor)) return null;
+  const rawEdibleG = basis === 'as_purchased' ? inputGrams * (food.edible_portion_factor as number) : inputGrams;
+  const alreadyPrepared = meta.food_state === 'cooked' || meta.food_state === 'ready_to_eat';
+  if (!alreadyPrepared && !validYield(food.raw_to_cooked_ratio)) return null;
+  const yieldRatio = alreadyPrepared ? 1 : food.raw_to_cooked_ratio as number;
 
   return {
     raw_edible_g: Math.round(rawEdibleG * 10) / 10,
@@ -804,11 +867,13 @@ export function aggregateFoodNutrients(
     let knownTotal = 0;
     let contributing = 0;
     const missingFoodIds: string[] = [];
+    const estimatedFoodIds: string[] = [];
 
     for (const item of items) {
       if (!item.food || !Number.isFinite(item.raw_edible_g) || item.raw_edible_g < 0) continue;
       const m = extractFoodNutrientMeasurement(item.food, cid);
       if (m.value !== null && Number.isFinite(m.value)) {
+        if (m.provenance_tier !== 'direct_source' || !['measured_numeric','measured_zero','documented_absence'].includes(m.quality)) estimatedFoodIds.push(item.food.id);
         knownTotal += (m.value * item.raw_edible_g) / 100;
         contributing++;
       } else {
@@ -821,9 +886,10 @@ export function aggregateFoodNutrients(
     out[cid] = {
       canonical_nutrient_id: cid,
       label_en: def?.label_en || cid,
-      unit: def?.canonical_unit || 'mg',
+      unit: def?.canonical_unit || (Object.prototype.hasOwnProperty.call(ADVANCED_COMPONENTS, cid) ? ADVANCED_COMPONENTS[cid as AdvancedId].unit : 'mg'),
       known_total: roundedTotal,
       per_serving: Math.round((roundedTotal / safeServings) * 100) / 100,
+      estimated_food_ids: Array.from(new Set(estimatedFoodIds)),
       contributing_foods_count: contributing,
       total_foods_count: totalFoods,
       missing_food_ids: missingFoodIds,
@@ -911,6 +977,7 @@ export function aggregateMealItemsNutrients(
     let knownTotal = 0;
     let contributing = 0;
     const missingFoodIds: string[] = [];
+    const estimatedFoodIds: string[] = [];
 
     for (const part of expandedPortions) {
       if (!part.food) {
@@ -919,6 +986,7 @@ export function aggregateMealItemsNutrients(
       }
       const m = extractFoodNutrientMeasurement(part.food, cid);
       if (m.value !== null && Number.isFinite(m.value)) {
+        if (m.provenance_tier !== 'direct_source' || !['measured_numeric','measured_zero','documented_absence'].includes(m.quality)) estimatedFoodIds.push(part.food.id);
         knownTotal += (m.value * part.raw_edible_g) / 100;
         contributing++;
       } else {
@@ -931,9 +999,10 @@ export function aggregateMealItemsNutrients(
     out[cid] = {
       canonical_nutrient_id: cid,
       label_en: def?.label_en || cid,
-      unit: def?.canonical_unit || 'mg',
+      unit: def?.canonical_unit || (Object.prototype.hasOwnProperty.call(ADVANCED_COMPONENTS, cid) ? ADVANCED_COMPONENTS[cid as AdvancedId].unit : 'mg'),
       known_total: roundedTotal,
       per_serving: roundedTotal,
+      estimated_food_ids: Array.from(new Set(estimatedFoodIds)),
       contributing_foods_count: contributing,
       total_foods_count: totalFoods,
       missing_food_ids: Array.from(new Set(missingFoodIds)),

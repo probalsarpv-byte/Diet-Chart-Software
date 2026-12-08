@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.0.0",
+  "sources": [
+    {
+      "source_id": "FCTB_2013",
+      "name": "Food Composition Table for Bangladesh (INFS/DU 2013 + Central V7.2)",
+      "priority": 1,
+      "recordCount": 381
+    },
+    {
+      "source_id": "USDA_SR_2018",
+      "name": "USDA National Nutrient Database for Standard Reference Legacy Release",
+      "priority": 2,
+      "recordCount": 144
+    },
+    {
+      "source_id": "LEGACY_SHUDDHO_INTL",
+      "name": "SHUDDHO Distinct Legacy International Foods (f_intl_0010..0012)",
+      "priority": 3,
+      "recordCount": 3
+    }
+  ]
+}

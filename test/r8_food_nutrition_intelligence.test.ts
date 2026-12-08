@@ -102,12 +102,12 @@ console.log('\n=== R8 FOOD, NUTRIENT, MECHANISM & SUBSTITUTION TEST SUITE ===\n'
 // ── GROUP A: FCTB V6 Baseline, Null vs Zero, Units & Aggregation ──────────────
 console.log('Group A: Canonical Foundation & Data Quality');
 check('A01: Preserves all 381 baseline foods from foods.json', () => {
-  const baselineFctb = (foodsData as FoodItem[]).filter(f => !f.id.startsWith('f_intl_'));
+  const baselineFctb = (foodsData as FoodItem[]).filter(f => !f.id.startsWith('f_intl_') && !f.id.startsWith('f_usda_'));
   assert.equal(baselineFctb.length, 381);
   assert.ok((foodsData as FoodItem[]).length >= 397);
   assert.ok(R8_BASELINE_FOODS.length >= 397);
-  assert.ok(R8_BASELINE_FOODS.some(f => f.id === 'f_intl_0001' && f.name_en === 'Chia seeds, dried'));
-  assert.ok(R8_BASELINE_FOODS.some(f => f.id === 'f_intl_0002' && f.name_en === 'Almonds, raw'));
+  assert.ok(R8_BASELINE_FOODS.some(f => f.id === 'f_intl_0001' && /chia/i.test(f.name_en)));
+  assert.ok(R8_BASELINE_FOODS.some(f => f.id === 'f_intl_0002' && /almond/i.test(f.name_en)));
 });
 
 check('A02: Canonical nutrient registry maps R7 aliases & unit conversions accurately', () => {
@@ -124,16 +124,21 @@ check('A02: Canonical nutrient registry maps R7 aliases & unit conversions accur
 });
 
 check('A03: Preserves null (missing_unknown) distinct from 0 (measured_zero)', () => {
-  const nullEnergyFood = R8_BASELINE_FOODS.find(f => f.per_100g.kcal === null);
+  const nullKFood = R8_BASELINE_FOODS.find(f => f.micronutrients?.potassium_mg === null);
+  const zeroKFood = R8_BASELINE_FOODS.find(f => f.micronutrients?.potassium_mg === 0);
   const zeroEnergyFood = R8_BASELINE_FOODS.find(f => f.per_100g.kcal === 0);
-  assert.ok(nullEnergyFood, 'Expected food with null kcal in foods.json');
+  assert.ok(nullKFood, 'Expected food with null potassium_mg in foods.json');
+  assert.ok(zeroKFood, 'Expected food with 0 potassium_mg in foods.json');
   assert.ok(zeroEnergyFood, 'Expected food with 0 kcal in foods.json');
-  const nullMeas = extractFoodNutrientMeasurement(nullEnergyFood!, 'energy');
-  const zeroMeas = extractFoodNutrientMeasurement(zeroEnergyFood!, 'energy');
+  const nullMeas = extractFoodNutrientMeasurement(nullKFood!, 'potassium');
+  const zeroKMeas = extractFoodNutrientMeasurement(zeroKFood!, 'potassium');
+  const zeroEnergyMeas = extractFoodNutrientMeasurement(zeroEnergyFood!, 'energy');
   assert.equal(nullMeas.value, null);
   assert.equal(nullMeas.quality, 'missing_unknown');
-  assert.equal(zeroMeas.value, 0);
-  assert.equal(zeroMeas.quality, 'measured_zero');
+  assert.equal(zeroKMeas.value, 0);
+  assert.equal(zeroKMeas.quality, 'measured_zero');
+  assert.equal(zeroEnergyMeas.value, 0);
+  assert.equal(zeroEnergyMeas.quality, 'measured_zero');
 });
 
 check('A04: Weight basis conversion & food metadata extension work deterministically', () => {

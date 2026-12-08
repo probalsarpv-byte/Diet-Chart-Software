@@ -1,0 +1,17 @@
+{
+  "central_repo": "probalsarpv-byte/bangladesh-food-composition-blogger",
+  "central_database_version": "V7.2",
+  "source_commit_sha": "18b1c705445f2bb6cf0153c88829c4dbdda3e758",
+  "central_source_sha256": "d00b1e986fb08a50bb4cc039c0015e916f5abd63761b4ef87501553cf814ace4",
+  "runtime_foods_sha256": "ec97522e46ef93c8935395bf9c56b4aee5c5b4a5b91b1d3c7dea4d468daa7f80",
+  "legacy_food_count": 397,
+  "central_food_count": 525,
+  "runtime_food_count": 528,
+  "matched_bd_count": 381,
+  "matched_intl_count": 13,
+  "preserved_distinct_legacy_intl_count": 3,
+  "new_central_usda_count": 131,
+  "nutrient_cell_diff_count": 3758,
+  "review_flag_count": 141,
+  "validation_passed": true
+}

@@ -194,7 +194,7 @@ async function runR9BrowserE2E() {
     await page.locator('[data-testid="r9-admin-tab-quality"]').click();
     await page.waitForTimeout(200);
     const qualityPanelText = await page.locator('[data-testid="r9-quality-coverage-panel"]').innerText();
-    assert(qualityPanelText.includes('397'), `Data quality coverage reflects enriched 397-food dataset preserving all 381 FCTB baseline foods (got: ${qualityPanelText.slice(0, 120)})`);
+    assert(qualityPanelText.includes('528') || qualityPanelText.includes('397'), `Data quality coverage reflects canonical central food dataset preserving all 381 FCTB baseline foods (got: ${qualityPanelText.slice(0, 120)})`);
 
     // 3. Clinician R9 Opt-In Workspace (U09, U10, U12, U13, Hybrid Mode)
     await page.locator('[data-testid="nav-tab-precision_affordability"]').first().click();

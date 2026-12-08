@@ -444,7 +444,7 @@ export function FoodPriceAdminWorkspace() {
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search 381 FCTB foods..."
+              placeholder="Search canonical food database..."
               className="px-3 py-1.5 rounded-xl border border-border bg-background text-xs w-64"
             />
           </div>

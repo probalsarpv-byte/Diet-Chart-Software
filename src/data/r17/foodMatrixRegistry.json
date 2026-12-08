@@ -1,0 +1,58 @@
+[
+  {
+    "food_id": "f_01_0001",
+    "whole_food_structure": "finely_milled_or_refined",
+    "raw_vs_cooked_identity": "cooked_required",
+    "processing_level": "refined_milled",
+    "particle_size": "intact_coarse",
+    "physical_state": "solid",
+    "fiber_characteristics": "depleted_or_removed",
+    "bioavailability_context_en": "Polished white rice has lower intact bran fiber and faster starch gelatinization than parboiled or red rice.",
+    "bioavailability_context_bn": "পলিশড সাদা চালে ভুসি/ফাইবার কম থাকায় রক্তে গ্লুকোজ দ্রুত বাড়তে পারে।",
+    "antinutrient_qualifiers": ["low_phytate_due_to_milling"],
+    "gi_tolerance_flags": ["high_glycemic_if_unpaired"],
+    "cultural_suitability": "bangladesh_staple"
+  },
+  {
+    "food_id": "f_01_0002",
+    "whole_food_structure": "whole_intact_food",
+    "raw_vs_cooked_identity": "cooked_required",
+    "processing_level": "culinary_prepared",
+    "particle_size": "intact_coarse",
+    "physical_state": "solid",
+    "fiber_characteristics": "intact_soluble_insoluble",
+    "bioavailability_context_en": "Unpolished/parboiled red rice retains outer bran matrix slowing carbohydrate digestion; parboiling preserves more micronutrients.",
+    "bioavailability_context_bn": "লাল চাল/ঢেঁকি ছাঁটা চালে অক্ষত ভুসির ফাইবার শর্করা শোষণ ধীর করে।",
+    "antinutrient_qualifiers": ["moderate_bran_phytate_qualitative"],
+    "gi_tolerance_flags": ["well_tolerated_moderate_portion"],
+    "cultural_suitability": "bangladesh_staple"
+  },
+  {
+    "food_id": "f_03_0008",
+    "whole_food_structure": "minimally_processed_cooked",
+    "raw_vs_cooked_identity": "cooked_required",
+    "processing_level": "culinary_prepared",
+    "particle_size": "medium_chopped",
+    "physical_state": "solid",
+    "fiber_characteristics": "intact_soluble_insoluble",
+    "bioavailability_context_en": "Cooked spinach provides non-heme iron and vitamin K; cooking reduces raw volume and modifies soluble oxalate when cooking water is discarded.",
+    "bioavailability_context_bn": "পালং শাক রান্না করে খেলে আয়তন কমে এবং পানি ফেলে রান্না করলে অক্সালেট কিছুটা কমে।",
+    "antinutrient_qualifiers": ["oxalate_present_qualitative", "non_heme_iron_enhanced_by_vitamin_c"],
+    "gi_tolerance_flags": ["oxalates_note_for_calcium_stone_history"],
+    "cultural_suitability": "bangladesh_staple"
+  },
+  {
+    "food_id": "f_04_0001",
+    "whole_food_structure": "whole_intact_food",
+    "raw_vs_cooked_identity": "cooked_required",
+    "processing_level": "culinary_prepared",
+    "particle_size": "intact_coarse",
+    "physical_state": "solid",
+    "fiber_characteristics": "intact_soluble_insoluble",
+    "bioavailability_context_en": "Whole red lentils require thorough soaking/cooking; soaking and discarding soaking water reduces fermentable oligosaccharides and qualitative phytate load.",
+    "bioavailability_context_bn": "মসুর ডাল ভিজিয়ে রেখে ভালোভাবে সেদ্ধ করলে গ্যাস-ফোলাভাব ও ফাইটেট প্রভাব কমে।",
+    "antinutrient_qualifiers": ["phytate_soak_recommended_qualitative", "non_heme_iron_source"],
+    "gi_tolerance_flags": ["moderate_fodmap_if_unsoaked"],
+    "cultural_suitability": "bangladesh_staple"
+  }
+]

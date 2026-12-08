@@ -1752,7 +1752,7 @@ check('R01–R10 & N01–N12: Scoped recipe authorization, cumulative oil ledger
   assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim, MD', clinicianRole: 'CLINICAL_DIRECTOR', patient: basePatient, visitId: 'wrong_vis', weeklyDietPlan: planWithAdded }).ok, false);
   assert.equal(authorizeAndApprovePatientRecipe({ record: { ...recV1.record, status: 'stale_needs_review' }, clinicianId: 'Dr. A. Karim, MD', clinicianRole: 'CLINICAL_DIRECTOR', patient: basePatient, visitId: 'vis_r9_01', weeklyDietPlan: planWithAdded }).ok, false);
   assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Asst User', clinicianRole: 'ASSISTANT_DIETITIAN', patient: basePatient, visitId: 'vis_r9_01', weeklyDietPlan: planWithAdded }).ok, false);
-  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim, MD', clinicianRole: 'CLINICAL_DIRECTOR', patient: { ...basePatient, confirmed_allergies: ['sarpunti'] }, visitId: 'vis_r9_01', weeklyDietPlan: planWithAdded }).ok, false);
+  assert.equal(authorizeAndApprovePatientRecipe({ record: recV1.record, clinicianId: 'Dr. A. Karim, MD', clinicianRole: 'CLINICAL_DIRECTOR', patient: { ...basePatient, confirmed_allergies: ['barb'] }, visitId: 'vis_r9_01', weeklyDietPlan: planWithAdded }).ok, false);
 
   const authRec = authorizeAndApprovePatientRecipe({
     record: recV1.record,

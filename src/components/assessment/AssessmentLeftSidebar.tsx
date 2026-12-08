@@ -110,7 +110,7 @@ export const AssessmentLeftSidebar: React.FC = () => {
       {/* Step Navigation List */}
       <div className="bg-card border border-border rounded-2xl p-2.5 shadow-subtle space-y-1">
         <div className="px-2 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-          {bn ? 'অ্যাসেসমেন্ট ধাপসমূহ (১-৯)' : 'Assessment Steps (1-9)'}
+          {bn ? 'অ্যাসেসমেন্ট ধাপসমূহ (১-১১)' : 'Assessment Steps (1-11)'}
         </div>
 
         {ASSESSMENT_STEPS.map((step) => {

@@ -29,11 +29,14 @@ import {
   updateRecipeIngredientQuantity,
 } from '@/engine/r8/recipeEngine';
 import { R8Recipe } from '@/types/r8FoodKnowledge';
+import databaseManifest from '@/data/food-composition/databaseManifest.json';
+import advancedNutrientsData from '@/data/food-composition/advancedNutrients.json';
 import {
   AlertTriangle,
   BookOpen,
   ChefHat,
   CheckCircle2,
+  Database,
   FlaskConical,
   Network,
   Search,
@@ -93,6 +96,8 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
   // Tab 1: Food Explorer state
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<'ALL' | 'BD_FCTB' | 'INTL_USDA'>('ALL');
+  const [showManifestPanel, setShowManifestPanel] = useState<boolean>(false);
   const [patientSafetyFilter, setPatientSafetyFilter] = useState<boolean>(true);
   const [selectedFoodId, setSelectedFoodId] = useState<string>('f_02_0008'); // Lentil default
 
@@ -159,8 +164,11 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     return R8_BASELINE_FOODS.filter(f => {
       if (categoryFilter !== 'ALL' && f.category !== categoryFilter) return false;
+      const isIntlOrUsda = f.id.startsWith('f_intl_') || f.id.startsWith('f_usda_') || f.source_id === 'USDA_SR_2018';
+      if (sourceFilter === 'BD_FCTB' && isIntlOrUsda) return false;
+      if (sourceFilter === 'INTL_USDA' && !isIntlOrUsda) return false;
       if (q) {
-        const hay = `${f.id} ${f.name_en} ${f.name_bn} ${f.category}`.toLowerCase();
+        const hay = `${f.id} ${f.code || ''} ${f.central_source_code || ''} ${f.name_en} ${f.name_bn} ${f.category}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (patientSafetyFilter && patient) {
@@ -171,7 +179,7 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
       }
       return true;
     }).slice(0, 60);
-  }, [searchQuery, categoryFilter, patientSafetyFilter, patient, trafficLight]);
+  }, [searchQuery, categoryFilter, sourceFilter, patientSafetyFilter, patient, trafficLight]);
 
   const selectedFood = useMemo(
     () => R8_BASELINE_FOODS.find(f => f.id === selectedFoodId) || filteredFoods[0] || R8_BASELINE_FOODS[0],
@@ -246,8 +254,8 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground mt-1">
               {bn
-                ? 'FCTB V6 ভিত্তিক ৩৮১টি খাবার, অনুপস্থিত বনাম শূন্য মানের স্বচ্ছতা এবং প্রমাণ-ভিত্তিক মেকানিজম নেটওয়ার্ক।'
-                : '381 FCTB V6 foods with explicit missing-vs-zero fidelity, evidence-tiered mechanisms, and patient safety filtering.'}
+                ? `কেন্দ্রীয় ডাটাবেস ${databaseManifest.databaseVersion} ভিত্তিক ${databaseManifest.counts.totalRuntimeFoods}টি খাবার (${databaseManifest.counts.bangladeshFctbFoods}টি বাংলাদেশ FCTB + ${databaseManifest.counts.internationalLegacyPreserved + databaseManifest.counts.newCentralUsdaFoods}টি আন্তর্জাতিক/USDA), অনুপস্থিত বনাম শূন্য মানের স্বচ্ছতা এবং প্রমাণ-ভিত্তিক মেকানিজম নেটওয়ার্ক।`
+                : `${databaseManifest.counts.totalRuntimeFoods} canonical foods (${databaseManifest.counts.bangladeshFctbFoods} Bangladesh FCTB + ${databaseManifest.counts.internationalLegacyPreserved + databaseManifest.counts.newCentralUsdaFoods} International/USDA, Central DB ${databaseManifest.databaseVersion}) with explicit provenance, missing-vs-zero fidelity, and safety filtering.`}
             </p>
           </div>
 
@@ -316,7 +324,7 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
               <select
                 value={categoryFilter}
                 onChange={e => setCategoryFilter(e.target.value)}
-                className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                className="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
               >
                 {categories.map(c => (
                   <option key={c} value={c}>
@@ -324,6 +332,27 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
                   </option>
                 ))}
               </select>
+
+              <select
+                data-testid="r8-source-filter"
+                value={sourceFilter}
+                onChange={e => setSourceFilter(e.target.value as 'ALL' | 'BD_FCTB' | 'INTL_USDA')}
+                className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+              >
+                <option value="ALL">{bn ? 'সকল উৎস' : 'All Foods'}</option>
+                <option value="BD_FCTB">{bn ? 'বাংলাদেশ FCTB' : 'Bangladesh FCTB'}</option>
+                <option value="INTL_USDA">{bn ? 'আন্তর্জাতিক / USDA' : 'International / USDA'}</option>
+              </select>
+
+              <button
+                type="button"
+                data-testid="r8-manifest-toggle"
+                onClick={() => setShowManifestPanel(v => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-medium hover:bg-muted/50"
+              >
+                <Database className="h-3.5 w-3.5 text-primary" />
+                <span>{databaseManifest.databaseVersion}</span>
+              </button>
 
               <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none px-2.5 py-1.5 rounded-lg border border-border bg-background">
                 <input
@@ -378,6 +407,26 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
                 );
               })}
             </div>
+
+            {showManifestPanel && (
+              <div
+                data-testid="r8-db-manifest-panel"
+                className="rounded-xl border border-border bg-muted/30 p-3 text-xs space-y-1.5"
+              >
+                <div className="font-semibold text-foreground flex items-center justify-between">
+                  <span>Central Food DB {databaseManifest.databaseVersion}</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {databaseManifest.sourceCommitSha.slice(0, 8)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1 text-[11px] text-muted-foreground">
+                  <span>Total Runtime: {databaseManifest.counts.totalRuntimeFoods}</span>
+                  <span>BD FCTB: {databaseManifest.counts.bangladeshFctbFoods}</span>
+                  <span>Legacy Intl: {databaseManifest.counts.internationalLegacyPreserved}</span>
+                  <span>New USDA: {databaseManifest.counts.newCentralUsdaFoods}</span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right: Food Detail */}
@@ -386,8 +435,25 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
               <>
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
                   <div>
-                    <div className="text-[11px] font-mono text-muted-foreground">
-                      {selectedFood.id} · {selectedFoodMeta?.source_version} · {selectedFoodMeta?.food_state.toUpperCase()} ({selectedFoodMeta?.measurement_basis})
+                    <div className="text-[11px] font-mono text-muted-foreground flex flex-wrap items-center gap-1.5">
+                      <span>{selectedFood.id}</span>
+                      {selectedFood.central_source_code && <span>· Code: {selectedFood.central_source_code}</span>}
+                      <span>· {selectedFood.source_id === 'BD_FCT_2013' ? 'FCTB (BD_FCT_2013)' : (selectedFood.source_id || selectedFoodMeta?.source_version)}</span>
+                      <span>· {selectedFoodMeta?.food_state.toUpperCase()} ({selectedFoodMeta?.measurement_basis})</span>
+                      <span>
+                        · EPF: {selectedFood.edible_portion_factor ?? 'Unknown'}
+                      </span>
+                      {selectedFood.review_status && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold ${
+                            selectedFood.review_status === 'verified_legacy' || selectedFood.review_status === 'central_reviewed'
+                              ? 'bg-emerald-500/15 text-emerald-600'
+                              : 'bg-amber-500/15 text-amber-600'
+                          }`}
+                        >
+                          {selectedFood.review_status}
+                        </span>
+                      )}
                     </div>
                     <h2 className="text-lg font-bold text-foreground mt-0.5">{selectedFood.name_en}</h2>
                     <div className="text-sm text-muted-foreground">{selectedFood.name_bn}</div>
@@ -456,12 +522,56 @@ export const FoodKnowledgeWorkspace: React.FC = () => {
                               <span className="text-xs font-normal text-amber-600">Unavailable (FCTB null)</span>
                             )}
                           </div>
-                          <div className="text-[10px] text-muted-foreground">{meas.quality}</div>
+                          <div className="text-[10px] mt-0.5">
+                            <span
+                              className={`inline-block px-1.5 py-0.5 rounded font-medium ${
+                                meas.quality === 'missing_unknown' || meas.quality === 'unavailable'
+                                  ? 'bg-amber-500/15 text-amber-600'
+                                  : meas.quality === 'calculated_estimate' || meas.quality === 'estimated_category' || meas.quality === 'trace_amount'
+                                  ? 'bg-sky-500/15 text-sky-600'
+                                  : 'bg-emerald-500/15 text-emerald-600'
+                              }`}
+                            >
+                              {meas.quality === 'missing_unknown' || meas.quality === 'unavailable'
+                                ? 'Missing'
+                                : meas.quality === 'calculated_estimate'
+                                ? 'Calculated Estimate'
+                                : meas.quality === 'trace_amount'
+                                ? 'Trace'
+                                : meas.quality === 'estimated_category'
+                                ? 'Estimated / Supplemented'
+                                : 'Published'}
+                            </span>
+                          </div>
                         </div>
                       );
                     })}
                   </div>
                 </div>
+
+                {/* Advanced Nutrient & Annex Profile */}
+                {(() => {
+                  const adv = (advancedNutrientsData as Record<string, { top_level?: Record<string, number>; annex?: Record<string, number> }>)[selectedFood.id];
+                  if (!adv) return null;
+                  const topEntries = Object.entries(adv.top_level || {});
+                  const annexEntries = Object.entries(adv.annex || {}).slice(0, 12);
+                  if (topEntries.length === 0 && annexEntries.length === 0) return null;
+                  return (
+                    <div data-testid="r8-advanced-nutrients" className="space-y-2 pt-2 border-t border-border">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        {bn ? 'উন্নত পুষ্টি ও অ্যামিনো/ফ্যাটি এসিড প্রোফাইল' : 'Advanced Nutrients, Fatty Acids & Annex Profile'}
+                      </h3>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {[...topEntries, ...annexEntries].map(([k, v]) => (
+                          <div key={k} className="p-2 rounded-lg border border-border/60 bg-background/50">
+                            <div className="text-[10px] font-mono text-muted-foreground truncate">{k}</div>
+                            <div className="text-xs font-bold font-mono">{v}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Bioactives */}
                 {selectedFoodNetwork && selectedFoodNetwork.bioactives && selectedFoodNetwork.bioactives.length > 0 && (

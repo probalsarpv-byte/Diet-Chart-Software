@@ -541,6 +541,9 @@ export interface R5NutritionAdjustmentContract {
     protein_g_per_kg?: number;
     fluid_ml_max?: number;
     carbohydrate_g_max?: number;
+    carbohydrate_g_max_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate';
+    protein_g_per_kg_max?: number;
+    protein_g_per_kg_max_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate';
     carbohydrate_consistency_required: boolean;
   };
   meal_carbohydrate_targets?: Partial<Record<'breakfast' | 'lunch' | 'evening_snack' | 'dinner', MealCarbohydrateTargetSpec>>;
