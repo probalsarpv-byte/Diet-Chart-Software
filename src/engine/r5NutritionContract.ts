@@ -629,6 +629,19 @@ export function buildR5NutritionAdjustmentContract(options: {
         : undefined;
   const fluidLimitAuthorizedBy = fluidPrescriptionRecord?.authorized_by || fluidPrescriptionRecord?.clinician_id;
   const fluidLimitAuthorizedAt = fluidPrescriptionRecord?.authorized_at || fluidPrescriptionRecord?.timestamp;
+  const legacyFluidLimit =
+    patient.fluid_prescription?.total_fluid_limit_ml ||
+    (patient as any).prescriptions?.fluid?.limit_ml ||
+    patient.clinical_safety?.fluid_restriction?.limit_ml;
+  if (legacyFluidLimit && !fluidLimit) {
+    clinicalReviewFlags.push({
+      parameter: 'fluid',
+      flag: 'CLINICAL_REVIEW_REQUIRED',
+      rationale_en: `Legacy fluid limit ${legacyFluidLimit} mL/day is not explicitly clinician-authorized and requires reconciliation before hard restriction enforcement.`,
+      rationale_bn: `তরল সীমা ${legacyFluidLimit} মিলি/দিনের অনুমোদন প্রমাণ অনুপস্থিত; কঠোর সীমা কার্যকর করার আগে যাচাই আবশ্যক।`,
+      evidence_status: 'CLINICAL_REVIEW_REQUIRED'
+    });
+  }
   const phosEval = classifyMarkerState(r7LabSummary.observations.phosphorus, labsAny.phosphorus ?? labsAny.serum_phosphorus);
   const serumP = phosEval.value;
   const phosphorusLimit = patientPrescriptions?.phosphorus?.limit_mg;

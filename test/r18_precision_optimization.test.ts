@@ -229,7 +229,11 @@ describe('SHUDDHO R18 — Precision Optimization Engine (U40–U42 & Safety Gate
     // Scenario 22 & 23: Standalone Flexible Prescription & unsafe cumulative combination detection
     const highKFood = ALL_FOODS.find(f => (f.micronutrients?.potassium_mg ?? 0) > 400)!;
     const r5Renal: R5NutritionAdjustmentContract = {
-      nutrient_constraints: { potassium_mg_max: 600, carbohydrate_consistency_required: false },
+      nutrient_constraints: {
+        potassium_mg_max: 600,
+        potassium_mg_max_provenance: 'clinician_approved',
+        carbohydrate_consistency_required: false,
+      },
     } as any;
     const flexRx: R9FlexiblePrescriptionSnapshot = {
       prescription_id: 'flex_r18_1',

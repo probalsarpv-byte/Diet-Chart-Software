@@ -64,7 +64,16 @@ describe('SHUDDHO R17 — U35 Multimorbidity Conflict Map & Safety Boundaries', 
     // 1. Diabetes + CKD with individualized R5 constraints
     const t2dCkdPt = makePt({ selected_conditions: ['t2d_ir', 'ckd_stage_1_3b'] });
     const r5Individualized: R5NutritionAdjustmentContract = {
-      nutrient_constraints: { protein_g_per_kg: 0.8, potassium_mg_max: 2200, phosphorus_mg_max: 850, sodium_mg_max: 2000, carbohydrate_consistency_required: true },
+      nutrient_constraints: {
+        protein_g_per_kg: 0.8,
+        potassium_mg_max: 2200,
+        potassium_mg_max_provenance: 'clinician_approved',
+        phosphorus_mg_max: 850,
+        phosphorus_mg_max_provenance: 'clinician_approved',
+        sodium_mg_max: 2000,
+        sodium_mg_max_provenance: 'clinician_approved',
+        carbohydrate_consistency_required: true,
+      },
     } as any;
     const map1 = buildClinicalConflictMap({ patient: t2dCkdPt, visitId: 'v1', r5Contract: r5Individualized });
     const t2dCkdConflict = map1.conflicts.find(c => c.conflict_id === 'R17_CONFLICT_T2D_CKD')!;
