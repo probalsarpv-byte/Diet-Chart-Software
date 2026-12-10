@@ -23,6 +23,7 @@ import {
   R7ReferenceProvenance
 } from '@/types/r7Laboratory';
 import { R5PopulationProfile } from '@/types/r5Systems';
+import { adultReviewContext, exploratoryRangeApplicable, validReferenceBounds, referenceDirection, comparableLabs, thyroidDiscordance, a1cReliabilityReasons } from './iciLabContext';
 import { PatientProfile, StructuredLabEntry } from '@/types';
 import {
   resolveCanonicalMarker,
@@ -105,6 +106,7 @@ function resolveLayer1Reference(
   populationNotes?: string;
 } {
   // 1. Laboratory-provided reference interval has priority
+  if ((obs.lab_ref_low !== undefined || obs.lab_ref_high !== undefined) && !validReferenceBounds({low:obs.lab_ref_low,high:obs.lab_ref_high})) { return {display: 'Invalid laboratory reference interval; reconcile', provenance: 'unavailable', isAdultIntervalInapplicableToPediatric:false}; }
   if (obs.lab_ref_low !== undefined || obs.lab_ref_high !== undefined) {
     const lo = obs.lab_ref_low !== undefined ? roundDisplay(obs.lab_ref_low) : '';
     const hi = obs.lab_ref_high !== undefined ? roundDisplay(obs.lab_ref_high) : '';
@@ -269,6 +271,9 @@ export function evaluateBiomarkerObservation(
   }
   if (obs.availability === 'not_tested' || obs.availability === 'declined_unavailable') {
     return baseReturn('not_assessed', 'Not tested / unavailable.', 'পরীক্ষা করা হয়নি বা অনুপলব্ধ।');
+  }
+  if (obs.data_quality_flags.includes('manual_marker_review_required') || obs.data_quality_flags.includes('cached_only_review_required')) {
+    return baseReturn('clinical_review_required', 'Recorded report result requires manual review; no automated threshold or nutrient prescription is authorized.', 'রিপোর্টের তথ্য সংরক্ষিত; ক্লিনিক্যাল যাচাই প্রয়োজন। স্বয়ংক্রিয় সীমা বা সাপ্লিমেন্ট নির্ধারণ নয়।', 'moderate_review');
   }
   if (obs.data_quality_flags.includes('conflicting_duplicate_results')) {
     return baseReturn(
@@ -578,7 +583,7 @@ export function evaluateBiomarkerObservation(
   // Layer 3: Exploratory Functional Range (never overrides Layers 1/2!)
   let exploratoryStatus: R7DualRangeBiomarkerEvaluation['exploratory_functional_status'] = 'not_supported';
   let layer3: R7DualRangeBiomarkerEvaluation['layer3_exploratory_functional'];
-  if (def?.exploratory_functional_range && !isInequality && def.population_applicability !== 'adult_only') {
+  if (def?.exploratory_functional_range && exploratoryRangeApplicable(population, def.population_applicability, def.exploratory_functional_range, obs.is_exact_measurement && !isInequality && isEligibleCanonicalScalarObservation(obs))) {
     const exp = def.exploratory_functional_range;
     const inExp =
       (exp.low === undefined || val >= exp.low) &&
@@ -1170,13 +1175,17 @@ export function evaluateBiomarkerPatterns(options: {
   evaluations: R7DualRangeBiomarkerEvaluation[];
   derived: R7DerivedBiomarkerResult[];
   population: R5PopulationProfile;
+  patient?: Partial<PatientProfile>;
 }): R7BiomarkerPatternFinding[] {
   const { observations: obs, derived, population } = options;
   const patterns: R7BiomarkerPatternFinding[] = [];
+  const patternRefs = Object.fromEntries(options.evaluations.filter(e=>obs[e.observation.canonical_marker_id]?.observation_id===e.observation.observation_id).map(e => [e.observation.canonical_marker_id, e.layer1_reference_interval]));
+  const adultContext = adultReviewContext(population);
+  const a1cReasons = a1cReliabilityReasons(obs, population, patternRefs, options.patient?.confirmed_conditions || []);
 
   const getObs = (id: string) => {
     const o = obs[id];
-    return o && o.is_interpretable && o.normalized_value !== undefined ? o : undefined;
+    return o && isEligibleCanonicalScalarObservation(o) ? o : undefined;
   };
   const deriveVerifState = (list: Array<R7NormalizedLabObservation | undefined>): R7BiomarkerPatternFinding['verification_state'] => {
     const valid = list.filter((x): x is R7NormalizedLabObservation => Boolean(x));
@@ -1188,11 +1197,28 @@ export function evaluateBiomarkerPatterns(options: {
   };
   const popLabel = `${population.life_stage}${population.pregnancy?.active ? ` (pregnancy T${population.pregnancy.trimester})` : ''}${population.sex !== 'unentered' ? `, ${population.sex}` : ', sex unspecified'}`;
 
+  // ICI-A: HbA1c reliability is a cross-panel review, not a diagnosis or medication order.
+  if (a1cReasons.length) {
+    const relevant = ['hba1c','hemoglobin','mcv','rbc','rdw','ferritin','fasting_glucose','postprandial_glucose'].map(getObs).filter((x): x is R7NormalizedLabObservation => Boolean(x));
+    patterns.push({
+      pattern_id:'glycemic_measurement_reliability',title_en:'HbA1c and red-cell context review',title_bn:'এইচবিএ১সি ও লোহিত রক্তকণিকার প্রেক্ষাপট',
+      supporting_observation_ids:relevant.filter(x=>!['fasting_glucose','postprandial_glucose'].includes(x.canonical_marker_id)).map(x=>x.observation_id),
+      contradictory_observation_ids:[],missing_relevant_markers:['hemoglobin','mcv','ferritin','fasting_glucose'].filter(id=>!getObs(id)),
+      applicable_population:popLabel,verification_state:deriveVerifState(relevant),evidence_certainty:'clinical_review_indicated',
+      clinical_interpretation_en:a1cReasons.join(' ')+' HbA1c may be unreliable; this does not prove a hemoglobin variant or predict the direction of bias.',
+      clinical_interpretation_bn:'রক্তকণিকার পরিবর্তন বা আয়রন সমস্যায় HbA1c-এর নির্ভরযোগ্যতা প্রভাবিত হতে পারে। ভ্যারিয়েন্ট বা ভুলের দিক নিশ্চিত নয়।',
+      possible_nutrition_implications_en:['Review glucose observations and current prescribed regimen before changing carbohydrate or energy targets.'],
+      possible_nutrition_implications_bn:['কার্বোহাইড্রেট বা শক্তির লক্ষ্য পরিবর্তনের আগে গ্লুকোজ ও বর্তমান চিকিৎসা পরিকল্পনা যাচাই করুন।'],
+      relevant_functional_systems:['transport','energy','communication'],monitoring_considerations_en:['Check assay method, RBC turnover, bleeding/transfusion and glucose–HbA1c discordance.'],
+      recommended_review_action_en:'Use appropriate verified glucose measurements and clinician review; do not rely solely on HbA1c.',
+      recommended_review_action_bn:'যাচাইকৃত গ্লুকোজ ও চিকিৎসকের পর্যালোচনা ব্যবহার করুন; শুধু HbA1c নয়।',evidence_ids:['EVID_ADA_2026_GLYCEMIC']
+    });
+  }
   // 1. Glycemic Dysregulation Pattern
   {
     const fbg = getObs('fasting_glucose');
     const ppbs = getObs('postprandial_glucose');
-    const a1c = getObs('hba1c');
+    const a1c = a1cReasons.length ? undefined : getObs('hba1c');
     const present = [fbg, ppbs, a1c].filter((x): x is R7NormalizedLabObservation => Boolean(x));
     if (present.length > 0) {
       const supporting: string[] = [];
@@ -1201,7 +1227,7 @@ export function evaluateBiomarkerPatterns(options: {
       if (a1c && a1c.normalized_value! >= 5.7) supporting.push(a1c.observation_id); else if (a1c) contradictory.push(a1c.observation_id);
       if (ppbs && ppbs.normalized_value! >= 140) supporting.push(ppbs.observation_id); else if (ppbs) contradictory.push(ppbs.observation_id);
 
-      const missing = ['fasting_glucose', 'hba1c', 'postprandial_glucose'].filter(k => !getObs(k));
+      const missing = ['fasting_glucose', 'hba1c', 'postprandial_glucose'].filter(k => !getObs(k) || (k==='hba1c' && a1cReasons.length>0));
       if (supporting.length > 0) {
         patterns.push({
           pattern_id: 'glycemic_dysregulation',
@@ -1391,32 +1417,46 @@ export function evaluateBiomarkerPatterns(options: {
     const mcv = getObs('mcv');
     const crp = getObs('hs_crp') || getObs('crp');
     const tsat = derived.find(d => d.derived_id === 'transferrin_saturation' && d.status === 'calculated');
-    const present = [hb, ferr, mcv, crp].filter((x): x is R7NormalizedLabObservation => Boolean(x));
-    const hbLow = hb && hb.normalized_value! < (population.pregnancy?.active ? 11.0 : population.sex === 'male' ? 13.0 : 12.0);
-    const ferrLow = ferr && ferr.normalized_value! < 30;
-    const ferrHighWithInflamm = ferr && ferr.normalized_value! > 150 && crp && crp.normalized_value! > 3.0;
-
-    if ([hb, ferr, mcv].some(Boolean) && (hbLow || ferrLow || ferrHighWithInflamm || (tsat && tsat.value! < 20))) {
+    const cbcMarkers = ['hemoglobin','hematocrit','mcv','mch','mchc','rbc','rdw','ferritin','serum_iron','tibc','crp','hs_crp','vitamin_b12','folate'];
+    const present = cbcMarkers.map(getObs).filter((x): x is R7NormalizedLabObservation => Boolean(x));
+    const direction=(id:string)=>!adultContext && patternRefs[id]?.provenance!=='laboratory_provided' ? 'unknown' : referenceDirection(getObs(id),patternRefs[id]);
+    const hbLow = direction('hemoglobin')==='low';
+    const ferrLow = direction('ferritin')==='low' || (adultContext && ferr && ferr.normalized_value! < 15);
+    const inflammation = direction('crp')==='high'||direction('hs_crp')==='high';
+    const ferrHighWithInflamm = Boolean(ferr && inflammation);
+    const micro = adultContext && direction('mcv')==='low';
+    const macro = adultContext && direction('mcv')==='high';
+    const cbcComparable=Boolean(hb&&mcv&&comparableLabs(hb,mcv));
+    const rdwWithin=direction('rdw')==='within';
+    const traitReview=Boolean(micro && cbcComparable && ferr && comparableLabs(mcv,ferr) && ['within','high'].includes(direction('ferritin')) && !ferrLow && !inflammation && getObs('rdw') && comparableLabs(mcv,getObs('rdw')) && rdwWithin);
+    const mixedReview=Boolean((hbLow||micro||macro) && ((direction('vitamin_b12')==='low'&&comparableLabs(hb,getObs('vitamin_b12')))||(direction('folate')==='low'&&comparableLabs(hb,getObs('folate')))));
+    const contextNotes=[
+      'CBC and iron-status observations need etiology review; hemoglobin, MCV, MCH, MCHC or RDW alone do not establish a nutrient deficiency.',
+      micro ? 'Microcytosis: evaluate iron depletion, inflammation and thalassemia/other hemoglobinopathy; review RBC count and RDW, not a diagnostic index alone.' : '',
+      traitReview ? 'Microcytosis with normal RDW and non-low ferritin raises thalassemia trait/hemoglobinopathy as a differential; confirm history and hemoglobin analysis, and consider coexisting iron deficiency.' : '',
+      ferrHighWithInflamm ? 'Inflammation can raise ferritin and mask iron depletion; interpret TSAT alongside ferritin.' : '',
+      mixedReview ? 'B12/folate abnormalities may coexist with iron-related findings; mixed deficiency can mask the expected MCV pattern.' : '',
+      !cbcComparable && hb && mcv ? 'Collection episode compatibility is not established; repeat or reconcile before assigning a joint pattern.' : '',
+      !adultContext ? 'Use life-stage-specific laboratory ranges and specialist review; adult differential thresholds are not applied.' : '',
+      'Assess intake, absorption, medications, bleeding, family history and other causes before authorizing supplements.'
+    ].filter(Boolean);
+    if (present.length>0 && (hbLow || ferrLow || ferrHighWithInflamm || micro || macro || mixedReview || (tsat && tsat.value! < 20))) {
       patterns.push({
         pattern_id: 'iron_anemia_review',
         title_en: 'Iron Status & Anemia-Related Review',
         title_bn: 'আয়রন স্ট্যাটাস ও অ্যানিমিয়া পর্যালোচনা',
         supporting_observation_ids: present.map(p => p.observation_id),
         contradictory_observation_ids: [],
-        missing_relevant_markers: ['ferritin', 'serum_iron', 'tibc', 'hs_crp'].filter(id => !getObs(id)),
+        missing_relevant_markers: ['hemoglobin','mcv','mch','mchc','rbc','rdw','ferritin','serum_iron','tibc','vitamin_b12','folate'].filter(id => !getObs(id)).concat(crp?[]:['crp']),
         applicable_population: popLabel,
         verification_state: deriveVerifState(present),
-        evidence_certainty: ferrLow && hbLow ? 'guideline_supported' : 'clinical_review_indicated',
-        clinical_interpretation_en: ferrHighWithInflamm
-          ? 'Elevated ferritin coexists with inflammatory marker elevation; ferritin alone cannot exclude iron deficiency due to acute-phase response — review TSAT and MCV.'
-          : 'Iron depletion or reduced hemoglobin context requires clinician evaluation of etiology (dietary inadequacy, malabsorption, PPIs, or blood loss) before empiric iron prescribing.',
-        clinical_interpretation_bn: ferrHighWithInflamm
-          ? 'উচ্চ প্রদাহের সাথে ফেরিটিন বৃদ্ধি: প্রদাহ আয়রন ঘাটতি আড়াল করতে পারে; টিস্যাট ও এমসিভি দেখা প্রয়োজন।'
-          : 'হিমোগ্লোবিন বা ফেরিটিনের ঘাটতি মূল্যায়ন ও কারণ অনুসন্ধান প্রয়োজন।',
-        possible_nutrition_implications_en: ['Separate dietary iron enhancers (vitamin C) from tea/coffee polyphenols and calcium supplements'],
+        evidence_certainty: 'clinical_review_indicated',
+        clinical_interpretation_en: contextNotes.join(' '),
+        clinical_interpretation_bn: ['CBC, আয়রন প্রোফাইল, প্রদাহ ও বি১২-ফোলেট মিলিয়ে কারণ পর্যালোচনা প্রয়োজন।', micro?'মাইক্রোসাইটোসিসে আয়রন ঘাটতি, প্রদাহ ও থ্যালাসেমিয়া সম্ভাবনা বিবেচ্য; নিশ্চিত রোগনির্ণয় নয়।':'',traitReview?'স্বাভাবিক RDW ও ফেরিটিন থাকলেও আয়রন ঘাটতি সম্পূর্ণ বাদ যায় না; হিমোগ্লোবিন বিশ্লেষণ ও পারিবারিক ইতিহাস যাচাই করুন।':'',ferrHighWithInflamm?'প্রদাহ ফেরিটিন বাড়িয়ে আয়রন ঘাটতি আড়াল করতে পারে।':'',mixedReview?'মিশ্র ঘাটতিতে MCV স্বাভাবিকও থাকতে পারে।':'',!cbcComparable&&hb&&mcv?'রক্ত সংগ্রহের সময় মিলিয়ে দেখুন।':''].filter(Boolean).join(' '),
+        possible_nutrition_implications_en: ['Review usual iron, B12 and folate intake and absorption; only consider targeted supplementation after cause and safety review.'],
         possible_nutrition_implications_bn: ['চা/কফি ও ক্যালসিয়াম থেকে আয়রনযুক্ত খাবারের বিরতি রাখা'],
         relevant_functional_systems: ['transport', 'assimilation', 'energy'],
-        monitoring_considerations_en: ['Check CBC, ferritin alongside CRP, and TSAT'],
+        monitoring_considerations_en: ['Review CBC indices, ferritin with CRP and TSAT; consider B12/folate, bleeding and hemoglobin analysis where indicated.'],
         recommended_review_action_en: 'Verify whether iron supplementation is clinically indicated prior to authorization.',
         recommended_review_action_bn: 'চিকিৎসকের মাধ্যমে আয়রনের প্রয়োজনীয়তা যাচাই করুন।',
         evidence_ids: ['EVID_WHO_2020_FERRITIN']
@@ -1430,7 +1470,7 @@ export function evaluateBiomarkerPatterns(options: {
     const fol = getObs('folate');
     const hcy = getObs('homocysteine');
     const mma = getObs('methylmalonic_acid');
-    const present = [b12, fol, hcy, mma].filter((x): x is R7NormalizedLabObservation => Boolean(x));
+    const present = [b12, fol, hcy, mma, getObs('hemoglobin'), getObs('mcv'), getObs('rdw'), getObs('creatinine'), getObs('reported_egfr')].filter((x): x is R7NormalizedLabObservation => Boolean(x));
     const hasSignal =
       (b12 && b12.normalized_value! < 350) ||
       (fol && fol.normalized_value! < 4.0) ||
@@ -1445,13 +1485,13 @@ export function evaluateBiomarkerPatterns(options: {
         title_bn: 'ভিটামিন বি১২ ও ফোলেট বায়োমার্কার পর্যালোচনা',
         supporting_observation_ids: present.map(p => p.observation_id),
         contradictory_observation_ids: [],
-        missing_relevant_markers: ['vitamin_b12', 'folate', 'methylmalonic_acid'].filter(id => !getObs(id)),
+        missing_relevant_markers: ['vitamin_b12','folate','methylmalonic_acid','hemoglobin','mcv','reported_egfr'].filter(id => !getObs(id)),
         applicable_population: popLabel,
         verification_state: deriveVerifState(present),
         evidence_certainty: onlyElevatedHcy ? 'exploratory_context' : 'clinical_review_indicated',
         clinical_interpretation_en: onlyElevatedHcy
           ? 'Elevated homocysteine without B12/folate/MMA measurements is non-specific (can reflect B12, folate, B6, renal clearance, hypothyroidism, or lifestyle factors) and does NOT definitively establish a specific B-vitamin deficiency.'
-          : 'Biomarkers warrant B12/folate status review (always verify B12 adequacy before initiating folate >400–1000 mcg/day).',
+          : 'Biomarkers warrant B12/folate status review alongside CBC, iron status, and renal function; MMA and homocysteine may be affected by renal impairment. Verify B12 status before folate treatment.',
         clinical_interpretation_bn: onlyElevatedHcy
           ? 'শুধু উচ্চ হোমোসিস্টিন কোনো নির্দিষ্ট ভিটামিনের ঘাটতি প্রমাণ করে না; বি১২, ফোলেট ও কিডনি পরীক্ষা প্রয়োজন।'
           : 'বি১২ ও ফোলেট মাত্রা পর্যালোচনা প্রয়োজন।',
@@ -1472,11 +1512,9 @@ export function evaluateBiomarkerPatterns(options: {
     const ft4 = getObs('ft4');
     const ft3 = getObs('ft3');
     const tpo = getObs('tpo_antibodies');
-    const present = [tsh, ft4, ft3, tpo].filter((x): x is R7NormalizedLabObservation => Boolean(x));
-    const hasThyroidAbnormality =
-      (tsh && (tsh.normalized_value! > 4.5 || tsh.normalized_value! < 0.4)) ||
-      (ft4 && (ft4.normalized_value! < 0.8 || ft4.normalized_value! > 1.8)) ||
-      (tpo && tpo.normalized_value! > 34);
+    const present = [tsh, ft4, ft3, tpo, getObs('tg_antibodies')].filter((x): x is R7NormalizedLabObservation => Boolean(x));
+    const discordance=thyroidDiscordance(ft3,ft4,tsh,patternRefs,population);
+    const hasThyroidAbnormality = present.some(o=>(adultContext||patternRefs[o.canonical_marker_id]?.provenance==='laboratory_provided')&&['low','high'].includes(referenceDirection(o,patternRefs[o.canonical_marker_id]))) || discordance!=='none';
 
     if (present.length > 0 && hasThyroidAbnormality) {
       patterns.push({
@@ -1485,13 +1523,13 @@ export function evaluateBiomarkerPatterns(options: {
         title_bn: 'থাইরয়েড ল্যাবরেটরি প্যাটার্ন',
         supporting_observation_ids: present.map(p => p.observation_id),
         contradictory_observation_ids: [],
-        missing_relevant_markers: ['tsh', 'ft4', 'tpo_antibodies'].filter(id => !getObs(id)),
+        missing_relevant_markers: ['tsh', 'ft4', 'ft3', 'tpo_antibodies'].filter(id => !getObs(id)),
         applicable_population: popLabel,
         verification_state: deriveVerifState(present),
-        evidence_certainty: 'guideline_supported',
-        clinical_interpretation_en: 'Thyroid biomarker outside standard reference limits detected; correlate TSH, Free T4, thyroid antibodies, and Levothyroxine timing compliance.',
-        clinical_interpretation_bn: 'থাইরয়েড মার্কার ল্যাব সীমার বাইরে; ফ্রি টি৪ ও লেভোথাইরক্সিন সেবনের সময়সূচি পর্যালোচনা করুন।',
-        possible_nutrition_implications_en: ['Enforce strict 4-hour separation between Levothyroxine and calcium/iron/magnesium supplements'],
+        evidence_certainty: 'clinical_review_indicated',
+        clinical_interpretation_en: discordance==='discordant' ? 'Low FT3 with non-low FT4 is a discordant thyroid pattern. Review possible altered T4–T3 conversion, recent illness, restricted energy intake, medication timing and assay interference. This does not establish conversion impairment or hypothyroidism.' : discordance==='timing_review' ? 'Possible low FT3/non-low FT4 discordance, but collection timing or missing TSH prevents joint interpretation. Reconcile measurements first.' : 'Review abnormal thyroid marker(s) with TSH, FT4, FT3, antibodies, assay and treatment context. Do not infer a specific nutrient deficiency or thyroid diagnosis.',
+        clinical_interpretation_bn: discordance==='discordant' ? 'কম FT3 ও কম নয় এমন FT4-এর অসামঞ্জস্যে সম্ভাব্য T4–T3 রূপান্তর পরিবর্তন, অসুস্থতা, কম শক্তি গ্রহণ, ওষুধ ও পরীক্ষার পদ্ধতি যাচাই করুন; এটি রূপান্তর ত্রুটির প্রমাণ নয়।' : discordance==='timing_review'?'FT3 ও FT4-এর সময় বা TSH অসম্পূর্ণ; আগে রিপোর্ট সমন্বয় করুন।':'TSH, FT4, FT3, অ্যান্টিবডি ও চিকিৎসার প্রেক্ষাপটে পর্যালোচনা করুন।',
+        possible_nutrition_implications_en: ['Review energy adequacy and dietary nutrient intake; if taking levothyroxine, reconcile timing with prescribed instructions and mineral supplements. No automatic iodine, selenium or thyroid dose change.'],
         possible_nutrition_implications_bn: ['থাইরক্সিন ও ক্যালসিয়াম/আয়রন সাপ্লিমেন্টের মধ্যে ৪ ঘণ্টার ব্যবধান'],
         relevant_functional_systems: ['communication', 'energy'],
         monitoring_considerations_en: ['Endocrinology review for TSH/Free T4 titration'],
@@ -1757,7 +1795,8 @@ export function evaluateR7LaboratoryIntelligence(options: {
     observations: reconciled.latestByCanonical,
     evaluations,
     derived: derived_indices,
-    population: reconciled.population
+    population: reconciled.population,
+    patient: options.patient
   });
   const critical_findings = evaluateCriticalLabFindings({
     observations: reconciled.latestByCanonical,
@@ -1787,6 +1826,7 @@ export function evaluateR7LaboratoryIntelligence(options: {
     reconciled_at: new Date().toISOString(),
     observations: reconciled.latestByCanonical,
     all_observations_list: reconciled.allObservations,
+    recorded_observations: reconciled.recordedObservations,
     evaluations,
     derived_indices,
     patterns,

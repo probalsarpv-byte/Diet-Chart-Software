@@ -17,6 +17,7 @@ import {
   reconcilePatientLaboratories
 } from '@/engine/r7/labFoundation';
 import { evaluateR7LaboratoryIntelligence } from '@/engine/r7/biomarkerIntelligence';
+import { labValueFields, strictReportNumber, chooseUniqueLabId } from '@/engine/r7/iciExtendedLabIntake';
 import {
   FlaskConical,
   AlertTriangle,
@@ -92,7 +93,9 @@ export const StepLaboratoryIntake: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customName, setCustomName] = useState('');
-  const [customUnit, setCustomUnit] = useState('mg/dL');
+  const [customUnit, setCustomUnit] = useState('');
+  const [customDate,setCustomDate]=useState('');
+  const [customNotes,setCustomNotes]=useState('');
   const [customValue, setCustomValue] = useState('');
   const [customLow, setCustomLow] = useState('');
   const [customHigh, setCustomHigh] = useState('');
@@ -115,12 +118,11 @@ export const StepLaboratoryIntake: React.FC = () => {
           category: (def.panel as LabCategory) || 'custom',
           name_en: def.label_en,
           name_bn: def.label_bn,
-          unit: def.canonical_unit,
+          unit: def.interpretation_eligible ? def.canonical_unit : '',
           status: 'not_tested',
           verification_status: 'unverified',
           source_type: 'manual_clinician_entry',
-          conventional_low: def.fallback_reference_interval?.adult_all?.low,
-          conventional_high: def.fallback_reference_interval?.adult_all?.high,
+          ref_interval_provenance: 'unavailable',
           functional_low: def.exploratory_functional_range?.low,
           functional_high: def.exploratory_functional_range?.high
         };
@@ -210,8 +212,11 @@ export const StepLaboratoryIntake: React.FC = () => {
       ...patch,
       patient_id: patient?.id,
       visit_id: visitId || currentVisit?.visit_id || patient?.current_visit_id,
-      original_value: patch.numeric_value !== undefined ? patch.numeric_value : (patch.original_value ?? marker.numeric_value),
-      original_unit: patch.unit || marker.unit
+      original_value: Object.prototype.hasOwnProperty.call(patch,'original_value') ? patch.original_value : (marker.original_value ?? marker.numeric_value ?? marker.text_value),
+      original_unit: patch.unit ?? marker.original_unit ?? marker.unit,
+      normalized_value: undefined, canonical_unit: undefined,
+      verification_status: patch.verification_status ?? (['original_value','numeric_value','unit','test_date','lab_ref_low','lab_ref_high','status','specimen_type','assay_method','lab_report_id','fasting_status'].some(k=>Object.prototype.hasOwnProperty.call(patch,k))?'unverified':marker.verification_status),
+      ref_interval_provenance: ('lab_ref_low' in patch || 'lab_ref_high' in patch)?'laboratory_provided':marker.ref_interval_provenance
     };
     setLabEntry(marker.marker_id, next);
     const nextEntriesMap = { ...labEntries, [marker.marker_id]: next };
@@ -221,36 +226,16 @@ export const StepLaboratoryIntake: React.FC = () => {
   const handleAddCustomMarker = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customName.trim()) return;
-    const id = `custom_${customName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${Date.now().toString(36)}`;
-    const numVal = parseFloat(customValue);
-    const lowVal = parseFloat(customLow);
-    const highVal = parseFloat(customHigh);
-    const isValidNum = Number.isFinite(numVal) && numVal >= 0;
-    const entry: StructuredLabEntry = {
-      marker_id: id,
-      canonical_marker_id: id,
-      category: 'custom',
-      name_en: customName.trim(),
-      name_bn: customName.trim(),
-      unit: customUnit.trim() || 'unit',
-      status: isValidNum ? 'previously_tested' : 'not_tested',
-      numeric_value: isValidNum ? numVal : undefined,
-      original_value: !isNaN(numVal) ? numVal : undefined,
-      original_unit: customUnit.trim() || 'unit',
-      lab_ref_low: Number.isFinite(lowVal) ? lowVal : undefined,
-      lab_ref_high: Number.isFinite(highVal) ? highVal : undefined,
-      test_date: new Date().toISOString().split('T')[0],
-      verification_status: 'clinician_verified',
-      source_type: 'manual_clinician_entry',
-      patient_id: patient?.id,
-      visit_id: visitId || currentVisit?.visit_id || patient?.current_visit_id
-    };
+    const id=chooseUniqueLabId(labEntries,customName);
+    const values=labValueFields(customValue);
+    const entry:StructuredLabEntry={marker_id:id,canonical_marker_id:id,category:'custom',name_en:customName.trim(),name_bn:customName.trim(),unit:customUnit.trim(),original_unit:customUnit.trim(),...values,status:values.original_value!==undefined?'previously_tested':'not_tested',lab_ref_low:strictReportNumber(customLow),lab_ref_high:strictReportNumber(customHigh),ref_interval_provenance:customLow.trim()||customHigh.trim()?'laboratory_provided':'unavailable',test_date:customDate||undefined,clinical_notes:customNotes||undefined,verification_status:'unverified',source_type:'manual_clinician_entry',patient_id:patient?.id,visit_id:visitId||currentVisit?.visit_id||patient?.current_visit_id};
     setLabEntry(id, entry);
     syncMarkerToPatientLabs(entry, { ...labEntries, [id]: entry });
     setCustomName('');
     setCustomValue('');
     setCustomLow('');
     setCustomHigh('');
+    setCustomUnit('');setCustomDate('');setCustomNotes('');
     setShowCustomForm(false);
     setSelectedCategory('custom');
   };
@@ -333,9 +318,9 @@ export const StepLaboratoryIntake: React.FC = () => {
               required
             />
             <input
-              type="number"
-              step="any"
-              placeholder={bn ? 'মান' : 'Value'}
+              type="text"
+              aria-label="Original report result"
+              placeholder={bn ? 'রিপোর্টের ফলাফল' : 'Result (number, <5, positive, text)'}
               value={customValue}
               onChange={e => setCustomValue(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-border bg-secondary/40 text-xs"
@@ -364,6 +349,7 @@ export const StepLaboratoryIntake: React.FC = () => {
               className="px-2.5 py-1.5 rounded-lg border border-border bg-secondary/40 text-xs"
             />
           </div>
+          <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">{bn?'সংগ্রহের তারিখ':'Collection date'}<input type="date" value={customDate} onChange={e=>setCustomDate(e.target.value)} className="block w-full border border-border rounded-lg bg-background p-2"/></label><label className="text-sm">{bn?'রিপোর্টের পদ্ধতি, নমুনা ও মন্তব্য':'Method, specimen and report notes'}<textarea value={customNotes} onChange={e=>setCustomNotes(e.target.value)} className="block w-full border border-border rounded-lg bg-background p-2"/></label></div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShowCustomForm(false)} className="px-3 py-1 rounded-lg text-xs bg-secondary">
               {bn ? 'বাতিল' : 'Cancel'}
@@ -487,18 +473,15 @@ export const StepLaboratoryIntake: React.FC = () => {
                   {isTested && (
                     <>
                       <input
-                        type="number"
-                        step="any"
-                        placeholder={bn ? 'মান' : 'Value'}
-                        value={marker.numeric_value ?? ''}
-                        onChange={e => {
-                          const num = parseFloat(e.target.value);
-                          upsertLabEntry(marker, { numeric_value: !isNaN(num) ? num : undefined });
-                        }}
+                        type="text"
+                        aria-label="Original report result"
+                        placeholder={bn ? 'রিপোর্টের ফলাফল' : 'Original result'}
+                        value={marker.original_value ?? marker.numeric_value ?? marker.text_value ?? marker.qualitative_result ?? ''}
+                        onChange={e => upsertLabEntry(marker,labValueFields(e.target.value))}
                         className="w-24 px-2.5 py-1.5 rounded-lg border border-primary/40 bg-background text-xs font-bold font-mono text-foreground"
                       />
 
-                      {supportedUnits.length > 1 ? (
+                      {!def?.interpretation_eligible ? (<input aria-label="Reported unit" type="text" value={marker.unit} placeholder="Report unit" onChange={e=>upsertLabEntry(marker,{unit:e.target.value})} className="w-28 p-2 rounded border border-border bg-background text-xs"/>) : supportedUnits.length > 1 ? (
                         <select
                           aria-label="Unit"
                           value={marker.unit}
@@ -559,6 +542,9 @@ export const StepLaboratoryIntake: React.FC = () => {
               {/* Lab Reference Inputs + 3-Layer Interpretation Card */}
               {isTested && (
                 <div className="space-y-2 pt-1 border-t border-border/60">
+                  {<details className="rounded border border-border p-2"><summary className="cursor-pointer text-xs font-medium">{bn?'রিপোর্টের উৎস ও নমুনা':'Report provenance and specimen'}</summary><div className="grid gap-2 sm:grid-cols-2 mt-2"><label className="text-xs">Report ID<input className="block w-full p-2 rounded border border-border bg-background" value={marker.lab_report_id||''} onChange={e=>upsertLabEntry(marker,{lab_report_id:e.target.value})}/></label><label className="text-xs">Assay method<input className="block w-full p-2 rounded border border-border bg-background" value={marker.assay_method||''} onChange={e=>upsertLabEntry(marker,{assay_method:e.target.value})}/></label><label className="text-xs">Specimen<select className="block w-full p-2 rounded border border-border bg-background" value={marker.specimen_type||'unknown'} onChange={e=>upsertLabEntry(marker,{specimen_type:e.target.value as StructuredLabEntry['specimen_type']})}>{['unknown','serum','plasma','whole_blood','urine_spot','urine_24h','capillary'].map(v=><option key={v} value={v}>{v}</option>)}</select></label><label className="text-xs">Fasting status<select className="block w-full p-2 rounded border border-border bg-background" value={marker.fasting_status||'unknown'} onChange={e=>upsertLabEntry(marker,{fasting_status:e.target.value as StructuredLabEntry['fasting_status']})}>{['unknown','fasting','nonfasting'].map(v=><option key={v} value={v}>{v}</option>)}</select></label></div></details>}
+                  {!def?.interpretation_eligible && <label className="block text-xs text-muted-foreground">{bn?'রিপোর্টের পদ্ধতি / নমুনা / মন্তব্য (ক্লিনিক্যাল যাচাই আবশ্যক)':'Report method / specimen / notes (manual review required)'}<textarea rows={2} value={marker.clinical_notes||''} onChange={e=>upsertLabEntry(marker,{clinical_notes:e.target.value})} className="block w-full rounded border border-border p-2 bg-background"/></label>}
+
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <span className="text-muted-foreground">{bn ? 'ল্যাব রেফারেন্স সীমা:' : 'Lab Ref Interval (optional override):'}</span>
                     <input

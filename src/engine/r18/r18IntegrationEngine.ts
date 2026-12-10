@@ -22,6 +22,7 @@ import { buildClinicalConflictMap } from '../r17/clinicalConflictMap';
 import { compileR18Constraints } from './constraintCompiler';
 import { validateOptimizationCandidateFeasibility } from './feasibilityValidator';
 import { buildR18OptimizationContract } from './optimizationContract';
+import { matchesLiveFingerprint, lockedPlanProblems, populationInputProblems, matchesScope } from '../clinicalCorrection/ca0407Safety';
 
 const ALL_CANONICAL_FOODS = foodsData as unknown as FoodItem[];
 
@@ -37,7 +38,8 @@ export function prepareR18CandidateDraftApplication(params: {
   patient: PatientProfile;
   expectedVisitId: string;
   expectedWorkspaceId: string;
-  expectedContextFingerprint?: string;
+  expectedContextFingerprint?: string; // assertion only; never a replacement for live computation
+  contextInputs?: Parameters<typeof buildR18OptimizationContract>[0];
   baselineWeeklyDietPlan?: WeeklyDietPlan | null;
   r5Contract?: R5NutritionAdjustmentContract | null;
   r4Protocol?: R4ProtocolStudioData | null;
@@ -52,6 +54,7 @@ export function prepareR18CandidateDraftApplication(params: {
     expectedVisitId,
     expectedWorkspaceId,
     expectedContextFingerprint,
+    contextInputs,
     baselineWeeklyDietPlan,
     r5Contract,
     r4Protocol,
@@ -72,26 +75,27 @@ export function prepareR18CandidateDraftApplication(params: {
     return { ok: false, error: 'Cross-workspace candidate application rejected.' };
   }
 
-  // 2. Verify live clinical context fingerprint using exact canonical R18 contract builder
-  const liveFingerprint =
-    expectedContextFingerprint ||
-    buildR18OptimizationContract({
-      patient,
-      visitId: expectedVisitId,
-      workspaceId: expectedWorkspaceId,
-      medications,
-      r5Contract,
-      r4Protocol,
-      weeklyDietPlan: baselineWeeklyDietPlan || undefined,
-      longitudinalRecord,
-      r16State,
-      foods,
-    }).context_fingerprint;
-  if (candidate.context_fingerprint !== liveFingerprint) {
-    return {
-      ok: false,
-      error: 'Candidate is stale because patient clinical context (medications, labs, or constraints) changed. Re-run optimization.',
-    };
+  // 2. Recompute the same live context used by optimization. Caller fingerprint is only an assertion.
+  if (baselineWeeklyDietPlan && !matchesScope(baselineWeeklyDietPlan, patient.id, expectedVisitId)) {
+    return { ok: false, error: 'Baseline plan belongs to a different patient or visit.' };
+  }
+  const populationProblems = populationInputProblems(patient);
+  if (populationProblems.length) return { ok: false, advisory_only: true, error: populationProblems[0] };
+  const liveContract = buildR18OptimizationContract({
+    ...contextInputs,
+    patient,
+    visitId: expectedVisitId,
+    workspaceId: expectedWorkspaceId,
+    medications,
+    r5Contract,
+    r4Protocol,
+    weeklyDietPlan: baselineWeeklyDietPlan || undefined,
+    longitudinalRecord,
+    r16State,
+    foods,
+  });
+  if (!matchesLiveFingerprint(candidate.context_fingerprint, liveContract.context_fingerprint, expectedContextFingerprint)) {
+    return { ok: false, error: 'Candidate context is stale or mismatched. Re-run optimization.' };
   }
 
   // 3. Revalidate R16 unresolved hard stops & R17 conflicts
@@ -141,20 +145,12 @@ export function prepareR18CandidateDraftApplication(params: {
     };
   }
 
-  // 5. Recompute & revalidate actual displayed rounded portions against compiled hard constraints
-  const liveContract = buildR18OptimizationContract({
-    patient,
-    visitId: expectedVisitId,
-    workspaceId: expectedWorkspaceId,
-    medications,
-    r5Contract,
-    r4Protocol,
-    weeklyDietPlan: candidate.weekly_plan,
-    longitudinalRecord,
-    r16UncertaintyAssessment: liveUncertainty,
-    r16State,
-    foods,
-  });
+  // 5. Revalidate against original baseline constraints, never candidate-derived locks.
+  const lockProblems = lockedPlanProblems(baselineWeeklyDietPlan, candidate.weekly_plan);
+  if (lockProblems.length) return { ok: false, advisory_only: true, error: `Candidate modified locked content: ${lockProblems.join(', ')}` };
+  if (!matchesScope(candidate.weekly_plan, patient.id, expectedVisitId) || candidate.weekly_plan.workspace_id !== expectedWorkspaceId) {
+    return { ok: false, error: 'Candidate plan scope does not match the active workspace.' };
+  }
   const compiled = compileR18Constraints({ contract: liveContract, patient, r5Contract, medications });
   const revalidation = validateOptimizationCandidateFeasibility({
     candidatePlan: candidate.weekly_plan,
@@ -162,6 +158,7 @@ export function prepareR18CandidateDraftApplication(params: {
     compiled,
     patient,
     foods,
+    r9Config: contextInputs?.r9Config,
   });
 
   if (revalidation.violations.length > 0 || revalidation.indeterminate_ceilings.length > 0 || !['feasible_verified','feasible_with_monitoring'].includes(revalidation.feasibility_status) || !candidate.constraint_verification.passed_all_hard_constraints) {
@@ -182,6 +179,9 @@ export function prepareR18CandidateDraftApplication(params: {
     is_approved: false,
     approved_by: undefined,
     approved_at: undefined,
+    approval_date: undefined,
+    approval_metadata: undefined,
+    approval_notes: undefined,
   };
 
   return {

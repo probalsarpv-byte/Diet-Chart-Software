@@ -18,6 +18,14 @@ import {
 } from './types';
 import { PatientProfile } from '../../types';
 import { aggregateEvidence } from './evidenceAggregator';
+import { inventoryClinicalSources } from './iciDataCoverage';
+import { captureICIContext } from './iciAdditionalContext';
+import { buildICIClinicalLinks } from './iciClinicalLinkAdapter';
+import {ATM_KEY,readATM,temporalReview,validDay} from './iciTimeline';
+import {hypothesisEvidenceSnapshot,boundAcceptedIds} from './iciPrescriptionReview';
+import {buildICIResponseReview,responseCutoff} from './iciAdaptiveResponse';
+import {evidenceUsable,matchesEvidenceTag,unique,linkReviewSources} from './iciEvidenceReview';
+import { evaluateR7LaboratoryIntelligence } from '../r7/biomarkerIntelligence';
 import { computeFunctionalMatrix } from './functionalMatrixEngine';
 import { generateHypotheses as generateRuleHypotheses } from './hypothesisEngine';
 import { CLINICAL_RULES } from './clinicalRuleRegistry';
@@ -33,6 +41,12 @@ import { buildP2ClinicalObservations, buildFlattenedAnswersForP2 } from '../asse
 
 // ─── P2 Engine Input ──────────────────────────────────────────────
 export interface P2EngineInput {
+  /** Existing R10 longitudinal record; historical context only, not current diagnosis. */
+  longitudinalRecord?: unknown;
+  /** Explicit current consultation review date, not a fabricated historical event date. */
+  longitudinalAsOf?: string;
+  /** Existing current-scope R4 context; not proof of current supplement intake. */
+  protocol?: import('../../types/r4Protocol').R4ProtocolStudioData | null;
   patient: PatientProfile;
   assessment?: ClinicalAssessment;
   observations?: ClinicalObservation[];
@@ -424,7 +438,7 @@ function buildPriorities(hypotheses: ClinicalHypothesis[], redFlags: ClinicalRed
         title_bn: `সমাধান করুন: ${h.title_bn}`,
         linkedHypothesisId: h.id,
         linkedObservationIds: h.supportingObservationIds,
-        urgency: 'urgent',
+        urgency: 'routine',
         rationale_en: h.description_en,
         rationale_bn: h.description_bn,
         rank: rank++,
@@ -450,54 +464,24 @@ function buildPriorities(hypotheses: ClinicalHypothesis[], redFlags: ClinicalRed
 }
 
 // ─── Timeline Builder ─────────────────────────────────────────────
-function buildTimeline(observations: ClinicalObservation[], patient: PatientProfile): ClinicalTimelineEvent[] {
-  const events: ClinicalTimelineEvent[] = [];
-
-  observations.filter(o => o.category === 'medication').forEach((obs, i) => {
-    events.push({
-      id: `tl_med_${i}`,
-      date: obs.date,
-      eventType: 'medication_start',
-      title_en: `Medication: ${obs.observedValue}`,
-      title_bn: `ওষুধ: ${obs.observedValue}`,
-      description_en: 'Patient started or is currently taking this medication.',
-      description_bn: 'রোগী এই ওষুধ বর্তমানে ব্যবহার করছেন।',
-      relatedHypothesisIds: [],
-      temporalAssociation: 'possible contributor',
-      clinicianConfirmed: false,
-    });
-  });
-
-  observations.filter(o => o.tags?.includes('weight_change')).forEach((obs, i) => {
-    events.push({
-      id: `tl_wt_${i}`,
-      date: obs.date,
-      eventType: 'weight_change',
-      title_en: `Weight Change: ${obs.observedValue}${obs.unit || ''}`,
-      title_bn: `ওজন পরিবর্তন: ${obs.observedValue}${obs.unit || ''}`,
-      description_en: 'Recorded weight change.',
-      description_bn: 'রেকর্ড করা ওজন পরিবর্তন।',
-      relatedHypothesisIds: [],
-      temporalAssociation: 'possible contributor',
-      clinicianConfirmed: false,
-    });
-  });
-
-  if (isPregnant(patient)) {
-    events.push({
-      id: 'tl_pregnancy',
-      date: patient.visit_date,
-      eventType: 'reproductive_event',
-      title_en: `Pregnancy (Trimester ${patient.trimester ?? '?'})`,
-      title_bn: `গর্ভাবস্থা (ট্রাইমেস্টার ${patient.trimester ?? '?'})`,
-      description_en: 'Patient is currently pregnant.',
-      description_bn: 'রোগী বর্তমানে গর্ভবতী।',
-      relatedHypothesisIds: [],
-      clinicianConfirmed: true,
-    });
+function buildTimeline(observations: ClinicalObservation[], patient: PatientProfile, hypotheses:ClinicalHypothesis[], answers:Record<string,unknown>): ClinicalTimelineEvent[] {
+  const events:ClinicalTimelineEvent[]=[];
+  const linked=(ids:string[])=>hypotheses.filter(h=>h.supportingObservationIds.some(id=>ids.includes(id))||h.contradictoryObservationIds.some(id=>ids.includes(id))).map(h=>h.id);
+  const atm=readATM(answers[ATM_KEY],patient.visit_date);
+  for(const e of atm){
+    const ids=e.topic?observations.filter(o=>matchesEvidenceTag(o,e.topic)).map(o=>o.id):[];
+    const t=temporalReview(e,atm);
+    events.push({id:`atm:${e.id}`,date:e.date,eventType:e.kind,title_en:e.note,title_bn:e.note,description_en:'Reported event; ATM role is a review candidate, not a cause.',description_bn:'রোগীর জানানো ঘটনা; সম্ভাব্য সম্পর্ক, নিশ্চিত কারণ নয়।',relatedHypothesisIds:linked(ids),linkedObservationIds:unique(ids),atmRole:e.role,dateBasis:e.date?'reported_event_date':'unknown',temporalOrder:t.status,relatedOnsetEventIds:t.onsetIds.map(x=>`atm:${x}`),temporalAssociation:t.status==='unknown'?'Temporal relationship not established':`${t.status.replace(/_/g,' ')}; reported dates, not causality`,clinicianConfirmed:false});
   }
-
-  return events.sort((a, b) => a.date.localeCompare(b.date));
+  for(const o of observations.filter(evidenceUsable)){
+    if(!['medication','lab','anthropometric','symptom','lifestyle','history','dietary','supplement','exposure'].includes(o.category))continue;
+    // The old observation date may be a visit or recording date, never invent a start/onset date.
+    const isLab=o.category==='lab';const day=typeof o.date==='string'?o.date.slice(0,10):'';const date=validDay(day)?day:'';
+    const kind:ClinicalTimelineEvent['eventType']=isLab?'lab_result':o.tags?.includes('weight_change')?'weight_change':'clinician_note';
+    const display=o.title_en||`${o.category}: ${o.observedValue}${o.unit?' '+o.unit:''}`;
+    events.push({id:`observed:${o.id}`,date,eventType:kind,title_en:display,title_bn:o.title_bn||display,description_en:'Recorded observation; onset or exposure start not inferred.',description_bn:'নথিভুক্ত পর্যবেক্ষণ; শুরু হওয়ার তারিখ অনুমান করা হয়নি।',relatedHypothesisIds:linked([o.id]),linkedObservationIds:[o.id],atmRole:'context',dateBasis:date?'observation_date':'unknown',temporalOrder:'unknown',clinicianConfirmed:false});
+  }
+  return events.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||a.id.localeCompare(b.id));
 }
 
 // ─── Intervention Goal Builder ────────────────────────────────────
@@ -527,10 +511,10 @@ function buildInterventionGoals(
   }
 
   return hypotheses
-    .filter(h => h.evidenceSupportLevel !== 'insufficient')
+    .filter(h => ['some','sufficient'].includes(h.evidenceSupportLevel) && !h.contradictoryObservationIds.length && h.clinicianDecision!=='rejected')
     .slice(0, 5)
-    .map((h, i) => ({
-      id: `ig_${i + 1}`,
+    .map(h => ({
+      id: `ig_${h.id}`,
       category: 'dietary_adequacy' as const,
       title_en: `Nutritional Support for ${h.cluster} Pattern`,
       title_bn: `${h.cluster} প্যাটার্নের জন্য পুষ্টিগত সহায়তা`,
@@ -550,10 +534,9 @@ function buildInterventionGoals(
 // ─── Missing Data Identifier ──────────────────────────────────────
 function identifyMissingData(observations: ClinicalObservation[], hypotheses: ClinicalHypothesis[]): string[] {
   const missing: string[] = [];
-  const hasLabs = observations.some(o => o.category === 'lab');
+  const hasLabs = observations.some(o => o.category === 'lab' && evidenceUsable(o) && o.verificationStatus==='lab_confirmed');
   if (!hasLabs) {
-    missing.push('No laboratory data provided — clinical hypotheses cannot be confirmed');
-    missing.push('Recommend: CBC, ferritin, vitamin B12, vitamin D3, fasting glucose, HbA1c');
+    missing.push('No usable verified laboratory observation; decide relevant investigations from symptoms, history and clinician review.');
   }
   hypotheses.forEach(h => {
     h.missingEvidence.forEach(m => {
@@ -619,13 +602,17 @@ export function runP2Analysis(
     invalidationReason = input.invalidationReason;
   }
 
+  const explicitVisitId = ('visitId' in inputOrPatient) ? (inputOrPatient as P2EngineInput).visitId : undefined;
+  if (assessment && (assessment.patient_id !== patient.id || ((explicitVisitId||patient.current_visit_id) && assessment.visit_id !== (explicitVisitId||patient.current_visit_id)))) {
+    throw new Error('ICI-A: assessment patient/visit scope mismatch; reconcile before analysis.');
+  }
   // Build and merge observations (or preserve custom observations if provided in input)
   if ('observations' in (inputOrPatient as any) && (inputOrPatient as P2EngineInput).observations && (inputOrPatient as P2EngineInput).observations!.length > 0) {
     observations = (inputOrPatient as P2EngineInput).observations!;
   } else {
     const hasStructuredLabs = Boolean(assessment?.labs?.entries && Object.keys(assessment.labs.entries).length > 0);
     const hasStructuredAnthro = Boolean(assessment?.anthropometrics && (assessment.anthropometrics.height_cm || assessment.anthropometrics.weight_kg));
-    let baseObs = aggregateEvidence(patient, rawAnswers);
+    let baseObs = aggregateEvidence({...patient,current_visit_id:explicitVisitId || assessment?.visit_id || patient.current_visit_id}, rawAnswers);
     if (hasStructuredLabs) {
       baseObs = baseObs.filter(o => o.category !== 'lab');
     }
@@ -650,29 +637,58 @@ export function runP2Analysis(
     assessment?.assessment_id ||
     `asmt_${patient.id}_${visitId}`;
 
+  const iciDataCoverage = inventoryClinicalSources(patient, assessment, rawAnswers);
+  const iciLabSummary = evaluateR7LaboratoryIntelligence({patient, visitId, structuredEntries:assessment?.labs?.entries});
+  const iciLabPatterns = iciLabSummary.patterns;
+  // Do not let foreign custom observations enter the current analysis.
+  observations=observations.filter(o=>o.patientId===patient.id&&o.visitId===visitId);
+  // Do not add a second lab observation for each pattern: avoid counting the same measurement twice.
+  // A possible HbA1c reliability issue is advisory; suppress HbA1c-only evidence tags, retain raw measurement.
+  if (iciLabPatterns.some(p=>p.pattern_id==='glycemic_measurement_reliability') || ((rawAnswers.family_history_thalassemia==='yes'||rawAnswers.family_history_thalassemia===true)&&iciLabSummary.observations.hba1c)) {
+    observations=observations.map(o=>o.category==='lab'&&/^(hba1c|a1c|hb_a1c)$/i.test(o.sourceLabMarker||'')
+      ? {...o,tags:[...(o.tags||[]).filter(t=>!/hba1c|glycemic_dysregulation/i.test(t)),'hba1c_reliability_review'],severity:'none' as const}
+      : o);
+  }
   const domainFindings = computeFunctionalMatrix(observations);
   const redFlags = detectRedFlags(observations, patient);
-  const hypotheses = generateRuleHypotheses(observations, CLINICAL_RULES, patient);
+  const hypotheses = generateRuleHypotheses(observations, CLINICAL_RULES, {...patient,current_visit_id:visitId});
   const priorities = buildPriorities(hypotheses, redFlags);
-  const timelineEvents = buildTimeline(observations, patient);
-  const interventionGoals = buildInterventionGoals(hypotheses, patient, redFlags);
+  const timelineEvents = buildTimeline(observations, patient, hypotheses, rawAnswers);
+  let interventionGoals = buildInterventionGoals(hypotheses, patient, redFlags);
   const missingData = identifyMissingData(observations, hypotheses);
 
   const finalHypotheses = hypotheses.map(h => {
     const prior = approvals.find(a => a.targetId === h.id && a.targetType === 'hypothesis');
-    if (prior) {
+    if (prior && prior.evidenceSnapshot===hypothesisEvidenceSnapshot(h,observations)) {
       return { ...h, clinicianDecision: prior.decision as 'accepted' | 'rejected' | 'uncertain' | 'more_info_needed' | 'pending' };
     }
     return h;
   });
+
+  interventionGoals = buildInterventionGoals(finalHypotheses, patient, redFlags);
 
   // Execute Phase P2 Enhanced Analytics with full structured assessment support
   const labRecommendations = generateLabRecommendations(patient, observations, finalHypotheses);
   const ayurvedicInterpretation = interpretAyurvedicAssessment(patient, observations, rawAnswers, assessment?.ayurveda);
   const masanumasikaAnalysis = analyzeMasanumasikaPregnancy(patient, rawAnswers, assessment?.population_data?.pregnancy);
   const dietaryPatternAnalysis = analyzeDietaryPattern(patient, observations, rawAnswers, assessment?.dietary_frequency);
-  const metabolicHealthAnalysis = analyzeMetabolicHealth(patient, observations, rawAnswers);
+  const metabolicHealthAnalysis = analyzeMetabolicHealth(patient, observations, rawAnswers, iciLabSummary);
   const gutHealthAnalysis = analyzeGutHealth(patient, observations, rawAnswers);
+  const iciClinicalLinks = buildICIClinicalLinks({patient,visitId,observations,answers:rawAnswers,labSummary:iciLabSummary,dietaryPattern:dietaryPatternAnalysis,protocol:('protocol' in inputOrPatient ? (inputOrPatient as P2EngineInput).protocol : undefined)});
+  const iciLabSourceMap=new Map(Object.values(iciLabSummary.observations).map(o=>[o.observation_id,o.canonical_marker_id] as const));
+  for(const link of iciClinicalLinks){
+    const ids=linkReviewSources(observations,link.uniqueSourceIds,iciLabSourceMap);
+    for(const h of finalHypotheses){if(!h.supportingObservationIds.some(id=>ids.includes(id)))continue;
+      h.iciReviewRuleIds=unique([...(h.iciReviewRuleIds||[]),link.ruleId]);
+      h.alternativeExplanations=unique([...h.alternativeExplanations,...link.alternativeExplanations]);
+      h.confounders=unique([...h.confounders,`Related ${link.ruleId} review: ${link.review_en}`,...(link.contradictory.length?[`Related ${link.ruleId} has contradictory context; reconcile separately before intervention.`]:[])]);
+    }
+    for(const d of domainFindings){if(!d.relevantObservations.some(id=>ids.includes(id)))continue;
+      d.iciReviewRuleIds=unique([...(d.iciReviewRuleIds||[]),link.ruleId]);
+      d.clinicalReviewFlags=unique([...d.clinicalReviewFlags,`${link.ruleId}: ${link.review_en}`]);
+    }
+  }
+
 
   const report = buildClinicalHealthAssessmentReport({
     patient,
@@ -700,7 +716,9 @@ export function runP2Analysis(
     visitId,
   });
 
+  const iciResponseReview=buildICIResponseReview(('longitudinalRecord' in inputOrPatient?(inputOrPatient as P2EngineInput).longitudinalRecord:undefined),patient.id,visitId,responseCutoff(patient.visit_date,('longitudinalAsOf' in inputOrPatient?(inputOrPatient as P2EngineInput).longitudinalAsOf:undefined)));
   const p3PlanningContext = constructP3PlanningContext({
+    iciResponseReview,
     patient,
     priorities,
     redFlags,
@@ -709,6 +727,8 @@ export function runP2Analysis(
     ayurvedicInterpretation,
     masanumasikaAnalysis,
     metabolicHealthAnalysis,
+    iciClinicalLinks,
+    iciBoundAcceptedIds:boundAcceptedIds(finalHypotheses,observations,approvals),
     assessment,
     assessmentAnswers: rawAnswers,
     hypotheses: finalHypotheses,
@@ -731,6 +751,11 @@ export function runP2Analysis(
     patientId: patient.id,
     visitId,
     analysisVersion: '2.0.0',
+    iciDataCoverage,
+    iciAdditionalContext: captureICIContext(rawAnswers),
+    iciLabPatterns,
+    iciClinicalLinks,
+    iciResponseReview,
     generatedAt: new Date().toISOString(),
     observations,
     domainFindings,

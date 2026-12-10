@@ -20,6 +20,7 @@ import type {
 } from '../../types/r17NutrientIntelligence';
 import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconciliation';
 import { evaluateR7LaboratoryIntelligence } from '../r7/biomarkerIntelligence';
+import {resolveCanonicalMarker,isEligibleCanonicalScalarObservation} from '../r7/labFoundation';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
 import { computeR16CanonicalContextFingerprint } from '../r16/uncertaintyEngine';
 import { evaluateSmartReassessmentTriggers } from '../r10/smartReassessmentEngine';
@@ -300,28 +301,29 @@ export function buildClinicalDependencyGraph(params: {
   }
 
   // Confirmed conditions vs suspected
-  for (const cond of patient.selected_conditions || []) {
+  for (const cond of new Set([...(patient.selected_conditions || []),...(patient.confirmed_conditions || [])])) {
+    const confirmed=(patient.confirmed_conditions||[]).includes(cond);
     const cNode = `cond:${cond}`;
     addNode({
       node_id: cNode,
       category: 'confirmed_condition',
-      label_en: `Confirmed: ${cond}`,
-      label_bn: `নিশ্চিত অবস্থা: ${cond}`,
-      status: 'active',
+      label_en: `${confirmed?'Documented condition':'Selected for review'}: ${cond}`,
+      label_bn: `${confirmed?'নথিভুক্ত অবস্থা':'পর্যালোচনার জন্য নির্বাচিত'}: ${cond}`,
+      status: confirmed?'active':'suspected',
       canonical_ref: cond,
     });
     addEdge({
       edge_id: `edge:${cNode}->constraints`,
       source_id: cNode,
       destination_id: 'target:authorized_constraints',
-      relationship_type: /ckd|renal|t2d|heart_failure|celiac/i.test(cond)
+      relationship_type: confirmed&&/ckd|renal|t2d|heart_failure|celiac/i.test(cond)
         ? 'established_clinical_dependency'
         : 'conditional_relationship',
-      applicability_condition_en: 'Selected clinical condition in patient record',
-      applicability_condition_bn: 'রোগীর রেকর্ডে নির্বাচিত ক্লিনিক্যাল অবস্থা',
+      applicability_condition_en: confirmed?'Documented clinical condition; verify individual orders':'Selected clinical concern; not confirmed diagnosis or authorized constraint',
+      applicability_condition_bn: confirmed?'নথিভুক্ত অবস্থা; ব্যক্তিগত নির্দেশ যাচাই করুন':'নির্বাচিত অবস্থা; নিশ্চিত রোগনির্ণয় বা অনুমোদিত সীমা নয়',
       evidence_reference: `DISEASE_RULES:${cond}`,
-      verification_status: 'verified_clinical_rule',
-      clinical_impact: /ckd|renal|heart_failure/i.test(cond) ? 'high_safety' : 'moderate_therapeutic',
+      verification_status: confirmed?'conditional_guideline':'unverified_pending',
+      clinical_impact: confirmed&&/ckd|renal|heart_failure/i.test(cond) ? 'high_safety' : 'advisory_contextual',
       required_reassessment_action: ['clinical_conflicts', 'nutrient_priorities', 'renal_and_fluid_rx'],
     });
   }
@@ -405,25 +407,37 @@ export function buildClinicalDependencyGraph(params: {
   });
   for (const [marker, obs] of Object.entries(labSummary.observations || {})) {
     if (!obs) continue;
+    const usable=isEligibleCanonicalScalarObservation(obs);
+    const verified=usable&&['clinician_verified','lab_document_reviewed'].includes(obs.verification_status);
     const lNode = `lab:${marker}`;
     addNode({
       node_id: lNode,
       category: 'lab_observation',
-      label_en: `Lab ${marker}: ${obs.normalized_value ?? 'unknown'} ${obs.original_unit || ''}`.trim(),
-      label_bn: `ল্যাব ${marker}: ${obs.normalized_value ?? 'অজানা'} ${obs.original_unit || ''}`.trim(),
-      status: obs.normalized_value != null ? 'active' : 'missing_unknown',
+      label_en: `Lab ${marker}: ${usable?obs.normalized_value:'review required'} ${usable?(obs.canonical_unit||''):''}`.trim(),
+      label_bn: `ল্যাব ${marker}: ${usable?obs.normalized_value:'পর্যালোচনা প্রয়োজন'} ${usable?(obs.canonical_unit||''):''}`.trim(),
+      status: verified?'active':usable?'suspected':'missing_unknown',
       canonical_ref: marker,
     });
+    // Map all catalogued usable labs to their existing seven functional systems.
+    // These edges are advisory, not direct treatment constraints or causation.
+    if(usable){
+      const def=resolveCanonicalMarker(marker);
+      for(const domain of def?.related_systems||[]){
+        const dNode=`dom:${domain}`;
+        addNode({node_id:dNode,category:'functional_domain',label_en:domain.replace(/_/g,' '),label_bn:domain.replace(/_/g,' '),status:'active'});
+        addEdge({edge_id:`edge:${lNode}->${dNode}`,source_id:lNode,destination_id:dNode,relationship_type:'conditional_relationship',applicability_condition_en:'Relevant laboratory context; interpret alongside symptoms, intake, medication and physiological stage',applicability_condition_bn:'ল্যাব, উপসর্গ, খাদ্য, ওষুধ ও জীবনধাপ একসঙ্গে যাচাই করুন',evidence_reference:`R7:${marker}`,verification_status:verified?'conditional_guideline':'unverified_pending',clinical_impact:'advisory_contextual',required_reassessment_action:['nutrient_priorities','clinical_conflicts']});
+      }
+    }
     if (/egfr|potassium|phosphorus|creatinine|sodium/i.test(marker)) {
       addEdge({
         edge_id: `edge:${lNode}->renal`,
         source_id: lNode,
         destination_id: 'target:hydration',
-        relationship_type: 'established_clinical_dependency',
-        applicability_condition_en: 'Renal/electrolyte biomarker governs fluid and mineral constraints',
-        applicability_condition_bn: 'কিডনি ও ইলেক্ট্রোলাইট রিপোর্ট তরল এবং খনিজ সীমা নির্ধারণ করে',
+        relationship_type: 'conditional_relationship',
+        applicability_condition_en: 'Renal/electrolyte data or missing result prompts review of individual fluid/mineral orders; no automatic restriction',
+        applicability_condition_bn: 'তরল ও খনিজের ব্যক্তিগত নির্দেশ যাচাই করুন; স্বয়ংক্রিয় সীমা নয়',
         evidence_reference: 'KDIGO / R7 Biomarker Intelligence',
-        verification_status: 'verified_clinical_rule',
+        verification_status: verified?'conditional_guideline':'unverified_pending',
         clinical_impact: 'high_safety',
         required_reassessment_action: ['renal_and_fluid_rx', 'nutrient_priorities', 'clinical_conflicts'],
       });

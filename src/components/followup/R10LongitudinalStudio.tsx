@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { ICIFoodResponseCapture } from './ICIFoodResponseCapture';
+import {validDay} from '@/engine/p2/iciTimeline';
 import { usePractice, getDhakaTodayDateString } from '@/context/PracticeContext';
 import {
   ClinicalFollowUpDecision,
@@ -93,6 +95,10 @@ export const R10LongitudinalStudio: React.FC = () => {
   const [obsWomensHealth, setObsWomensHealth] = useState<string>('');
 
   const [obsDietAdh, setObsDietAdh] = useState<string>('');
+  const [obsSupplementAdh,setObsSupplementAdh]=useState('');
+  const [obsExerciseAdh,setObsExerciseAdh]=useState('');
+  const [obsMealCompletion,setObsMealCompletion]=useState('');
+  const [obsMedicationUse,setObsMedicationUse]=useState('');
   const [obsMedAdh, setObsMedAdh] = useState<string>('');
   const [obsHydrationAdh, setObsHydrationAdh] = useState<string>('');
   const [obsFastingActual, setObsFastingActual] = useState<string>('');
@@ -130,6 +136,7 @@ export const R10LongitudinalStudio: React.FC = () => {
     setObsEnergyScore('');
     setObsWomensHealth('');
     setObsDietAdh('');
+    setObsSupplementAdh('');setObsExerciseAdh('');setObsMealCompletion('');setObsMedicationUse('');
     setObsMedAdh('');
     setObsHydrationAdh('');
     setObsFastingActual('');
@@ -299,6 +306,7 @@ export const R10LongitudinalStudio: React.FC = () => {
   };
 
   const handleSaveObservationsAndExposure = () => {
+    if(!validDay(obsDate)||obsDate>today){setStatusBanner({ok:false,text:bn?'সঠিক পর্যবেক্ষণ তারিখ দিন।':'Enter a valid non-future observation date.'});return;}
     const checks = [
       parseFiniteInRange(obsWeight, 1, 400, 'Weight'),
       parseFiniteInRange(obsWaist, 20, 250, 'Waist'),
@@ -310,6 +318,9 @@ export const R10LongitudinalStudio: React.FC = () => {
       parseFiniteInRange(obsSleepHours, 0, 24, 'Sleep hours'),
       parseFiniteInRange(obsEnergyScore, 1, 10, 'Energy score'),
       parseFiniteInRange(obsDietAdh, 0, 100, 'Diet adherence %'),
+      parseFiniteInRange(obsSupplementAdh, 0, 100, 'Supplement adherence %'),
+      parseFiniteInRange(obsExerciseAdh, 0, 100, 'Exercise adherence %'),
+      parseFiniteInRange(obsMealCompletion, 0, 100, 'Meal completion %'),
       parseFiniteInRange(obsMedAdh, 0, 100, 'Medication adherence %'),
       parseFiniteInRange(obsHydrationAdh, 0, 100, 'Hydration adherence %'),
       parseFiniteInRange(obsFastingActual, 0, 24, 'Actual fasting hours'),
@@ -408,6 +419,10 @@ export const R10LongitudinalStudio: React.FC = () => {
       })),
       medication_adherence_pct: obsMedAdh.trim() !== '' ? Number(obsMedAdh) : null,
       prescribed_supplements: [],
+      supplement_adherence_pct:obsSupplementAdh.trim()?Number(obsSupplementAdh):null,
+      exercise_adherence_pct:obsExerciseAdh.trim()?Number(obsExerciseAdh):null,
+      meal_completion_pct:obsMealCompletion.trim()?Number(obsMealCompletion):null,
+      actual_reported_medication_use:obsMedicationUse.trim()||undefined,
       actual_reported_supplement_use: obsSupplementUse.trim() || undefined,
       hydration_adherence_pct: obsHydrationAdh.trim() !== '' ? Number(obsHydrationAdh) : null,
       actual_completed_fasting_hours: obsFastingActual.trim() !== '' ? Number(obsFastingActual) : null,
@@ -784,6 +799,7 @@ export const R10LongitudinalStudio: React.FC = () => {
 
       {panel === 'response_exposure' && (
         <div className="p-4 rounded-xl border border-border bg-card space-y-4" data-testid="r10-response-panel">
+          <ICIFoodResponseCapture/>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             <div>
               <label className="block text-muted-foreground mb-1">{bn ? 'পর্যবেক্ষণের তারিখ' : 'Observation Date'}</label>
@@ -839,6 +855,10 @@ export const R10LongitudinalStudio: React.FC = () => {
             <input type="number" value={obsHydrationAdh} onChange={e => setObsHydrationAdh(e.target.value)} placeholder={bn ? 'হাইড্রেশন (%)' : 'Hydration Adherence %'} className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" />
             <input type="number" value={obsFastingActual} onChange={e => setObsFastingActual(e.target.value)} placeholder={bn ? 'বাস্তব উপবাস (ঘণ্টা)' : 'Actual Fasting (hrs)'} className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" />
             <input type="text" value={obsActualFoodIntake} onChange={e => setObsActualFoodIntake(e.target.value)} placeholder={bn ? 'বাস্তব খাদ্য গ্রহণ' : 'Actual food intake'} className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" />
+            <label className="text-xs">{bn?' সাপ্লিমেন্ট অনুসরণ (%)':'Supplement adherence (%)'}<input type="number" min="0" max="100" step="any" value={obsSupplementAdh} onChange={e=>setObsSupplementAdh(e.target.value)} className="block w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" /></label>
+            <label className="text-xs">{bn?' ব্যায়াম অনুসরণ (%)':'Exercise adherence (%)'}<input type="number" min="0" max="100" step="any" value={obsExerciseAdh} onChange={e=>setObsExerciseAdh(e.target.value)} className="block w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" /></label>
+            <label className="text-xs">{bn?' খাবার সম্পন্ন (%)':'Meal completion (%)'}<input type="number" min="0" max="100" step="any" value={obsMealCompletion} onChange={e=>setObsMealCompletion(e.target.value)} className="block w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" /></label>
+            <label className="text-xs">{bn?'ওষুধের প্রকৃত ব্যবহার':'Actual medication use'}<input value={obsMedicationUse} onChange={e=>setObsMedicationUse(e.target.value)} className="block w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" /></label>
             <input type="text" value={obsSupplementUse} onChange={e => setObsSupplementUse(e.target.value)} placeholder={bn ? 'সাপ্লিমেন্ট ব্যবহার' : 'Supplement exposure'} className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" />
             <input type="text" value={obsExerciseActual} onChange={e => setObsExerciseActual(e.target.value)} placeholder={bn ? 'শারীরিক পরিশ্রম' : 'Physical activity'} className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" />
             <input type="text" value={obsAdverseEffects} onChange={e => setObsAdverseEffects(e.target.value)} placeholder={bn ? 'পার্শ্বপ্রতিক্রিয়া' : 'Adverse effects'} className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs" />

@@ -1,0 +1,23 @@
+# ICI-E2 + ICI-F implementation and validation status
+
+## ICI-E2 corrections
+- Explicit current review cutoff in active P2 analysis, R10 persistence, active approval, final release and automatic R4 draft generation. Historical P2 defaults to visit date; no future events are included. Existing historical snapshots are not rewritten.
+- Strict ISO date handling; non-future date checks in R10 intake. Current review date is not an invented event date.
+- Historical adverse responses remain visible when the newest exposure is silent. When an existing exposure is replaced, the writer archives displaced revisions in the existing R10 record; archived revisions cannot be reused as active IDs. Corrections to existing exposure content require a new revision ID. This is a review-only archive, not a causal finding or a new prescription.
+- Adherence history, meal completion, actual medication use, exercise/supplement adherence capture. Unknown and zero are distinct. No new dose, physiological target or drug order is inferred. The existing prescription link is a documented reference, not verified ingestion.
+- Comparable verified observations are grouped by marker, unit, measurement context and source; explicit dispute and same-day conflicts are visible, unequal contexts are not pooled. This does not establish causal response or clinical significance.
+- Review-only findings cannot downgrade a weekly HARD_STOP. Historical adverse events prompt existing protocol review and suppress unreviewed auto-candidate dosing. No automatic food re-challenge. The existing release gate still governs approval.
+- Existing reports show history and comparability review; patient-facing view only receives the neutral summary. Live integration, persistence migration, role and report rendering still require full repository testing.
+
+## ICI-F execution
+`RUN-ICI-F.cmd` prompts for the repo root and explicit `SYNTHETIC` confirmation. Use only an isolated unconfigured synthetic test checkout; never point at a live clinical database. Run `npm ci` beforehand, and install the locally supported Playwright Chromium browser if needed. `python scripts/qa_ici_f.py --synthetic-only` is the equivalent command from repo root. Python standard library only. The script rejects obvious cloud/env configuration; this is not a complete sandbox. Do not supply patient data or secrets. Existing suites must be reviewed before use in any environment.
+
+- 200 original scenario IDs and probe mappings retained. Runner now records case elapsed time, group totals, failed and pending IDs, p50/p95/max durations (focused probes only), and a QA run ID. A partial assertion pass is not patient-level clinical accuracy.
+- Independent stage execution: helper/native tests, P1/P2/P3/R4/R5/R7/R8/R9/R10/R11/R16/R17/R18/R91, security, reporting, benchmark; then TypeScript, fresh production build and eight existing browser suites. Failed/missing/timed-out stages do not count as passing; fresh run ID required for benchmark evidence. Default stage timeout 1200 seconds; override with `--timeout` (minimum 30). Browser tests require a successful fresh build; their wall times are not per-patient performance.
+- JSON checkpoint and separate stage logs in `.git/shuddho-ici-f/<run-id>/`. Retains partial reports if interrupted. Current engineering exit code 0 only when all listed stages pass; independent clinical validation always PENDING and clinical release always NO_GO. Do not use this as a deployment authorization mechanism.
+- Use the companion hospital validation checklist for manual clinical adjudication, role/privacy and actual latency measurements. No verified clinical reference outputs have been created by this update.
+
+## Local validation
+158/158 standalone TypeScript tests passed after strict compilation (127 existing ICI-B/C/D/E + 11 existing benchmark harness + 20 new E2/F). 10/10 Python gate-accounting tests passed. Two new native tests added to the existing ICI-DE integration suite; not executed. Actual source build, 200 native probes, full browser/clinical validation and hospital performance measurements remain pending. GitHub clone unavailable in the authoring container (DNS). Latest reviewed main `13a79a8930b3badd7459b454721d378fb675a5d2` is a descendant of the original baseline, with only price data changes according to prior comparison; installer still validates every target hash and does not overwrite price data. No GitHub edits/push.
+
+Clinical release: **NO_GO**. No validated all-disease nutrient/dose/exercise accuracy or complete lab coverage claim. See previous CA and ICI status files for remaining limitations.

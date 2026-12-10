@@ -7,6 +7,10 @@
 
 import { PatientProfile, AllergyReconciliationRecord, MedicationReconciliationSummary } from '../../types';
 import { ClinicalAssessment } from '../../types/assessment';
+import {resolveUnifiedPatientMedications} from '../canonicalMedicationReconciliation';
+import type {ICIClinicalLink} from './iciClinicalLinks';
+import {buildDraftReview,channelNotes} from './iciPrescriptionReview';
+import {currentICIResponse,type ICIResponseReview} from './iciAdaptiveResponse';
 import {
   P3NutritionPlanningContext,
   SafetyConstraint,
@@ -24,6 +28,9 @@ import {
 } from './types';
 
 export interface ConstructP3Params {
+  iciResponseReview?: ICIResponseReview;
+  iciClinicalLinks?: ICIClinicalLink[];
+  iciBoundAcceptedIds?: string[];
   patient: PatientProfile;
   priorities: ClinicalPriority[];
   redFlags: ClinicalRedFlag[];
@@ -474,9 +481,9 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
   let isProteinRequirementVerified = false;
 
   if (prescribedProteinCap_g) {
-    proteinTarget = prescribedProteinCap_g;
-    proteinClassification = 'verified_clinical_prescription';
-    isProteinRequirementVerified = true;
+    proteinTarget = Math.min(proteinTarget,prescribedProteinCap_g);
+    proteinClassification = 'estimated_target';
+    isProteinRequirementVerified = false;
   } else if (patient.population_group === 'pregnancy') {
     proteinTarget = Math.round(patient.weight_kg * 1.2) + 15;
     proteinClassification = 'clinical_recommendation';
@@ -503,7 +510,7 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
     },
     {
       nutrient: 'protein',
-      targetMin: proteinTarget,
+      targetMin: prescribedProteinCap_g ? undefined : proteinTarget,
       targetMax: prescribedProteinCap_g ? prescribedProteinCap_g : proteinTarget,
       unit: 'g/day',
       rationale_en: prescribedProteinCap_g
@@ -564,12 +571,12 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
   }
   if (metabolicHealthAnalysis.glycemicStabilityPattern === 'dysglycemia_pattern') {
     carbohydrateConsiderations.push(
-      'Emphasize complex carbohydrates with intact fiber matrix (Lal chal, legumes) with total carbohydrate <= 50% of energy.'
+      'Individualize carbohydrate amount, distribution and food quality using reliable glucose evidence, prescribed regimen, nutritional adequacy and tolerance; no universal percentage.'
     );
   }
 
   const medicationPrecautions: string[] = [];
-  const meds = patient.active_medications.map(m => m.toLowerCase());
+  const meds = resolveUnifiedPatientMedications(patient).active_ingredient_tokens;
   if (meds.some(m => m.includes('insulin'))) {
     medicationPrecautions.push('Active Insulin Therapy: Rigid meal timing and carbohydrate consistency required to avoid severe hypoglycemia.');
   }
@@ -580,7 +587,7 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
     medicationPrecautions.push('Warfarin Anticoagulation: Strict daily consistency in dietary vitamin K intake (leafy greens) required.');
   }
   if (meds.some(m => m.includes('thyrox') || m.includes('levothyroxine'))) {
-    medicationPrecautions.push('Levothyroxine Therapy: Administer on empty stomach; separate from calcium, iron, and high-fiber foods by at least 4 hours.');
+    medicationPrecautions.push('Levothyroxine therapy: review product-specific administration and timing with calcium/iron supplements and habitual food intake; follow prescriber instructions.');
   }
   if (meds.some(m => m.includes('metformin'))) {
     medicationPrecautions.push('Metformin Therapy: Administer with meals to minimize GI distress; monitor long-term vitamin B12 status.');
@@ -645,6 +652,13 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
 
   const isInvalidated = Boolean(analysisInvalidatedAt);
   const clinicalAssessmentApproved = Boolean(isOverallApproved && hasValidClinician && !isInvalidated);
+  const iciDraftReview=buildDraftReview({patientId:patient.id,visitId,links:params.iciClinicalLinks||[],hypotheses:hypotheses||[],assessmentApproved:clinicalAssessmentApproved,boundAcceptedIds:params.iciBoundAcceptedIds||[],
+    blockingReasons:[...redFlags.filter(f=>f.blocksAutoIntervention).map(f=>f.title_en),...(feedingRoute.oral_intake_permitted===false?['Non-oral feeding route requires specialist planning.']:[])],
+    eligibleForFoodPreference:!patient.is_age_unentered&&!patient.is_population_unentered&&Number.isFinite(patient.age)&&patient.age>=18&&patient.age<65&&patient.population_group==='adult_standard'&&!(patient.clinical_pathways||[]).length&&!(patient.selected_conditions||[]).length&&!(patient.confirmed_conditions||[]).length&&!(patient.confirmed_allergies||[]).length&&!(patient.clinician_disallowed_foods||[]).length&&!(patient.clinician_disallowed_tags||[]).length&&resolveUnifiedPatientMedications(patient).source_authority==='verified_none'&&allergyReconciliation.reconciled&&!Object.values(prescriptions).some(p=>p.hasConfirmedLimit||p.requiresClarification)});
+  const iciResponseReview=currentICIResponse(params.iciResponseReview,patient.id,visitId);
+  functionalNutritionPriorities.push(...channelNotes(iciDraftReview,'diet'),...(iciResponseReview?.reviewReasons||[]));
+  medicationPrecautions.push(...channelNotes(iciDraftReview,'supplement'));
+
 
   return {
     patientId: patient.id,
@@ -679,6 +693,9 @@ export function constructP3PlanningContext(params: ConstructP3Params): P3Nutriti
 
     clinicalSafetyFindings,
     functionalNutritionPriorities,
+    iciClinicalLinks: params.iciClinicalLinks || [],
+    iciDraftReview,
+    iciResponseReview,
     dietaryFrequencyFindings: dietaryPatternAnalysis,
 
     ayurvedicContext: ayurvedicInterpretation,

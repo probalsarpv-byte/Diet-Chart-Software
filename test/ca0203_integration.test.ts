@@ -1,0 +1,20 @@
+/** Real-engine regression fixtures. Synthetic numerical inputs; no prescribing recommendations. */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {aggregateFoodNutrients,aggregateMealItemsNutrients,convertR8NutrientUnit,R8_BASELINE_FOODS,extractFoodNutrientMeasurement} from '../src/engine/r8/foodFoundation';
+import {calculateR7SupplementExposure,normalizeNutrientDoseUnit} from '../src/engine/r7/supplementIntelligence';
+import {evaluateCrossProtocolSafetyGate} from '../src/engine/r91/crossProtocolSafetyGate';
+import type {PatientProfile} from '../src/types';
+import type {SupplementProtocolItem} from '../src/types/r4Protocol';
+const patient={id:'ca23-synthetic',age:40,gender:'female',population_group:'adult_standard',selected_conditions:[],confirmed_allergies:[],active_medications:[],medication_records:[],labs:{lab_flags:[]}} as unknown as PatientProfile;
+function item(nid:string,value:number,unit:string):SupplementProtocolItem {return {id:'synthetic-dose',generic_nutrient:nid,brand_name:'Synthetic',chemical_form:'test',frequency:'once_daily',approval_status:'clinician_approved',prescribed_units_per_dose:1,ingredients:[{nutrient_id:nid,nutrient_name:nid,elemental_amount_per_unit:value,amount_unit:unit,is_elemental_known:true,is_standardized:true}]} as unknown as SupplementProtocolItem;}
+const f=R8_BASELINE_FOODS.find(f=>{const m=extractFoodNutrientMeasurement(f,'protein');return m.value!==null&&m.value>0;})!;
+test('R8 invalid portion preserves incomplete status',()=>{assert.ok(f);const a=aggregateFoodNutrients([{food:f,raw_edible_g:100},{food:f,raw_edible_g:NaN}],['protein']).protein;assert.equal(a.is_incomplete,true);assert.equal(a.contributing_foods_count,1);assert.ok(a.missing_food_ids.includes(f.id));});
+test('R8 invalid serving denominator not treated as one',()=>{const a=aggregateFoodNutrients([{food:f,raw_edible_g:100}],['protein'],0).protein;assert.equal(a.is_incomplete,true);assert.ok(a.missing_food_ids.includes('invalid_serving_denominator'));});
+test('R8 empty meal coverage is not 100 percent',()=>{const a=aggregateMealItemsNutrients([],['protein']).protein;assert.equal(a.coverage_ratio,0);assert.equal(a.is_incomplete,true);});
+test('R8 generic mcg not automatically RAE or DFE',()=>{assert.equal(convertR8NutrientUnit('vitamin_a',400,'mcg','mcg_RAE').ok,false);assert.equal(convertR8NutrientUnit('folate',400,'mcg','mcg_DFE').ok,false);});
+test('R7 25 mcg D3 is 1000 IU, not 25 IU',()=>{const e=calculateR7SupplementExposure({patient,supplements:[item('vitamin_d3',25,'mcg')]});assert.equal(e.exposures_by_nutrient.vitamin_d3.combined_daily,1000);assert.equal(e.incomplete_items.length,0);});
+test('R7 unsupported units remain incomplete',()=>{const e=calculateR7SupplementExposure({patient,supplements:[item('potassium',20,'mEq')]});assert.ok(e.incomplete_items.length>0);assert.equal(e.exposures_by_nutrient.potassium.is_incomplete_exposure,true);assert.ok(Number.isNaN(normalizeNutrientDoseUnit(10,'mEq','mg')));});
+test('R7 negative doses cannot lower cumulative exposure',()=>{const e=calculateR7SupplementExposure({patient,supplements:[item('magnesium',-200,'mg')]});assert.ok(e.incomplete_items.length);assert.equal(e.exposures_by_nutrient.magnesium.combined_daily,0);});
+test('R7 missing age does not assume adult UL',()=>{const e=calculateR7SupplementExposure({patient:{...patient,age:undefined},supplements:[item('magnesium',20,'mg')]});assert.ok(e.incomplete_items.length);assert.equal(e.exposures_by_nutrient.magnesium.tolerable_upper_limit,undefined);});
+test('R91 competing fluid limits block release',()=>{const p={...patient,clinical_safety:{fluid_restriction:{is_restricted:true,limit_ml:1000}}};const c={nutrient_constraints:{fluid_ml_max:1500}} as Parameters<typeof evaluateCrossProtocolSafetyGate>[0]['r5NutritionContract'];const g=evaluateCrossProtocolSafetyGate({patient:p,r5NutritionContract:c});assert.ok(g.blocks_release);assert.ok(g.findings.some(x=>x.code==='CROSS_FLUID_LIMIT_RECONCILIATION'));});

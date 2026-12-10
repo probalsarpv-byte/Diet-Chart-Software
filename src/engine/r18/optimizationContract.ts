@@ -6,6 +6,7 @@
 
 import foodsData from '../../data/foods.json';
 import { appendR1920Context } from '../r1920/adaptiveIntelligence';
+import { clinicalChangeFingerprint } from '../clinicalCorrection/ca0407Safety';
 import type {
   FoodItem,
   PatientProfile,
@@ -129,8 +130,10 @@ export function buildR18OptimizationContract(params: {
     .filter(([, b]) => b.exceeds_ul)
     .map(([k]) => k);
   const suppTotals: Record<string, number> = {};
+  const suppUnits: Record<string, string> = {};
   for (const [k, b] of Object.entries(suppExposure.exposures_by_nutrient)) {
     suppTotals[k] = b.combined_daily;
+    suppUnits[k] = b.unit;
   }
 
   const explicitFluid = resolveExplicitNutrientAuthorization({
@@ -150,6 +153,7 @@ export function buildR18OptimizationContract(params: {
         min_g: spec.min_g ?? spec.min_carbs_g ?? null,
         max_g: spec.max_g ?? spec.max_carbs_g ?? null,
         target_g: spec.target_g ?? spec.target_carbs_g ?? null,
+        required_meal_occasion: spec.required_meal_occasion === true,
       };
     }
   }
@@ -169,7 +173,7 @@ export function buildR18OptimizationContract(params: {
   const validBudget = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
   const cfgAny = r9Config as any;
 
-  return {
+  const result: R18OptimizationContract = {
     contract_version: 'r18.v1',
     patient_id: patient.id,
     visit_id: visitId,
@@ -192,6 +196,7 @@ export function buildR18OptimizationContract(params: {
       ul_exceeded_nutrients: ulExceeded,
       incomplete_items_count: suppExposure.incomplete_items.length,
       supplemental_totals_by_nutrient: suppTotals,
+      supplemental_units_by_nutrient: suppUnits,
     },
     fluid_limit_ml: validBudget(fluidLimit),
     eligible_food_ids: handover.food_eligibility_and_matrix.eligible_food_ids,
@@ -219,4 +224,18 @@ export function buildR18OptimizationContract(params: {
     },
     future_r19_r20_inputs: futureR19R20Inputs,
   };
+  // Bind actual effective constraints and user choices, not just the R17 handover ID.
+  return { ...result, context_fingerprint: clinicalChangeFingerprint({
+    base: result.context_fingerprint,
+    patient_id: result.patient_id, visit_id: result.visit_id, workspace_id: result.workspace_id,
+    modes: [authoringMode, deliveryMode],
+    ranges: result.authorized_nutrient_ranges, restrictions: result.non_overridable_safety_restrictions,
+    meal_bounds: result.meal_carb_constraints, medication_events: result.medication_administration_events,
+    supplements: result.supplement_exposure_summary, fluid: result.fluid_limit_ml,
+    locks: result.locked_components, eligible: [...result.eligible_food_ids].sort(), excluded: [...result.excluded_food_ids].sort(),
+    budget: result.budget_constraints, preferences: result.food_preferences, objectives: result.adjustable_objectives,
+    baseline_days: (weeklyDietPlan?.days || []).map(d => ({ day: d.day_number, locked: d.is_locked, meals: d.meals.map(m => ({ id: m.id, locked: m.is_locked, type: m.meal_type, time: m.scheduled_time || m.target_time, items: m.items.map(i => ({ id: i.id, food_id: i.food_id, raw_weight_g: i.raw_weight_g, locked: i.is_locked, recipe: i.recipe_reference })) })) })),
+    targets: patient.calculated, population: patient.population_group, feeding: patient.feeding_status,
+    future: futureR19R20Inputs
+  }) };
 }

@@ -836,7 +836,7 @@ export function buildR5NutritionAdjustmentContract(options: {
     clinicalReviewFlags.push({
       parameter: 'vitamin_k',
       flag: 'CLINICAL_REVIEW_REQUIRED',
-      rationale_en: 'Warfarin VKA anticoagulation active: maintain steady daily dietary Vitamin K (~60-120 mcg/day consistent baseline) without sudden greens surges or elimination.',
+      rationale_en: 'Warfarin VKA anticoagulation active: maintain the individual habitual vitamin K intake consistently; reconcile food and supplement changes with the anticoagulation care team and INR monitoring. No universal vitamin K target.',
       rationale_bn: 'ওয়ারফারিন থেরাপি চলমান: INR স্থিতিশীল রাখতে প্রতিদিন খাবারে ভিটামিন কে-এর পরিমাণ সমান রাখুন; হঠাৎ বেশি শাক বা সম্পূর্ণ বর্জন পরিহার করুন।',
       evidence_status: 'CLINICAL_GUIDELINE'
     });

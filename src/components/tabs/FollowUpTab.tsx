@@ -318,11 +318,15 @@ export const FollowUpTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="ui04-followup space-y-6 pb-12">
+      <div className="ui04-heading no-print bg-card border rounded-2xl p-5">
+        <h1>{bn ? 'ফলো-আপ ও অগ্রগতি' : 'Follow-up & progress'}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{bn ? 'অ্যাপয়েন্টমেন্ট, রোগীর পরিবর্তন এবং পরবর্তী পর্যালোচনা পরিচালনা করুন।' : 'Manage appointments, patient progress and the next review.'}</p>
+      </div>
       {/* ── Sub-Navigation Tabs ─────────────────────────────────────── */}
-      <div className="flex items-center gap-2 border-b border-border pb-3 overflow-x-auto no-scrollbar">
+      <div className="ui04-followup-nav ui04-nav-buttons no-print bg-card border rounded-xl p-3" role="group" aria-label={bn ? 'ফলো-আপ বিভাগ' : 'Follow-up sections'}>
         <button
-          onClick={() => setActiveSubTab('schedule')}
+          onClick={() => setActiveSubTab('schedule')} aria-pressed={activeSubTab === 'schedule'}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${
             activeSubTab === 'schedule'
               ? 'bg-primary text-primary-foreground shadow-subtle'
@@ -339,7 +343,7 @@ export const FollowUpTab: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setActiveSubTab('phases_progress')}
+          onClick={() => setActiveSubTab('phases_progress')} aria-pressed={activeSubTab === 'phases_progress'}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${
             activeSubTab === 'phases_progress'
               ? 'bg-primary text-primary-foreground shadow-subtle'
@@ -354,7 +358,7 @@ export const FollowUpTab: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setActiveSubTab('comparison_workspace')}
+          onClick={() => setActiveSubTab('comparison_workspace')} aria-pressed={activeSubTab === 'comparison_workspace'}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${
             activeSubTab === 'comparison_workspace'
               ? 'bg-primary text-primary-foreground shadow-subtle'
@@ -366,7 +370,7 @@ export const FollowUpTab: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setActiveSubTab('progress_reports')}
+          onClick={() => setActiveSubTab('progress_reports')} aria-pressed={activeSubTab === 'progress_reports'}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${
             activeSubTab === 'progress_reports'
               ? 'bg-primary text-primary-foreground shadow-subtle'
@@ -384,7 +388,7 @@ export const FollowUpTab: React.FC = () => {
 
         <button
           data-testid="subtab-r10-longitudinal"
-          onClick={() => setActiveSubTab('r10_longitudinal_studio')}
+          onClick={() => setActiveSubTab('r10_longitudinal_studio')} aria-pressed={activeSubTab === 'r10_longitudinal_studio'}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${
             activeSubTab === 'r10_longitudinal_studio'
               ? 'bg-emerald-600 text-white shadow-subtle'
@@ -394,7 +398,7 @@ export const FollowUpTab: React.FC = () => {
           <Sparkles className="h-4 w-4" />
           <span>{bn ? '৫. লঙ্গিটিউডিনাল ইন্টেলিজেন্স (U15–U22)' : '5. Longitudinal Studio (U15–U22)'}</span>
         </button>
-        <button type="button" data-testid="subtab-r11-practice" onClick={() => setActiveSubTab('r11_practice_studio')} className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${activeSubTab === 'r11_practice_studio' ? 'bg-primary text-primary-foreground shadow-subtle' : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'}`}>
+        <button type="button" data-testid="subtab-r11-practice" onClick={() => setActiveSubTab('r11_practice_studio')} aria-pressed={activeSubTab === 'r11_practice_studio'} className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition ${activeSubTab === 'r11_practice_studio' ? 'bg-primary text-primary-foreground shadow-subtle' : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'}`}>
           {bn ? '৬. প্র্যাকটিস ও টিম ওয়ার্কফ্লো (R11)' : '6. Practice & Team Workflow (R11)'}
         </button>
       </div>
@@ -448,7 +452,7 @@ export const FollowUpTab: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="ui04-table-scroll overflow-x-auto" role="region" tabIndex={0} aria-label={bn ? 'ফলো-আপ তথ্য টেবিল' : 'Follow-up data table'}>
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b text-muted-foreground text-left">
@@ -750,7 +754,7 @@ export const FollowUpTab: React.FC = () => {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="ui04-table-scroll overflow-x-auto" role="region" tabIndex={0} aria-label={bn ? 'ফলো-আপ তথ্য টেবিল' : 'Follow-up data table'}>
               <table className="w-full text-left text-xs">
                 <thead className="bg-secondary/30 text-muted-foreground border-b text-[11px]">
                   <tr>

@@ -8,6 +8,8 @@
  */
 
 import foodsJson from '../../data/foods.json';
+import { validRecipeBasis } from '../clinicalCorrection/constraintAudit';
+import { portionContribution } from '../clinicalCorrection/ca0203Safety';
 import { validEdibleFactor, validYield, importedValueIsUnverified } from '../consolidated/foodSemantics';
 import { advancedMeasurement, ADVANCED_COMPONENTS, type AdvancedId } from '../consolidated/advancedComposition';
 import advancedProfiles from '../../data/food-composition/advancedNutrients.json';
@@ -612,18 +614,10 @@ export function convertR8NutrientUnit(
     if (src === 'mcg' && target.toUpperCase() === 'IU') return { ok: true, value: value * 40, unit: 'IU' };
   }
 
-  // Vitamin A: preformed retinol 1 IU = 0.3 mcg RAE; refuse ambiguous generic beta-carotene IU conversion unless specified
-  if (cid === 'vitamin_a') {
-    if ((src === 'mcg' || src === 'mcg_RAE') && (target === 'mcg' || target === 'mcg_RAE')) {
-      return { ok: true, value, unit: target };
-    }
-    return { ok: false, reason: 'Vitamin A IU-to-RAE conversion depends on preformed retinol vs beta-carotene form; specify RAE directly.' };
-  }
-
-  // Folate: dietary food folate 1 mcg = 1 mcg DFE (synthetic folic acid = 1.7x; refuse ambiguous folic acid equivalence)
-  if (cid === 'folate') {
-    if ((src === 'mcg' || src === 'mcg_DFE') && (target === 'mcg' || target === 'mcg_DFE')) {
-      return { ok: true, value, unit: target };
+  // Activity equivalents require source form. Generic micrograms do not establish RAE or DFE.
+  if (cid === 'vitamin_a' || cid === 'folate') {
+    if (/RAE|DFE|IU/i.test(src) || /RAE|DFE|IU/i.test(target)) {
+      return { ok: false, reason: 'Nutrient activity equivalence requires explicit chemical form and conversion basis.' };
     }
   }
 
@@ -858,7 +852,7 @@ export function aggregateFoodNutrients(
   nutrientIds: string[] = ['energy', 'protein', 'available_carbohydrate', 'total_fat', 'dietary_fiber', 'sodium', 'potassium', 'phosphorus', 'calcium', 'iron', 'magnesium', 'zinc', 'vitamin_c', 'folate'],
   servings: number = 1
 ): Record<string, R8ComputedNutrientSubtotal> {
-  const safeServings = servings > 0 && Number.isFinite(servings) ? servings : 1;
+  const validServings = servings > 0 && Number.isFinite(servings);
   const out: Record<string, R8ComputedNutrientSubtotal> = {};
 
   for (const nid of nutrientIds) {
@@ -870,11 +864,19 @@ export function aggregateFoodNutrients(
     const estimatedFoodIds: string[] = [];
 
     for (const item of items) {
-      if (!item.food || !Number.isFinite(item.raw_edible_g) || item.raw_edible_g < 0) continue;
+      if (!item.food || !Number.isFinite(item.raw_edible_g) || item.raw_edible_g < 0) {
+        missingFoodIds.push(item.food?.id || 'invalid_food_or_portion');
+        continue;
+      }
       const m = extractFoodNutrientMeasurement(item.food, cid);
       if (m.value !== null && Number.isFinite(m.value)) {
         if (m.provenance_tier !== 'direct_source' || !['measured_numeric','measured_zero','documented_absence'].includes(m.quality)) estimatedFoodIds.push(item.food.id);
-        knownTotal += (m.value * item.raw_edible_g) / 100;
+        const contribution = portionContribution(m.value, item.raw_edible_g);
+        if (contribution === null || !Number.isFinite(knownTotal + contribution)) {
+          missingFoodIds.push(item.food.id);
+          continue;
+        }
+        knownTotal += contribution;
         contributing++;
       } else {
         missingFoodIds.push(item.food.id);
@@ -882,19 +884,21 @@ export function aggregateFoodNutrients(
     }
 
     const totalFoods = items.length;
+    if (!validServings) missingFoodIds.push("invalid_serving_denominator");
+    if (!totalFoods) missingFoodIds.push("empty_food_input");
     const roundedTotal = Math.round(knownTotal * 100) / 100;
     out[cid] = {
       canonical_nutrient_id: cid,
       label_en: def?.label_en || cid,
       unit: def?.canonical_unit || (Object.prototype.hasOwnProperty.call(ADVANCED_COMPONENTS, cid) ? ADVANCED_COMPONENTS[cid as AdvancedId].unit : 'mg'),
       known_total: roundedTotal,
-      per_serving: Math.round((roundedTotal / safeServings) * 100) / 100,
+      per_serving: validServings && Number.isFinite(roundedTotal / servings) ? Math.round((roundedTotal / servings) * 100) / 100 : 0, // incomplete flag prohibits verified use
       estimated_food_ids: Array.from(new Set(estimatedFoodIds)),
       contributing_foods_count: contributing,
       total_foods_count: totalFoods,
       missing_food_ids: missingFoodIds,
       is_incomplete: missingFoodIds.length > 0,
-      coverage_ratio: totalFoods > 0 ? Math.round((contributing / totalFoods) * 100) / 100 : 1
+      coverage_ratio: totalFoods > 0 ? Math.round((contributing / totalFoods) * 100) / 100 : 0
     };
   }
 
@@ -936,6 +940,7 @@ export function aggregateMealItemsNutrients(
       const ref = item.recipe_reference;
       if (
         !ref ||
+        !validRecipeBasis(ref) ||
         !ref.recipe_id ||
         !ref.version ||
         !Array.isArray(ref.ingredients_snapshot) ||
@@ -947,11 +952,8 @@ export function aggregateMealItemsNutrients(
         expandedPortions.push({ raw_edible_g: 0, unresolved_id: ref?.recipe_id || item.food_id || 'unresolved_recipe' });
         continue;
       }
-      const baseServings =
-        typeof ref.recipe_servings_base === 'number' && Number.isFinite(ref.recipe_servings_base) && ref.recipe_servings_base > 0
-          ? ref.recipe_servings_base
-          : 1;
-      const ratio = ref.prescribed_servings / baseServings;
+      // validRecipeBasis has already rejected a missing/invalid serving basis.
+      const ratio = ref.prescribed_servings / ref.recipe_servings_base!;
       for (const ing of ref.ingredients_snapshot) {
         const f = foodMap.get(ing.food_id);
         if (!f || typeof ing.raw_weight_g !== 'number' || !Number.isFinite(ing.raw_weight_g) || ing.raw_weight_g < 0) {
@@ -987,7 +989,12 @@ export function aggregateMealItemsNutrients(
       const m = extractFoodNutrientMeasurement(part.food, cid);
       if (m.value !== null && Number.isFinite(m.value)) {
         if (m.provenance_tier !== 'direct_source' || !['measured_numeric','measured_zero','documented_absence'].includes(m.quality)) estimatedFoodIds.push(part.food.id);
-        knownTotal += (m.value * part.raw_edible_g) / 100;
+        const contribution = portionContribution(m.value, part.raw_edible_g);
+        if (contribution === null || !Number.isFinite(knownTotal + contribution)) {
+          missingFoodIds.push(part.food.id);
+          continue;
+        }
+        knownTotal += contribution;
         contributing++;
       } else {
         missingFoodIds.push(part.food.id);
@@ -995,6 +1002,7 @@ export function aggregateMealItemsNutrients(
     }
 
     const totalFoods = expandedPortions.length;
+    if (!totalFoods) missingFoodIds.push("empty_food_input");
     const roundedTotal = Math.round(knownTotal * 100) / 100;
     out[cid] = {
       canonical_nutrient_id: cid,
@@ -1007,7 +1015,7 @@ export function aggregateMealItemsNutrients(
       total_foods_count: totalFoods,
       missing_food_ids: Array.from(new Set(missingFoodIds)),
       is_incomplete: missingFoodIds.length > 0,
-      coverage_ratio: totalFoods > 0 ? Math.round((contributing / totalFoods) * 100) / 100 : 1
+      coverage_ratio: totalFoods > 0 ? Math.round((contributing / totalFoods) * 100) / 100 : 0
     };
   }
 

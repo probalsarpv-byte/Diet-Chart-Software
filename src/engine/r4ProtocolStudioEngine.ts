@@ -27,6 +27,8 @@ import { generateHydrationProtocol } from './hydrationEngine';
 import { generateCandidateSupplements } from './supplementEngine';
 import { buildChronotherapyTimeline } from './chronotherapyEngine';
 import { evaluateR4ProtocolSafety } from './r4SafetyEngine';
+import {currentICIResponse,type ICIResponseReview} from './p2/iciAdaptiveResponse';
+import {currentDraftReview,channelNotes,supplementDraftNeedsReview,protocolExerciseReview,type ICIDraftReview} from './p2/iciPrescriptionReview';
 
 /**
  * Generate a complete, evidence-based automatic protocol draft for a patient.
@@ -34,14 +36,67 @@ import { evaluateR4ProtocolSafety } from './r4SafetyEngine';
 export function generateAutomaticProtocolDraft(
   patient: PatientProfile,
   clinician?: ClinicianAuthProfile,
-  organizationId: string = 'org-shuddho-default'
+  organizationId: string = 'org-shuddho-default',
+  iciContext?: ICIDraftReview,
+  iciResponseContext?: ICIResponseReview
 ): R4ProtocolStudioData {
   const lifestyle = generateLifestyleRecommendations(patient);
   const exercise = generateExerciseProtocol(patient);
   const sleep = generateSleepCircadianProtocol(patient);
   const hydration = generateHydrationProtocol(patient);
+  const review=currentDraftReview(iciContext,patient.id,patient.current_visit_id);
+  const response=currentICIResponse(iciResponseContext,patient.id,patient.current_visit_id);
   const supplements = generateCandidateSupplements(patient);
+  if(response?.status==='available'){
+    lifestyle.adherence_support_notes=[lifestyle.adherence_support_notes,...response.reviewReasons].filter(Boolean).join('\n');
+    if(response.exposure?.actualExercise)exercise.risk_factors_evaluated.push('Previous exercise response recorded; review actual capacity and tolerability before progression.');
+    if(response.exposure?.adverse.length)exercise.risk_factors_evaluated.push('Previous adverse response reported; reconcile its relation to exercise, diet, medication and supplements.');
+  }
+  if(review){
+    const join=(...s:(string|undefined)[])=>s.filter(Boolean).join('\n');
+    const lifestyleNotes=channelNotes(review,'lifestyle');
+    lifestyle.adherence_support_notes=join(lifestyle.adherence_support_notes,...lifestyleNotes,...channelNotes(review,'diet'));
+    sleep.sleep_regularity_goal_en=join(sleep.sleep_regularity_goal_en,...channelNotes(review,'sleep'));
+    sleep.sleep_regularity_goal_bn=join(sleep.sleep_regularity_goal_bn,...channelNotes(review,'sleep','bn'));
+    exercise.risk_factors_evaluated=[...new Set([...exercise.risk_factors_evaluated,...channelNotes(review,'exercise')])];
+    if(protocolExerciseReview(review)){
+      // Do not escalate exercise when safety evidence needs reconciliation. Existing exercise engine still runs first.
+      exercise.overall_safety_status=review.blocked||exercise.overall_safety_status==='HARD_STOP'?'HARD_STOP':'REQUIRES_CLINICAL_REVIEW';
+      exercise.cardiorespiratory_clearance_status=review.blocked?'strictly_contraindicated':exercise.cardiorespiratory_clearance_status==='strictly_contraindicated'?'strictly_contraindicated':'requires_medical_clearance';
+      exercise.items=[];exercise.weekly_aerobic_minutes_target=0;exercise.weekly_resistance_sessions_target=0;
+      exercise.clinical_contraindications=[...exercise.clinical_contraindications,'ICI: hold automatic exercise draft until clinical review; zero is not a prescribed target.'];
+    }
+    if(review.blocked||channelNotes(review,'hydration').length){
+      hydration.requires_individualized_fluid_review=true;
+      hydration.review_reason_en=join(hydration.review_reason_en,...channelNotes(review,'hydration'),...(review.blocked?review.blockingReasons:[]));
+      hydration.review_reason_bn=join(hydration.review_reason_bn,...channelNotes(review,'hydration','bn'));
+      hydration.hydration_events=[];hydration.total_scheduled_ml=0;
+    }
+    if(supplementDraftNeedsReview(review))for(const item of supplements){
+      // Catalog doses are proposals, never current intake or authorized doses. Preserve identity, indication, safety and monitoring.
+      if(item.approval_status!=='draft_candidate'||item.is_current_baseline_intake)continue;
+      item.total_compound_dose='UNKNOWN';item.elemental_dose_numeric=undefined;item.elemental_dose_unit=undefined;item.prescribed_units_per_dose=undefined;item.product_strength_text=undefined;
+      item.frequency='unknown';item.administration_time='UNKNOWN';item.relationship_to_food='unknown';item.is_dose_unknown=true;item.is_frequency_unknown=true;item.is_timing_unknown=true;
+      item.ingredients=item.ingredients?.map(i=>({...i,elemental_amount_per_unit:undefined,prescribed_units_per_dose:undefined}));
+      item.clinician_rationale=join(item.clinician_rationale,...channelNotes(review,'supplement'),'ICI: verify indication, form, dose, overlap and current labs before authorization.');
+    }
+  }
 
+  if(response?.status==='invalid'||response?.exposure?.adverse.length||response?.historicalAdverse?.length){
+    if(exercise.overall_safety_status!=='HARD_STOP')exercise.overall_safety_status='REQUIRES_CLINICAL_REVIEW';
+    exercise.risk_factors_evaluated.push('ICI-E: reconcile prior adverse response or unreliable longitudinal record before exercise progression.');
+    if(response.status==='invalid'){
+      exercise.items=[];exercise.weekly_aerobic_minutes_target=0;exercise.weekly_resistance_sessions_target=0;
+      if(exercise.cardiorespiratory_clearance_status!=='strictly_contraindicated')exercise.cardiorespiratory_clearance_status='requires_medical_clearance';
+      hydration.requires_individualized_fluid_review=true;hydration.hydration_events=[];hydration.total_scheduled_ml=0;
+      hydration.review_reason_en=[hydration.review_reason_en,'ICI-E: longitudinal record requires reconciliation before automated hydration scheduling.'].filter(Boolean).join('\n');
+    }
+    for(const item of supplements){if(item.approval_status!=='draft_candidate'||item.is_current_baseline_intake)continue;
+      item.total_compound_dose='UNKNOWN';item.elemental_dose_numeric=undefined;item.elemental_dose_unit=undefined;item.prescribed_units_per_dose=undefined;item.product_strength_text=undefined;item.frequency='unknown';item.administration_time='UNKNOWN';item.relationship_to_food='unknown';item.is_dose_unknown=true;item.is_frequency_unknown=true;item.is_timing_unknown=true;
+      item.ingredients=item.ingredients?.map(i=>({...i,elemental_amount_per_unit:undefined,prescribed_units_per_dose:undefined}));
+      item.clinician_rationale=[item.clinician_rationale,'ICI-E: previous adverse response or unreliable history; reconcile actual exposure before repeating a candidate.'].filter(Boolean).join('\n');
+    }
+  }
   const medications = (patient.medication_records && patient.medication_records.length > 0)
     ? patient.medication_records
     : (patient.active_medications || []);

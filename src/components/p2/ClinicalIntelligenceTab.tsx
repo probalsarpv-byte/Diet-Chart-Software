@@ -131,16 +131,16 @@ export const ClinicalIntelligenceTab: React.FC = () => {
   const immediateCount = analysis.redFlags.filter(f => f.urgency === 'immediate').length;
 
   return (
-    <div className="space-y-5">
+    <div className="ui03-intelligence space-y-5">
       {/* Header */}
-      <div className="bg-card border border-border rounded-2xl p-6 shadow-subtle flex items-center justify-between flex-wrap gap-4">
+      <div className="ui02-page-heading bg-card border border-border rounded-2xl p-6 flex items-center justify-between flex-wrap gap-4">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 text-xs font-semibold mb-2 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-            <span>{lang === 'bn' ? 'P2 রুট-কজ ইন্টেলিজেন্স ইঞ্জিন' : 'P2 Root-Cause Diagnostic Engine'}</span>
+            <span>{lang === 'bn' ? 'ক্লিনিক্যাল সিদ্ধান্ত সহায়তা' : 'Clinical decision support'}</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-            {lang === 'bn' ? 'ক্লিনিক্যাল ইন্টেলিজেন্স ড্যাশবোর্ড' : 'Clinical Intelligence Dashboard'}
+            {lang === 'bn' ? 'ক্লিনিক্যাল বিশ্লেষণ' : 'Clinical analysis'}
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             <span className="font-semibold text-foreground">{patient.name}</span> ({patient.id}) •{' '}
@@ -157,11 +157,21 @@ export const ClinicalIntelligenceTab: React.FC = () => {
       </div>
 
       {/* Sub-tab navigation */}
-      <div className="flex gap-1.5 overflow-x-auto p-1.5 bg-secondary/40 border border-border rounded-xl no-scrollbar backdrop-blur-sm shadow-subtle">
-        {SUB_TABS.map(tab => (
+      <div className="ui03-analysis-nav bg-card border border-border rounded-xl p-3">
+        {[
+          { en: 'Review & safety', bn: 'পর্যালোচনা ও নিরাপত্তা', ids: ['redflags', 'priorities', 'missing', 'labs'] },
+          { en: 'Clinical findings', bn: 'ক্লিনিক্যাল তথ্য', ids: ['matrix', 'hypotheses', 'metabolic_gut', 'ayurveda'] },
+          { en: 'Care planning', bn: 'পরিকল্পনা ও রিপোর্ট', ids: ['timeline', 'interventions', 'report'] },
+        ].map(group => (
+          <div key={group.en} className="ui03-analysis-group" role="group" aria-label={lang === 'bn' ? group.bn : group.en}>
+            <p className="ui03-group-label">{lang === 'bn' ? group.bn : group.en}</p>
+            <div className="ui03-analysis-buttons">
+        {SUB_TABS.filter(tab => group.ids.includes(tab.id)).map(tab => (
           <button
             key={tab.id}
             onClick={() => setSubTab(tab.id)}
+            type="button"
+            aria-pressed={subTab === tab.id}
             className={`shrink-0 text-xs px-3.5 py-2 rounded-lg font-medium transition-colors flex items-center gap-1.5 ${
               subTab === tab.id
                 ? 'bg-card text-foreground font-bold shadow-subtle border border-border ring-1 ring-primary/20'
@@ -185,6 +195,9 @@ export const ClinicalIntelligenceTab: React.FC = () => {
               </span>
             )}
           </button>
+        ))}
+            </div>
+          </div>
         ))}
       </div>
 

@@ -114,7 +114,7 @@ export const DashboardTab: React.FC = () => {
     return savedPatients.filter(p => {
       const matchName = p.patient.name.toLowerCase().includes(q);
       const matchId = p.patient.id.toLowerCase().includes(q);
-      const matchPhone = p.patient.phone.toLowerCase().includes(q);
+      const matchPhone = (p.patient.phone || '').toLowerCase().includes(q);
       const matchGroup = (p.patient.population_group || '').toLowerCase().includes(q);
       return matchName || matchId || matchPhone || matchGroup;
     });
@@ -177,21 +177,21 @@ export const DashboardTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="ui01-dashboard space-y-6 pb-12">
       {/* ── Top Header / Quick Welcome Banner ───────────────────────── */}
-      <div className="bg-card border border-border rounded-2xl p-6 shadow-subtle flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="ui01-welcome bg-card border border-border rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 text-xs font-semibold mb-2 shadow-2xs">
             <Activity className="h-3.5 w-3.5" />
             <span>{bn ? 'শুদ্ধ ফাংশনাল নিউট্রিশন প্ল্যাটফর্ম • ড্যাশবোর্ড' : 'Shuddho Functional Nutrition • Clinical Hub'}</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-            {bn ? 'ক্লিনিক্যাল প্র্যাকটিস ওভারভিউ ও অ্যাকশন সেন্টার' : 'Clinical Practice Dashboard & Task Hub'}
+            {bn ? 'ক্লিনিক্যাল ড্যাশবোর্ড' : 'Practice dashboard'}
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1">
             {bn 
-              ? 'রোগীর ফলো-আপ শিডিউল, রুট-কজ বিশ্লেষণ, লংগিটিউডিনাল ট্র্যাকিং ও প্রি-ইন্টারভেনশন প্ল্যানিং'
-              : 'Deterministic clinical intelligence, adaptive assessment, follow-up scheduling & progress analytics'}
+              ? 'রোগী, আজকের অ্যাপয়েন্টমেন্ট ও ফলো-আপ এক জায়গায় পরিচালনা করুন।'
+              : 'Manage patients, consultations and follow-up appointments in one place.'}
           </p>
         </div>
 
@@ -216,7 +216,7 @@ export const DashboardTab: React.FC = () => {
       </div>
 
       {/* ── 4 Executive Clinical KPI Cards (Zero-Safe / Monospace Numbers) ─────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+      <div className="ui01-kpis grid gap-4 sm:gap-5">
         {/* KPI 1: Active Census & Inflow */}
         <div className="bg-card border border-border rounded-2xl p-5 shadow-subtle hover:shadow-card hover:border-primary/30 transition-all flex flex-col justify-between space-y-3 group">
           <div className="flex items-center justify-between text-muted-foreground">
@@ -362,7 +362,7 @@ export const DashboardTab: React.FC = () => {
       )}
 
       {/* ── 6 Clinical Quick Action Launchers ──────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="ui01-quick-actions grid gap-3">
         <button
           onClick={() => setActiveTab('assessment')}
           className="p-4 rounded-2xl border border-border bg-card hover:bg-secondary/60 text-left transition-all hover:border-primary/40 flex flex-col justify-between gap-3 shadow-subtle group hover:scale-[1.02] active:scale-[0.98]"
@@ -392,7 +392,7 @@ export const DashboardTab: React.FC = () => {
               {bn ? 'রুট-কজ ইন্টেলিজেন্স' : 'Root-Cause Matrix'}
             </div>
             <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
-              {bn ? 'P2 ৫-স্তরীয় রোগনির্ণয়' : 'Hypotheses map'}
+              {bn ? 'সম্ভাব্য ক্লিনিক্যাল ব্যাখ্যা' : 'Hypotheses map'}
             </div>
           </div>
         </button>
@@ -406,7 +406,7 @@ export const DashboardTab: React.FC = () => {
           </div>
           <div>
             <div className="text-xs font-bold text-foreground tracking-tight">
-              {bn ? 'অটো-স্কেলড ডায়েট' : 'Diet Planner'}
+              {bn ? 'ডায়েট পরিকল্পনা' : 'Diet Planner'}
             </div>
             <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
               {bn ? '৭-দিনের মিল প্ল্যানার' : '7-Day meal rotation'}
@@ -467,10 +467,10 @@ export const DashboardTab: React.FC = () => {
       </div>
 
       {/* ── Main Two-Column Layout ─────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="ui01-dashboard-grid grid grid-cols-1 gap-6">
         
         {/* Left 2 Cols: Today's Follow-Ups & Recent Patients */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="ui01-dashboard-main min-w-0 space-y-6">
           
           {/* Today's Follow-Up Schedule Card */}
           <div className="bg-card border border-border rounded-2xl p-6 shadow-subtle space-y-4">

@@ -1,0 +1,23 @@
+# CA-02 / CA-03 — Targeted correction increment
+Reviewed baseline: `0bdc6f8144f9fd6ab684e71343f4aadb850e59fd`, December 9, 2026.
+
+This is a source-level engineering candidate, NOT completion of CA-02 or CA-03, NOT a clinical release authorization. Previous Clinical Correction, OUT-01, CB-01 and UI01–05 payloads retained. Two overlapping source patches are composed after the original clinical patch. No database records or patient data changed.
+
+## Confirmed defects and targeted corrections
+- CA02: R8 aggregateFoodNutrients skipped invalid inputs without marking incomplete, treated invalid servings as one, and empty input as 100% coverage. Mark incomplete, preserve valid known subtotal, report empty coverage 0; prevent nonfinite contribution. Numeric per_serving placeholder 0 for invalid denominator is not verified and must be interpreted with incomplete flag. Invalid/unknown recipe bases remain blocked by original patch. RAE/DFE conversion from generic micrograms requires explicit form; no assumed equivalence.
+- CA02/03: R7 normalizeNutrientDoseUnit returned original value on incompatible/missing units. Strict conversion, nonfinite sentinel only at numeric compatibility API, internal guards record missing exposure. Vitamin D mass/IU conversion uses 40 IU per mcg. No generic IU, DFE, RAE, mEq conversion. Shared nutrient buckets retain a common unit. Invalid doses/unit counts are not credited. Unknown age no longer defaults to adult UL. Explicit unknown frequency not used as a verified multiplier. Unstructured combined products require ingredient reconciliation. Legacy single-ingredient compound-dose parsing remains an audit item.
+- CA03: Potassium 99 mg OTC product convention was encoded as a population UL. Remove that classification; preserve conservative previous review holds for >99 mg/day, >99 mg administration or positive doses in children under 14, plus preexisting renal/lab safety. These are local escalation policies, NOT scientifically established universal limits. No permission to initiate or change treatment is implied. Broader medication/renal authorization pathway remains to be validated.
+- CA03: R5 Warfarin advice contained a fixed 60–120 mcg/day vitamin K baseline. Replace with individual habitual consistency and prescriber/INR review. R91 detects structured ingredients (e.g. MK-7) and skips rejected/discontinued items; retains existing release hold. Presence is a review signal, not proof of interaction magnitude. No blanket dietary vegetable exclusion; full dose/formulation interaction audit pending.
+- CA03: WeeklyPlanner used raw grams as fluid mL. Replace with explicit unverified-fluid hold. R91 selects the strictest positive documented cap, flags conflicting/invalid limits, retains final hold until measured ledger exists. No fabricated total fluid calculation. This intentionally prevents release of affected restricted-fluid cases; actual per-day total-fluid ledger is NOT implemented.
+
+## Evidence checked for the targeted corrections
+- NIH ODS Vitamin K: https://ods.od.nih.gov/factsheets/VitaminK-HealthProfessional/ (consistent intake with warfarin).
+- NIH ODS Vitamin D: https://ods.od.nih.gov/factsheets/VitaminD-HealthProfessional/ (IU/mcg relation).
+- NIH ODS Vitamin A: https://ods.od.nih.gov/factsheets/VitaminA-HealthProfessional/ (RAE varies by source form).
+- NIH ODS Folate: https://ods.od.nih.gov/factsheets/Folate-HealthProfessional/ (DFE depends on folate form and context).
+- NIH ODS Potassium: https://ods.od.nih.gov/factsheets/Potassium-HealthProfessional/ (product amounts distinct from nutritional UL; renal/medication risk).
+
+## Verification / remaining scope
+New `test:ca0203` covers pure arithmetic/ambiguity and real-engine integration fixtures. Package-local results are in PACKAGE-VERIFICATION.txt; real integration tests, typecheck, full build and actual app regressions must be run by owner. Existing tests may expect unsafe legacy defaults; investigate differences rather than weaken safeguards. Actual source anchors are checked by guarded dry-run. Prior CB01 30 mapped partial probes/170 pending unchanged. Do not claim 200 clinical cases validated.
+
+Still open: BMR/TDEE formula audit and individualized population requirements, full 528-food independent composition review, all raw/cooked yield/household data, nutrient precision/rounding, complete total dietary+supplement exposure and UL source scope, complete supplement parsing/deduplication, pediatric/maternal/renal/oncology standards, medication-specific dose/formulation/INR reconciliation, insulin and meal-event validation, verified fluid ledger, complete multimorbidity conflict review, all-path candidate fingerprint checks, actual clinical benchmark. Clinical release remains NO-GO.

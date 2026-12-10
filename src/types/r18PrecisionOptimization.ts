@@ -80,7 +80,7 @@ export interface R18OptimizationContract {
   authorized_nutrient_ranges: Record<string, R17StructuredConstraintSpec>;
   proposed_objectives: Record<string, R18TargetSpec>;
   nutrient_priorities: R17NutrientPriorityRecord[];
-  meal_carb_constraints: Record<string, { min_g: number | null; max_g: number | null; target_g: number | null }>;
+  meal_carb_constraints: Record<string, { min_g: number | null; max_g: number | null; target_g: number | null; required_meal_occasion?: boolean }>;
   medication_administration_events: Array<{
     medication_name: string;
     relationship_to_meals: string;
@@ -93,6 +93,7 @@ export interface R18OptimizationContract {
     ul_exceeded_nutrients: string[];
     incomplete_items_count: number;
     supplemental_totals_by_nutrient: Record<string, number>;
+    supplemental_units_by_nutrient?: Record<string, string>;
   };
   fluid_limit_ml: number | null;
   eligible_food_ids: string[];

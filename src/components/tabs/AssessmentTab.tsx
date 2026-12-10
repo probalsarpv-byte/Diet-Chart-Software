@@ -46,9 +46,9 @@ export const AssessmentTab: React.FC = () => {
   const [showMobileSnapshot, setShowMobileSnapshot] = React.useState(false);
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className="ui02-assessment space-y-6 pb-16">
       {/* Top Action & Status Bar */}
-      <div className="bg-card border border-border rounded-2xl p-4 shadow-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div className="ui02-page-heading bg-card border border-border rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center font-bold shadow-subtle">
             <ClipboardList className="h-5 w-5" />
@@ -56,7 +56,7 @@ export const AssessmentTab: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="font-bold text-base text-foreground tracking-tight">
-                {bn ? 'অ্যাডাপ্টিভ ফাংশনাল নিউট্রিশন অ্যাসেসমেন্ট' : 'Adaptive Functional Nutrition Assessment'}
+                {bn ? 'ক্লিনিক্যাল অ্যাসেসমেন্ট' : 'Clinical assessment'}
               </h2>
               {data.completed && (
                 <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold text-[10px] flex items-center gap-1 border border-primary/20">
@@ -112,7 +112,9 @@ export const AssessmentTab: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowMobileSnapshot(!showMobileSnapshot)}
-            className="lg:hidden px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-secondary transition-colors flex items-center gap-1.5 shadow-subtle"
+            aria-expanded={showMobileSnapshot}
+            aria-controls="ui02-mobile-snapshot"
+            className="ui02-snapshot-toggle px-3 py-1.5 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-secondary transition-colors flex items-center gap-1.5 shadow-subtle"
           >
             <span>{showMobileSnapshot ? (bn ? 'স্ন্যাপশট লুকান' : 'Hide Snapshot') : (bn ? 'লাইভ স্ন্যাপশট' : 'Live Snapshot')}</span>
           </button>
@@ -143,18 +145,22 @@ export const AssessmentTab: React.FC = () => {
 
       {/* Mobile Expandable Snapshot Drawer */}
       {showMobileSnapshot && (
-        <div className="lg:hidden p-4 rounded-2xl bg-card border border-border shadow-dropdown animate-in fade-in duration-150">
+        <div id="ui02-mobile-snapshot" className="ui02-mobile-snapshot p-3 rounded-2xl bg-card border border-border">
           <AssessmentRightSnapshot />
         </div>
       )}
 
+      <div className="ui02-assessment-links ui02-section-links no-print" role="group" aria-label={bn ? 'অ্যাসেসমেন্টের অংশ' : 'Assessment sections'}>
+        <a href="#ui02-active-step">{bn ? 'বর্তমান প্রশ্ন' : 'Current questions'}</a>
+        <a className="ui02-desktop-snapshot-link" href="#ui02-desktop-snapshot">{bn ? 'ক্লিনিক্যাল স্ন্যাপশট' : 'Clinical snapshot'}</a>
+      </div>
       {/* 3-Column Clinical Layout */}
-      <div className="flex flex-col lg:flex-row gap-6 items-start">
+      <div className="ui02-assessment-grid grid gap-5 items-start">
         {/* Left Column: Step Navigation & Mode */}
         <AssessmentLeftSidebar />
 
         {/* Center Workspace: Current Step View */}
-        <div className="flex-1 min-w-0 bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-subtle w-full">
+        <div id="ui02-active-step" tabIndex={-1} className="ui02-assessment-form min-w-0 bg-card border border-border rounded-2xl p-4 sm:p-6 w-full">
           {currentStep === 'step_category' && <StepCategoryPathways />}
           {currentStep === 'step_demographics' && <StepDemographicsVitals />}
           {currentStep === 'step_medical_history' && <StepHistorySafety />}
@@ -169,7 +175,7 @@ export const AssessmentTab: React.FC = () => {
         </div>
 
         {/* Right Column: Live Clinical Snapshot (Desktop) */}
-        <div className="hidden lg:block">
+        <div id="ui02-desktop-snapshot" tabIndex={-1} className="ui02-desktop-snapshot min-w-0">
           <AssessmentRightSnapshot />
         </div>
       </div>

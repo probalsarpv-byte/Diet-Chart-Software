@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useMobileDrawerAccess } from '@/components/navigation/useMobileDrawerAccess';
 import { usePractice } from '@/context/PracticeContext';
 import {
   LayoutDashboard,
@@ -45,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
 
   const bn = language === 'bn';
   const [showAdvancedTools, setShowAdvancedTools] = useState(false);
+  const drawerRef = useMobileDrawerAccess(mobileOpen, onMobileClose);
 
   // Overdue or due today follow-up count
   const pendingAppointments = (followUpAppointments || []).filter(
@@ -70,15 +72,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
     {
       id: 'dashboard' as const,
       icon: LayoutDashboard,
-      label_bn: 'প্র্যাকটিস ওভারভিউ',
-      label_en: 'Practice Overview',
+      label_bn: 'ড্যাশবোর্ড',
+      label_en: 'Dashboard',
       badge: pendingAppointments > 0 ? `${pendingAppointments} due` : null,
       badgeColor: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
     },
     {
       id: 'patients' as const,
       icon: Users,
-      label_bn: 'রোগী ও ভিজিট রেজিস্ট্রি',
+      label_bn: 'রোগী ও ভিজিট',
       label_en: 'Patients & Visits',
       badge: null,
       badgeColor: ''
@@ -89,72 +91,72 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
     {
       id: 'assessment' as const,
       icon: Stethoscope,
-      label_bn: '১. ডেমোগ্রাফিক্স ও অ্যাসেসমেন্ট',
-      label_en: '1. Demographics & Assessment',
+      label_bn: '১. অ্যাসেসমেন্ট',
+      label_en: '1. Assessment',
       badge: getStatusChip('assessment')?.text || null,
       badgeColor: getStatusChip('assessment')?.color || 'bg-primary/15 text-primary'
     },
     {
       id: 'systems_intelligence' as const,
       icon: Activity,
-      label_bn: '২. ফাংশনাল সিস্টেম ও ওষুধ নিরাপত্তা',
-      label_en: '2. Systems & Medication Safety',
+      label_bn: '২. সিস্টেম ও ওষুধ',
+      label_en: '2. Systems & Medication',
       badge: getStatusChip('systems_intelligence')?.text || null,
       badgeColor: getStatusChip('systems_intelligence')?.color || 'bg-teal-500/15 text-teal-600 dark:text-teal-400'
     },
     {
       id: 'clinical_intelligence' as const,
       icon: Network,
-      label_bn: '৩. ক্লিনিক্যাল ইন্টেলিজেন্স ও রুট-কজ',
-      label_en: '3. Clinical Intelligence & Hypotheses',
+      label_bn: '৩. ক্লিনিক্যাল বিশ্লেষণ',
+      label_en: '3. Clinical Analysis',
       badge: getStatusChip('clinical_intelligence')?.text || null,
       badgeColor: getStatusChip('clinical_intelligence')?.color || 'bg-purple-500/15 text-purple-600 dark:text-purple-400'
     },
     {
       id: 'pre_intervention_report' as const,
       icon: ClipboardList,
-      label_bn: '৪. প্রাক-হস্তক্ষেপ ক্লিনিক্যাল প্রতিবেদন',
-      label_en: '4. Pre-Intervention Clinical Report',
+      label_bn: '৪. অ্যাসেসমেন্ট রিপোর্ট',
+      label_en: '4. Assessment Report',
       badge: getStatusChip('pre_intervention_report')?.text || null,
       badgeColor: getStatusChip('pre_intervention_report')?.color || 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
     },
     {
       id: 'diet' as const,
       icon: UtensilsCrossed,
-      label_bn: '৫. উপবাস ও ৭-দিনের ডায়েট প্রেসক্রিপশন',
-      label_en: '5. Fasting & Diet Prescription',
+      label_bn: '৫. ডায়েট পরিকল্পনা',
+      label_en: '5. Diet Planner',
       badge: isDietPlanDirty ? 'Sync' : (patient.calculated?.target_calories ? `${patient.calculated.target_calories} kcal` : null),
       badgeColor: isDietPlanDirty ? 'bg-amber-500 text-white font-bold animate-pulse' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
     },
     {
       id: 'protocol_studio' as const,
       icon: Sparkles,
-      label_bn: '৬. জীবনধারা, ব্যায়াম, ঘুম ও সাপ্লিমেন্ট',
-      label_en: '6. Lifestyle, Exercise & Supplements',
+      label_bn: '৬. লাইফস্টাইল প্রটোকল',
+      label_en: '6. Lifestyle Protocols',
       badge: getStatusChip('protocol_studio')?.text || null,
       badgeColor: getStatusChip('protocol_studio')?.color || 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
     },
     {
       id: 'precision_affordability' as const,
       icon: Sparkles,
-      label_bn: '৭. বাজেট, ফ্যামিলি কিচেন ও গ্রোসারি',
-      label_en: '7. Budget, Kitchen & Recipes',
+      label_bn: '৭. বাজেট ও রেসিপি',
+      label_en: '7. Budget & Recipes',
       badge: getStatusChip('precision_affordability')?.text || null,
       badgeColor: getStatusChip('precision_affordability')?.color || 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
     },
     {
       id: 'report' as const,
       icon: FileText,
-      label_bn: '৮. চূড়ান্ত রোগী প্রেসক্রিপশন ও রিপোর্ট হাব',
-      label_en: '8. Patient Prescription & Report Hub',
+      label_bn: '৮. রোগীর রিপোর্ট',
+      label_en: '8. Patient Reports',
       badge: getStatusChip('report')?.text || null,
       badgeColor: getStatusChip('report')?.color || 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
     },
     {
       id: 'followup' as const,
       icon: TrendingUp,
-      label_bn: '৯. ফলো-আপ ও অগ্রগতি',
-      label_en: '9. Follow-Up & Progress',
+      label_bn: '৯. ফলো-আপ',
+      label_en: '9. Follow-up',
       badge: `Phase ${patient.current_phase || 1}`,
       badgeColor: 'bg-primary/15 text-primary'
     }
@@ -164,16 +166,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
     {
       id: 'food_knowledge' as const,
       icon: BookOpen,
-      label_bn: 'খাদ্য ও পুষ্টি নলেজ',
-      label_en: 'Food & Nutrient Knowledge',
+      label_bn: 'খাদ্য ও পুষ্টি তথ্য',
+      label_en: 'Food Library',
       badge: null,
       badgeColor: ''
     },
     {
       id: 'price_admin' as const,
       icon: ShieldCheck,
-      label_bn: 'খাদ্য মূল্য ও বাজার প্রশাসন',
-      label_en: 'Food Price Administration',
+      label_bn: 'খাদ্যের বাজারদর',
+      label_en: 'Market Prices',
       badge: 'ADMIN',
       badgeColor: 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
     }
@@ -217,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-card border-r border-border select-none">
+    <div className="ui01-sidebar flex flex-col h-full bg-card border-r border-border">
       {/* Brand & Clinic Title */}
       <div className="p-5 border-b border-border flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
@@ -243,6 +245,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
             onClick={onMobileClose}
             className="lg:hidden p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
             aria-label="Close sidebar"
+            data-ui05-drawer-close="true"
           >
             <X className="h-5 w-5" />
           </button>
@@ -250,7 +253,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
       </div>
 
       {/* Main Navigation Scroll Area */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 no-scrollbar">
+      <div className="ui01-nav-scroll flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {/* Group 1: Practice Management */}
         <div>
           <div className="px-3 mb-2 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
@@ -264,6 +267,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
                 <button
                   key={item.id}
                   data-testid={`nav-tab-${item.id}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  title={bn ? item.label_bn : item.label_en}
                   onClick={() => handleNavClick(item.id)}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all group ${
                     isActive
@@ -273,7 +278,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground'}`} />
-                    <span className="truncate">{bn ? item.label_bn : item.label_en}</span>
+                    <span className="ui01-nav-label">{bn ? item.label_bn : item.label_en}</span>
                   </div>
                   {item.badge && (
                     <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-bold shrink-0 tabular-numbers ${
@@ -301,6 +306,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
                 <button
                   key={item.id}
                   data-testid={`nav-tab-${item.id}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  title={bn ? item.label_bn : item.label_en}
                   onClick={() => handleNavClick(item.id)}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all group ${
                     isActive
@@ -310,7 +317,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground'}`} />
-                    <span className="truncate">{bn ? item.label_bn : item.label_en}</span>
+                    <span className="ui01-nav-label">{bn ? item.label_bn : item.label_en}</span>
                   </div>
                   {item.badge && (
                     <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-bold shrink-0 tabular-numbers ${
@@ -338,6 +345,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
                 <button
                   key={item.id}
                   data-testid={`nav-tab-${item.id}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  title={bn ? item.label_bn : item.label_en}
                   onClick={() => handleNavClick(item.id)}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all group ${
                     isActive
@@ -347,7 +356,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground'}`} />
-                    <span className="truncate">{bn ? item.label_bn : item.label_en}</span>
+                    <span className="ui01-nav-label">{bn ? item.label_bn : item.label_en}</span>
                   </div>
                   {item.badge && (
                     <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-bold shrink-0 tabular-numbers ${
@@ -367,6 +376,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
           <button
             type="button"
             data-testid="nav-tools-menu"
+            aria-expanded={showAdvancedTools}
             onClick={() => setShowAdvancedTools(!showAdvancedTools)}
             className="w-full flex items-center justify-between px-3 py-1.5 mb-1.5 text-[10px] uppercase font-bold tracking-wider text-muted-foreground hover:text-foreground transition-colors"
           >
@@ -384,6 +394,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
                   <button
                     key={item.id}
                     data-testid={item.testId}
+                    aria-current={isActive ? 'page' : undefined}
+                    title={bn ? item.label_bn : item.label_en}
                     onClick={() => handleNavClick(item.id)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition-all group ${
                       isActive
@@ -393,7 +405,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground'}`} />
-                      <span className="truncate">{bn ? item.label_bn : item.label_en}</span>
+                      <span className="ui01-nav-label">{bn ? item.label_bn : item.label_en}</span>
                     </div>
                     {item.badge && (
                       <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-bold shrink-0 tabular-numbers ${
@@ -418,7 +430,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <Compass className="h-4 w-4 shrink-0 text-primary group-hover:rotate-45 transition-transform" />
-              <span className="truncate">{bn ? 'মাস্টার রোডম্যাপ (R0–R15)' : 'Master Roadmap (R0–R15)'}</span>
+              <span className="truncate">{bn ? 'ডেভেলপমেন্ট রোডম্যাপ' : 'Development Roadmap'}</span>
             </div>
             <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-primary/15 text-primary shrink-0">
               R0
@@ -450,7 +462,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
   return (
     <>
       {/* Desktop Sticky Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 h-screen sticky top-0 z-30 no-print">
+      <aside className="ui01-sidebar-desktop hidden lg:block w-64 shrink-0 h-screen sticky top-0 z-30 no-print">
         {sidebarContent}
       </aside>
 
@@ -458,10 +470,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex no-print">
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+            className="fixed inset-0 bg-black/60" aria-hidden="true"
             onClick={onMobileClose}
           />
-          <div className="relative w-72 max-w-[85vw] h-full shadow-2xl z-10 animate-in slide-in-from-left duration-200">
+          <div ref={drawerRef} role="dialog" aria-modal="true" aria-label={bn ? 'নেভিগেশন' : 'Navigation'} tabIndex={-1} className="ui05-mobile-drawer relative w-72 max-w-[85vw] h-full shadow-2xl z-10">
             {sidebarContent}
           </div>
         </div>

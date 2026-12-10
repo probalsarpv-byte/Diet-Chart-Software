@@ -105,7 +105,7 @@ export function aggregateEvidence(
 ): ClinicalObservation[] {
   const obs: ClinicalObservation[] = [];
   const seen = new Set<string>();
-  const visitId = `visit_${patient.visit_date.replace(/-/g, '')}`;
+  const visitId = patient.current_visit_id || `visit_${patient.id}_${(patient.visit_date||'').replace(/[^0-9]/g,'')}`;
   const date = patient.visit_date;
 
   function add(o: ClinicalObservation): void {
@@ -259,7 +259,7 @@ export function aggregateEvidence(
       date,
       severity: labs.hba1c >= 6.5 ? 'moderate' : labs.hba1c >= 5.7 ? 'mild' : 'none',
       dataSource: 'measured',
-      verificationStatus: 'lab_confirmed',
+      verificationStatus: 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
@@ -278,7 +278,7 @@ export function aggregateEvidence(
       unit: 'mg/dL',
       date,
       dataSource: 'measured',
-      verificationStatus: 'lab_confirmed',
+      verificationStatus: 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
@@ -297,14 +297,14 @@ export function aggregateEvidence(
       unit: 'mIU/L',
       date,
       dataSource: 'measured',
-      verificationStatus: 'lab_confirmed',
+      verificationStatus: 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
   }
 
   if (labs.vitamin_d3 !== undefined) {
-    const insufficient = labs.vitamin_d3 < 50;
+    const insufficient = labs.vitamin_d3 < 20;
     const tags = insufficient ? ['low_vitamin_d3'] : ['normal_vitamin_d'];
     add({
       id: makeId(patient.id, 'lab', 'vitamin_d3'),
@@ -313,11 +313,11 @@ export function aggregateEvidence(
       category: 'lab',
       sourceLabMarker: 'vitamin_d3',
       observedValue: labs.vitamin_d3,
-      unit: 'nmol/L',
+      unit: 'ng/mL',
       date,
-      severity: labs.vitamin_d3 < 30 ? 'moderate' : labs.vitamin_d3 < 50 ? 'mild' : 'none',
+      severity: labs.vitamin_d3 < 12 ? 'moderate' : labs.vitamin_d3 < 20 ? 'mild' : 'none',
       dataSource: 'measured',
-      verificationStatus: 'lab_confirmed',
+      verificationStatus: 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
@@ -336,7 +336,7 @@ export function aggregateEvidence(
       unit: 'ng/mL',
       date,
       dataSource: 'measured',
-      verificationStatus: 'lab_confirmed',
+      verificationStatus: 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
@@ -355,7 +355,7 @@ export function aggregateEvidence(
       unit: 'U/L',
       date,
       dataSource: 'measured',
-      verificationStatus: 'lab_confirmed',
+      verificationStatus: 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
@@ -374,7 +374,7 @@ export function aggregateEvidence(
       unit: 'U/L',
       date,
       dataSource: 'measured',
-      verificationStatus: 'lab_confirmed',
+      verificationStatus: 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
@@ -393,7 +393,7 @@ export function aggregateEvidence(
       unit: 'ratio',
       date,
       dataSource: 'measured',
-      verificationStatus: 'lab_confirmed',
+      verificationStatus: 'unverified',
       associatedDomains: domainsForTags(tags),
       tags,
     });
@@ -513,7 +513,7 @@ export function aggregateEvidence(
   }
 
   // ── Lifestyle ──────────────────────────────────────────────────
-  if (patient.sleep_hours < 7) {
+  if (!patient.is_sleep_unentered && Number.isFinite(patient.sleep_hours) && patient.sleep_hours > 0 && patient.sleep_hours < 7) {
     add({
       id: makeId(patient.id, 'lifestyle', 'low_sleep'),
       patientId: patient.id,
@@ -544,7 +544,7 @@ export function aggregateEvidence(
     });
   }
 
-  if (patient.activity_level === 'sedentary') {
+  if (!patient.is_activity_unentered && patient.activity_level === 'sedentary') {
     add({
       id: makeId(patient.id, 'lifestyle', 'sedentary'),
       patientId: patient.id,
@@ -580,14 +580,14 @@ export function aggregateEvidence(
     },
     {
       key: 'bloating_frequency',
-      check: (v) => v !== undefined && v !== 'none' && v !== '',
+      check: (v) => typeof v==='string' && !['none','','unknown','not_sure','not_assessed','never','no'].includes(v.trim().toLowerCase()),
       tags: ['bloating', 'gi_discomfort'],
       domains: ['assimilation'],
     },
     {
       key: 'bloating_post_dairy',
       check: (v) => v === true || v === 'yes',
-      tags: ['bloating', 'dairy_consumer', 'loose_stool_post_dairy'],
+      tags: ['bloating', 'dairy_consumer'],
       domains: ['assimilation'],
     },
     {
@@ -605,7 +605,7 @@ export function aggregateEvidence(
     {
       key: 'postprandial_fatigue',
       check: (v) => v === true || v === 'yes',
-      tags: ['postprandial_fatigue', 'obs_postprandial_fatigue', 'reactive_hypoglycemia_risk', 'insulin_resistance'],
+      tags: ['postprandial_fatigue', 'obs_postprandial_fatigue'],
       domains: ['energy'],
     },
     {
@@ -623,7 +623,7 @@ export function aggregateEvidence(
     {
       key: 'chronic_fatigue_pattern',
       check: (v) => v === 'severe_exhaustion' || v === 'moderate_fluctuating',
-      tags: ['fatigue', 'mitochondrial_burnout', 'obs_fatigue'],
+      tags: ['fatigue', 'obs_fatigue'],
       domains: ['energy'],
     },
     {

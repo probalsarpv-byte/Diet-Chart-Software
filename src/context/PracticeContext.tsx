@@ -1,6 +1,8 @@
 'use client';
 
 import { buildR1920Handover } from '../engine/r1920/adaptiveIntelligence';
+import {hypothesisEvidenceSnapshot,refreshDraftReview} from '@/engine/p2/iciPrescriptionReview';
+import {buildICIResponseReview,responseSignature,parseFoodResponse,archiveDisplacedExposures} from '@/engine/p2/iciAdaptiveResponse';
 import { stageStorage, markRecoveryRequired } from '../engine/consolidated/verifiedStorage';
 import { getR16StorageKey as consolidatedR16StorageKey } from '../engine/r16/r16IntegrationEngine';
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -271,6 +273,7 @@ import {
 import { LongitudinalPatientRecord } from '@/types/r10Longitudinal';
 import {
   loadOrMigrateLongitudinalPatient,
+  getR10LongitudinalStorageKey,
   saveLongitudinalPatientRecord
 } from '@/engine/r10/longitudinalFoundation';
 import { createRevisedDraftFromHistoricalSnapshot } from '@/engine/r10/followUpWorkflowEngine';
@@ -1210,16 +1213,20 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const visitId = patient.current_visit_id || asmt?.visit_id || `visit_${patient.id}_${visitDateClean}`;
       const assessmentId = asmt?.assessment_id;
 
-      const isSameVisitAnalysis = Boolean(p2AnalysisResult && (!p2AnalysisResult.visitId || p2AnalysisResult.visitId === visitId));
+      const isSameVisitAnalysis = Boolean(p2AnalysisResult && p2AnalysisResult.patientId===patient.id && p2AnalysisResult.visitId===visitId);
       const previousApprovals = isSameVisitAnalysis ? p2AnalysisResult?.approvalHistory : undefined;
-      const isOverallApproved = isSameVisitAnalysis ? Boolean(p2AnalysisResult?.report?.isApproved && !p2AnalysisResult?.analysisInvalidatedAt) : false;
+      const isOverallApproved = false; // Explicit reanalysis requires new sign-off, never auto-carry overall approval.
       const approvedByClinicianId = isSameVisitAnalysis ? p2AnalysisResult?.report?.approvedBy : undefined;
       const approvalTimestamp = isSameVisitAnalysis ? p2AnalysisResult?.report?.approvalDate : undefined;
       const clinicianNotes = isSameVisitAnalysis ? p2AnalysisResult?.report?.clinicianNotes : undefined;
 
+      const longitudinalRecord=safeStorage.getItem<LongitudinalPatientRecord>(getR10LongitudinalStorageKey(patient.id));
       const result = runP2Analysis({
+        longitudinalRecord,
+        longitudinalAsOf:getDhakaTodayDateString(),
         patient,
         assessment: asmt,
+        protocol: r4Protocol?.patient_id===patient.id && r4Protocol.visit_id===visitId ? r4Protocol : undefined,
         assessmentAnswers: answers,
         previousApprovals,
         isOverallApproved,
@@ -1230,6 +1237,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         assessmentId,
       });
 
+      if(isSameVisitAnalysis&&p2AnalysisResult?.report?.isApproved)invalidateP2Approval('New clinical analysis requires sign-off');
       setP2AnalysisResult(result);
       if (assessmentOrAnswers && 'questionnaire_version' in assessmentOrAnswers && asmt?.patient_id === patient.id && asmt.visit_id === visitId) {
         setR1920AssessmentStale(false);
@@ -1246,10 +1254,12 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } finally {
       setIsAnalyzingP2(false);
     }
-  }, [patient, p2AnalysisResult, currentClinicalAssessment]);
+  }, [patient, p2AnalysisResult, currentClinicalAssessment, r4Protocol,invalidateP2Approval]);
 
   const updateHypothesisDecision = useCallback((hypothesisId: string, decision: ClinicianDecision, note?: string) => {
-    if (!p2AnalysisResult) return;
+    if (!p2AnalysisResult || p2AnalysisResult.patientId!==patient.id || (patient.current_visit_id&&p2AnalysisResult.visitId!==patient.current_visit_id)) return;
+    const decisionHypothesis=p2AnalysisResult.hypotheses.find(h=>h.id===hypothesisId);
+    if(!decisionHypothesis)return;
     const updatedHypotheses = p2AnalysisResult.hypotheses.map(h => {
       if (h.id === hypothesisId) {
         return {
@@ -1268,7 +1278,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       decision,
       timestamp: new Date().toISOString(),
       reason: note,
-      evidenceSnapshot: JSON.stringify({ hypothesisId, decision }),
+      evidenceSnapshot: hypothesisEvidenceSnapshot(decisionHypothesis,p2AnalysisResult.observations),
       ruleVersion: '2.0.0',
     };
 
@@ -1277,9 +1287,14 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       approvalRecord,
     ];
 
+    const iciDraftReview=refreshDraftReview(p2AnalysisResult.p3PlanningContext?.iciDraftReview,p2AnalysisResult.iciClinicalLinks||[],updatedHypotheses,p2AnalysisResult.observations,newApprovalHistory,false);
+    const changedP3Context={...p2AnalysisResult.p3PlanningContext,iciDraftReview,clinicalAssessmentApproved:false,approvedByClinicianId:undefined,approvalTimestamp:undefined};
     const updatedResult: P2AnalysisResult = {
       ...p2AnalysisResult,
       hypotheses: updatedHypotheses,
+      report:{...p2AnalysisResult.report,sectionI_rootCauseHypotheses:updatedHypotheses},
+      p3PlanningContext:changedP3Context,
+      dietPlanningContext:changedP3Context,
       approvalHistory: newApprovalHistory,
     };
 
@@ -1294,7 +1309,8 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch (err) {
       console.warn('Failed to persist hypothesis decision:', err);
     }
-  }, [patient, p2AnalysisResult]);
+    if(p2AnalysisResult.report?.isApproved)invalidateP2Approval('Hypothesis decision changed after assessment sign-off');
+  }, [patient, p2AnalysisResult,invalidateP2Approval]);
 
   const approveP2Analysis = useCallback((clinicianId: string, notes?: string, targetVisitId?: string): boolean => {
     // Determine target analysis: preview report (if historical) vs active consultation p2
@@ -1466,6 +1482,10 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
+    if(isCurrentActiveVisit){
+      const liveResponse=buildICIResponseReview(safeStorage.getItem<LongitudinalPatientRecord>(getR10LongitudinalStorageKey(patient.id)),patient.id,reportVisitId,getDhakaTodayDateString());
+      if(liveResponse.status==='invalid'||((liveResponse.status==='available'||targetAnalysis.iciResponseReview?.status==='available')&&responseSignature(liveResponse)!==responseSignature(targetAnalysis.iciResponseReview))){console.warn('R10 response evidence changed or invalid; re-run P2 before approval.');return false;}
+    }
     // 5. Avoid duplicate churn from repeated clicks if already approved with same clinician
     if (targetAnalysis.report.isApproved && targetAnalysis.report.approvedBy === trimmedId) {
       return true;
@@ -1495,6 +1515,7 @@ export const PracticeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const updatedP3Context = {
       ...targetAnalysis.p3PlanningContext,
+      iciDraftReview: isCurrentActiveVisit?refreshDraftReview(targetAnalysis.p3PlanningContext?.iciDraftReview,targetAnalysis.iciClinicalLinks||[],targetAnalysis.hypotheses,targetAnalysis.observations,targetAnalysis.approvalHistory,true):targetAnalysis.p3PlanningContext?.iciDraftReview,
       visitId: reportVisitId,
       clinicalAssessmentApproved: true,
       approvedByClinicianId: trimmedId,
@@ -3429,7 +3450,12 @@ function createTypedPlanningContextFallback(
 
   const generateR4Draft = useCallback(async (): Promise<R4ProtocolStudioData> => {
     const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
-    const draft = generateAutomaticProtocolDraft(patient, currentClinician || undefined);
+    const iciReview=p2AnalysisResult&&p2AnalysisResult.patientId===patient.id&&p2AnalysisResult.visitId===visitId?p2AnalysisResult.p3PlanningContext?.iciDraftReview:undefined;
+    const safeICIReview=iciReview&&p2AnalysisResult?.analysisInvalidatedAt?{...iciReview,blocked:true,foodPriority:'none' as const,blockingReasons:['Clinical assessment invalidated; re-run and review before protocol generation.']}:iciReview;
+    const recordedResponse=p2AnalysisResult?.patientId===patient.id&&p2AnalysisResult.visitId===visitId?p2AnalysisResult.iciResponseReview:undefined;
+    const liveResponse=buildICIResponseReview(safeStorage.getItem<LongitudinalPatientRecord>(getR10LongitudinalStorageKey(patient.id)),patient.id,visitId,getDhakaTodayDateString());
+    const response=(liveResponse.status==='available'||recordedResponse?.status==='available')&&responseSignature(liveResponse)!==responseSignature(recordedResponse)?{...liveResponse,status:'invalid' as const,reviewReasons:[...liveResponse.reviewReasons,'Re-run current integrated assessment before using updated response context.']}:liveResponse;
+    const draft = generateAutomaticProtocolDraft({...patient,current_visit_id:visitId}, currentClinician || undefined, undefined, safeICIReview,response);
     setR4Protocol(draft);
     const ws = loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, draft, safeStorage);
     // Persist each automatic section into section workspaces without erasing manual/hybrid backups
@@ -3448,7 +3474,7 @@ function createTypedPlanningContextFallback(
       console.warn('Failed to auto-save R4 draft:', e);
     }
     return draft;
-  }, [patient, currentVisit, currentClinician]);
+  }, [patient, currentVisit, currentClinician, p2AnalysisResult]);
 
   const createManualR4Protocol = useCallback(async (): Promise<R4ProtocolStudioData> => {
     const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
@@ -3767,12 +3793,13 @@ function createTypedPlanningContextFallback(
   useEffect(() => {
     let isCancelled = false;
     const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
+    const historicalResponse=buildICIResponseReview(safeStorage.getItem<LongitudinalPatientRecord>(getR10LongitudinalStorageKey(patient.id)),patient.id,visitId,getDhakaTodayDateString());
     async function loadProtocol() {
       try {
         const repo = getPracticeRepository();
         const existing = await repo.getLifestylePlan(patient.id, patient.current_visit_id);
         if (!isCancelled) {
-          const proto = existing || generateAutomaticProtocolDraft(patient, currentClinician || undefined);
+          const proto = existing || generateAutomaticProtocolDraft({...patient,current_visit_id:visitId}, currentClinician || undefined, undefined, undefined, historicalResponse);
           setR4Protocol(proto);
           const ws = loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, proto, safeStorage);
           r4SectionWorkspacesRef.current = ws;
@@ -3784,7 +3811,7 @@ function createTypedPlanningContextFallback(
         }
       } catch (err) {
         if (!isCancelled) {
-          const autoDraft = generateAutomaticProtocolDraft(patient, currentClinician || undefined);
+          const autoDraft = generateAutomaticProtocolDraft({...patient,current_visit_id:visitId}, currentClinician || undefined, undefined, undefined, historicalResponse);
           setR4Protocol(autoDraft);
           const ws = loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, autoDraft, safeStorage);
           r4SectionWorkspacesRef.current = ws;
@@ -6398,6 +6425,9 @@ function createTypedPlanningContextFallback(
     if (!patient?.id || !targetVisitId) {
       return { ok: false, error: 'Active patient and consultation visit are required before final approval.' };
     }
+    const liveICIResponse=buildICIResponseReview(safeStorage.getItem<LongitudinalPatientRecord>(getR10LongitudinalStorageKey(patient.id)),patient.id,targetVisitId,getDhakaTodayDateString());
+    const assessmentICIResponse=p2AnalysisResult?.patientId===patient.id&&p2AnalysisResult.visitId===targetVisitId?p2AnalysisResult.iciResponseReview:undefined;
+    if(liveICIResponse.status==='invalid'||((liveICIResponse.status==='available'||assessmentICIResponse?.status==='available')&&responseSignature(liveICIResponse)!==responseSignature(assessmentICIResponse)))return {ok:false,error:'Longitudinal response changed or requires reconciliation. Re-run and approve the current integrated assessment.'};
     const wsRecovery = recoverInterruptedWorkspaceWrite(patient.id, targetVisitId, safeStorage);
     if (visitPrescriptionWorkspace?.unresolved_recovery || wsRecovery.unresolved) {
       return { ok: false, error: 'Unresolved prescription workspace recovery state detected; final prescription release is blocked until resolved.' };
@@ -6492,16 +6522,13 @@ function createTypedPlanningContextFallback(
       };
     }
 
-    if (currentClinician?.role === 'ASSISTANT_DIETITIAN') {
-      return { ok: false, error: 'Assistant Dietitians are not authorized to seal Final Patient Prescriptions.' };
+    if (authState !== 'AUTHORIZED' || !currentClinician?.id || !currentClinician.name?.trim() || !['CLINICAL_DIRECTOR', 'TREATING_NUTRITIONIST'].includes(currentClinician.role)) {
+      return { ok: false, error: 'An authenticated authorized nutritionist or clinical director is required to seal final prescriptions.' };
     }
-    const clinicianName =
-      opts?.clinicianId?.trim() ||
-      currentClinician?.name ||
-      currentClinician?.id ||
-      effectiveWeekly?.approved_by ||
-      effectiveFlex?.approved_by ||
-      '';
+    if (opts?.clinicianId && ![currentClinician.id, currentClinician.name].includes(opts.clinicianId.trim())) {
+      return { ok: false, error: 'Caller clinician identity does not match authenticated clinician.' };
+    }
+    const clinicianName = currentClinician.name;
 
     const compiledProjection = buildPatientReportProjection({
       patient: effectivePatient,
@@ -6560,6 +6587,7 @@ function createTypedPlanningContextFallback(
     setFinalApprovalSnapshot(recorded.snapshot);
     return { ok: true, snapshot: recorded.snapshot };
   }, [
+    authState,
     patient,
     currentVisit,
     isDietPlanDirty,
@@ -6601,13 +6629,28 @@ function createTypedPlanningContextFallback(
 
   // R10 Longitudinal Nutrition Intelligence & Adaptive Follow-up
   const saveR10LongitudinalRecord = useCallback((nextRecord: LongitudinalPatientRecord) => {
+    if(nextRecord.patient_id!==patient.id)return {ok:false,error:'Foreign longitudinal record.'};
+    const prior=safeStorage.getItem<LongitudinalPatientRecord>(getR10LongitudinalStorageKey(patient.id));
+    if(prior?.corruption_detected)return {ok:false,error:'Longitudinal record recovery required.'};
+    if((nextRecord.ici_food_responses!==undefined&&!Array.isArray(nextRecord.ici_food_responses))||(prior?.ici_food_responses!==undefined&&!Array.isArray(prior.ici_food_responses)))return {ok:false,error:'Malformed food response history; recovery required.'};
+    const foodHistory=nextRecord.ici_food_responses||[];
+    if(foodHistory.some(x=>!parseFoodResponse(x,patient.id,getDhakaTodayDateString()))||new Set(foodHistory.map(x=>x.id)).size!==foodHistory.length)return {ok:false,error:'Invalid or duplicate structured food response.'};
+    if((prior?.ici_food_responses||[]).some(x=>!foodHistory.some(y=>y.id===x.id&&JSON.stringify(x)===JSON.stringify(y))))return {ok:false,error:'Existing food response history cannot be silently overwritten.'};
+    try {
+      const archive=archiveDisplacedExposures(patient.id,prior?.exposures||[],prior?.ici_archived_exposures||[],nextRecord.exposures);
+      nextRecord={...nextRecord,ici_archived_exposures:archive};
+    } catch(err){return {ok:false,error:err instanceof Error?err.message:'Exposure revision review required.'};}
+    const activeVisitId=patient.current_visit_id||currentVisit?.visit_id||currentVisit?.id||'';
+    const previousReview=buildICIResponseReview(prior,patient.id,activeVisitId,getDhakaTodayDateString());
+    const nextReview=buildICIResponseReview(nextRecord,patient.id,activeVisitId,getDhakaTodayDateString());
     const res = saveLongitudinalPatientRecord(nextRecord, safeStorage as FinalApprovalStorageAdapter);
     if (res.ok) {
       setR10RecordState(res.record);
+      if(responseSignature(previousReview)!==responseSignature(nextReview))invalidateP2Approval('Longitudinal response evidence changed; re-run integrated assessment.');
       return { ok: true };
     }
     return { ok: false, error: res.error };
-  }, []);
+  }, [patient,currentVisit,invalidateP2Approval]);
 
   const r10RevisionHistory = useMemo(() => {
     const targetVisitId = currentVisit?.visit_id || currentVisit?.id || patient?.current_visit_id || '';
@@ -6890,11 +6933,11 @@ function createTypedPlanningContextFallback(
   // R18 Multiobjective Precision Diet Optimization (U40–U42)
   const [r18SoftObjectives, setR18SoftObjectives] = useState<R18SoftObjectiveWeights>(DEFAULT_R18_SOFT_OBJECTIVES);
 
-  const r18Contract = useMemo<R18OptimizationContract>(() => {
+  const r18ContractInputs = useMemo<Parameters<typeof buildR18OptimizationContract>[0]>(() => {
     const futureR19R20Inputs = r1920AssessmentStale || !currentClinicalAssessment?.completion?.clinical_safety_completed
       ? undefined
       : buildR1920Handover(patient, activeR16VisitId, r5Pathways?.selected_pathways || [], currentClinicalAssessment);
-    return buildR18OptimizationContract({
+    return {
       futureR19R20Inputs,
       patient,
       visitId: activeR16VisitId,
@@ -6915,7 +6958,7 @@ function createTypedPlanningContextFallback(
       r17DecisionsState,
       softObjectives: r18SoftObjectives,
       foods: allFoods,
-    });
+    };
   }, [
     patient,
     activeR16VisitId,
@@ -6939,6 +6982,8 @@ function createTypedPlanningContextFallback(
     r1920AssessmentStale,
   ]);
 
+  const r18Contract = useMemo<R18OptimizationContract>(() => buildR18OptimizationContract(r18ContractInputs), [r18ContractInputs]);
+
   const applyR18DraftCandidate = useCallback(
     (candidate: R18OptimizationCandidate): { ok: boolean; error?: string } => {
       const clinicianName = currentClinician?.name || currentClinician?.id || '';
@@ -6956,6 +7001,7 @@ function createTypedPlanningContextFallback(
         expectedVisitId: targetVisitId,
         expectedWorkspaceId: expectedWs,
         expectedContextFingerprint: r18Contract.context_fingerprint,
+        contextInputs: r18ContractInputs,
         baselineWeeklyDietPlan: selectedClinicalWeeklyPlan,
         r5Contract: r5NutritionContract,
         r4Protocol,
@@ -7010,6 +7056,7 @@ function createTypedPlanningContextFallback(
       dietAuthoringMode,
       dietDeliveryMode,
       r18Contract.context_fingerprint,
+      r18ContractInputs,
       selectedClinicalWeeklyPlan,
       r5NutritionContract,
       r4Protocol,

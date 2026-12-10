@@ -560,6 +560,10 @@ export interface AuthorizedPatientProgressReport {
 }
 
 export interface LongitudinalPatientRecord {
+  /** Patient-reported food response history. Stored in existing R10 record, never a diagnosis. */
+  ici_food_responses?: import('../engine/p2/iciAdaptiveResponse').ICIFoodResponse[];
+  /** Prior exposure revisions displaced by a correction; review-only, never an active order. */
+  ici_archived_exposures?: NutritionInterventionExposure[];
   schema_version: 1;
   patient_id: string;
   baseline_established: boolean;

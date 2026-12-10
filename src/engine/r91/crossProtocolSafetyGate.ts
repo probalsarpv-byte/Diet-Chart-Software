@@ -17,7 +17,11 @@ import { resolveUnifiedPatientMedications } from '../canonicalMedicationReconcil
 import { analyzeCombinedDiabetesMedications, analyzeInsulinRegimen } from '../r5InsulinEngine';
 import { parseTimeString } from '../../clinical-safety/mealTimingEngine';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
-import { foodBelongsToCategory } from '../r8/foodFoundation';
+import { reconcileFluidCeilings, warfarinReviewCandidate } from '../clinicalCorrection/ca0203Safety';
+import { aggregateMealItemsNutrients, R8_BASELINE_FOODS } from '../r8/foodFoundation';
+import { evaluatePatientFoodEligibility } from '../r8/knowledgeNetwork';
+import { isEligibleCanonicalScalarObservation } from '../r7/labFoundation';
+import { checkBound, convertKnownUnit, validRecipeBasis, mealSlotProblems, validNonnegative } from '../clinicalCorrection/constraintAudit';
 
 export type ClinicalSafetyTier =
   | 'INFORMATIONAL_ADVISORY'
@@ -304,7 +308,9 @@ export function evaluateCrossProtocolSafetyGate(options: {
 
   for (const [nid, bucket] of Object.entries(r7Exposure.exposures_by_nutrient)) {
     if (!bucket.exceeds_ul) continue;
-    const isIronOnlyReview = nid === 'iron' && bucket.combined_daily <= 65 && (r7LabSummary?.observations?.ferritin?.normalized_value ?? 0) < 30;
+    const ferritinObservation = r7LabSummary?.observations?.ferritin;
+    const ferritin = ferritinObservation && isEligibleCanonicalScalarObservation(ferritinObservation) ? ferritinObservation.normalized_value : null;
+    const isIronOnlyReview = nid === 'iron' && bucket.combined_daily <= 65 && typeof ferritin === 'number' && Number.isFinite(ferritin) && ferritin < 30;
     findings.push({
       code: ulCodeByNutrient[nid] || `CROSS_SUPP_UL_${nid.toUpperCase()}`,
       domain: 'supplement_ul_interaction',
@@ -328,66 +334,135 @@ export function evaluateCrossProtocolSafetyGate(options: {
   const hasWarfarin = searchTokens.some(t => t.includes('warfarin'));
   if (hasWarfarin) {
     const bleedingSup = allSupplementsForR7.find(s => {
-      const n = `${s.generic_nutrient} ${s.brand_name || ''}`.toLowerCase();
-      return ['vitamin k', 'phytonadione', 'ginkgo', 'garlic', 'turmeric', 'curcumin', 'fish oil', 'omega-3', 'ginseng'].some(k => n.includes(k));
+      if (s.approval_status === 'rejected' || s.approval_status === 'discontinued') return false;
+      return warfarinReviewCandidate([s.generic_nutrient, s.brand_name, s.chemical_form, ...(s.ingredients || []).flatMap(i=>[i.nutrient_id,i.nutrient_name,i.chemical_form])]);
     });
     if (bleedingSup) {
       findings.push({
         code: 'CROSS_WARFARIN_SUPPLEMENT_INTERACTION',
         domain: 'supplement_ul_interaction',
         severity: 'HARD_STOP',
-        message_en: `Critical anticoagulant interaction: "${bleedingSup.generic_nutrient}" interferes with Warfarin INR stability / bleeding safety.`,
-        message_bn: `মারাত্মক ওয়ারফারিন-সাপ্লিমেন্ট ইন্টারঅ্যাকশন: "${bleedingSup.generic_nutrient}" রক্তপাত বা INR অস্থিতিশীলতার ঝুঁকি তৈরি করে।`
+        message_en: `Potential anticoagulant interaction: "${bleedingSup.generic_nutrient}" requires prescriber review of formulation, dose, INR and indication before release.`,
+        message_bn: `সম্ভাব্য ওয়ারফারিন-সাপ্লিমেন্ট মিথস্ক্রিয়া: "${bleedingSup.generic_nutrient}" এর ধরন, মাত্রা, INR ও প্রয়োজন চিকিৎসকের যাচাই প্রয়োজন।`
       });
     }
   }
 
   // ── 4. Hydration + Dietary Fluids vs Clinical Fluid Limit (without double counting) ──
-  const fluidCeilingMl =
-    r5NutritionContract?.nutrient_constraints?.fluid_ml_max ||
-    patient.fluid_prescription?.total_fluid_limit_ml ||
-    (patient.clinical_safety?.fluid_restriction?.is_restricted ? patient.clinical_safety.fluid_restriction.limit_ml : undefined);
-
-  if (typeof fluidCeilingMl === 'number' && fluidCeilingMl > 0) {
+  const fluidReconciliation = reconcileFluidCeilings([
+    r5NutritionContract?.nutrient_constraints?.fluid_ml_max,
+    patient.fluid_prescription?.total_fluid_limit_ml,
+    patient.clinical_safety?.fluid_restriction?.is_restricted ? patient.clinical_safety.fluid_restriction.limit_ml : undefined
+  ], Boolean(patient.clinical_safety?.fluid_restriction?.is_restricted));
+  const fluidCeilingMl = fluidReconciliation.limit;
+  if (fluidReconciliation.invalid || fluidReconciliation.conflict) {
+    findings.push({code:'CROSS_FLUID_LIMIT_RECONCILIATION',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Invalid or conflicting fluid ceilings require reconciliation with the prescriber.',message_bn:'তরলের সীমা অনির্ধারিত বা পরস্পরবিরোধী; চিকিৎসকের সঙ্গে যাচাই করুন।'});
+  }
+  if (fluidCeilingMl !== null) {
     const protoHydration = r4Protocol && !r4Protocol.reviewed_not_indicated ? r4Protocol.hydration : undefined;
-    const linkedDietItemIds = new Set(
-      (protoHydration?.hydration_events || []).map(ev => ev.linked_diet_item_id).filter(Boolean)
+    const events = protoHydration?.hydration_events || [];
+    const eventVolumesValid = events.every(e=>validNonnegative(e.volume_ml));
+    const scheduledHydrationMl = Math.max(
+      protoHydration?.total_scheduled_ml || 0,
+      protoHydration?.baseline_fluid_target_ml || 0,
+      eventVolumesValid ? events.reduce((sum,e)=>sum+e.volume_ml,0) : 0
     );
-    const scheduledHydrationMl = protoHydration
-      ? Math.max(
-          protoHydration.total_scheduled_ml || 0,
-          protoHydration.baseline_fluid_target_ml || 0,
-          (protoHydration.hydration_events || []).reduce((s, e) => s + (e.volume_ml || 0), 0)
-        )
-      : 0;
+    if (eventVolumesValid && Number.isFinite(scheduledHydrationMl) && scheduledHydrationMl > fluidCeilingMl) {
+      findings.push({code:'CROSS_FLUID_LIMIT_EXCEEDED',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:`Recorded scheduled fluids (${scheduledHydrationMl} mL) exceed the current fluid ceiling (${fluidCeilingMl} mL).`,message_bn:`নথিভুক্ত তরল (${scheduledHydrationMl} মি.লি.) নির্ধারিত সীমা (${fluidCeilingMl} মি.লি.) অতিক্রম করেছে।`});
+    }
+    // Current protocol has no verified, day-scoped total-fluid ledger. Raw grams are not volume;
+    // includes_dietary_fluids alone is not measurement or proof. A known excess is preserved above.
+    findings.push({code:'CROSS_FLUID_TOTAL_UNVERIFIED',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Restricted total-fluid exposure cannot be independently verified with the current protocol schema. Reconcile measured beverage, medication, recipe and feeding-route volumes before release; a verified total-fluid ledger is required.',message_bn:'বর্তমান প্রোটোকলে মোট তরলের নির্ভরযোগ্য হিসাব যাচাই করা যাচ্ছে না। পানীয়, ওষুধ, রেসিপি ও ফিডিংয়ের পরিমাপসহ মোট তরল যাচাই ছাড়া প্রকাশ করা যাবে না।'});
+  } else if (fluidReconciliation.active) {
+    findings.push({code:'CROSS_FLUID_LIMIT_MISSING',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Active fluid restriction has no valid numeric ceiling.',message_bn:'তরল সীমাবদ্ধতা সক্রিয়, কিন্তু বৈধ পরিমাণ নির্ধারিত নেই।'});
+  }
 
-    // Aggregate unlinked dietary beverages (milk, coconut water, broth/soup, juices, herbal teas) per day
-    const maxDietaryFluidMl = protoHydration?.includes_dietary_fluids
-      ? 0
-      : (weeklyDietPlan?.days || []).reduce((maxDayMl, day) => {
-          const dayFluidMl = (day.meals || []).flatMap(m => m.items || []).reduce((s, it) => {
-            if (linkedDietItemIds.has(it.id)) return s;
-            const nm = `${it.food_name_en || ''} ${it.food_name_bn || ''}`.toLowerCase();
-            const isFluidFood =
-              ((it.category ? foodBelongsToCategory(it as any, 'beverage') : false) ||
-                ['milk', 'water', 'coconut water', 'broth', 'soup', 'juice', 'lassi', 'yogurt drink', 'herbal tea', 'দুধ', 'পানি', 'ডাবের', 'স্যুপ'].some(k => nm.includes(k))) &&
-              !nm.includes('powder') &&
-              !nm.includes('গুঁড়া');
-            return isFluidFood ? s + (it.raw_weight_g || 0) : s;
-          }, 0);
-          return Math.max(maxDayMl, dayFluidMl);
-        }, 0);
-
-    const combinedDailyFluidMl = Math.round(scheduledHydrationMl + maxDietaryFluidMl);
-
-    if (combinedDailyFluidMl > fluidCeilingMl) {
-      findings.push({
-        code: 'CROSS_FLUID_LIMIT_EXCEEDED',
-        domain: 'hydration_fluid_limit',
-        severity: 'HARD_STOP',
-        message_en: `Cross-protocol fluid limit violation: Combined hydration (${scheduledHydrationMl} mL protocol + ${Math.round(maxDietaryFluidMl)} mL dietary liquids = ${combinedDailyFluidMl} mL/day) exceeds prescribed fluid ceiling (${fluidCeilingMl} mL/day).`,
-        message_bn: `তরল সীমা লঙ্ঘন: প্রোটোকল ও খাদ্যতালিকার সম্মিলিত তরল (${combinedDailyFluidMl} মি.লি./দিন) নির্ধারিত সর্বোচ্চ সীমা (${fluidCeilingMl} মি.লি./দিন) অতিক্রম করেছে।`
-      });
+  // ── Clinical correction: actual structured meals (including manual/hybrid authoring) ──
+  if (weeklyDietPlan?.days?.length) {
+    const n = r5NutritionContract?.nutrient_constraints;
+    const foodMap = new Map(R8_BASELINE_FOODS.map(f=>[f.id,f]));
+    const disallowed = (patient.clinician_disallowed_foods || []).map(v=>v.trim().toLowerCase()).filter(Boolean);
+    const checkedFoodIds = new Set<string>();
+    const block = (code:string,en:string,bn:string) => findings.push({code,domain:'module_governance',severity:'HARD_STOP',message_en:en,message_bn:bn,navigation_target:{tab:'diet',section:'clinical_safety'}});
+    const dailyBounds: Array<{id:string;limit:number;unit:string;direction:'min'|'max'}> = [];
+    const addMax = (id:string,value:unknown,unit:string) => {
+      if (value == null) return;
+      if (!validNonnegative(value)) { block('CROSS_INVALID_NUTRIENT_BOUND',`Invalid ${id} maximum; reconcile the recorded restriction.`,`অবৈধ ${id} সীমা; পুনরায় যাচাই করুন।`); return; }
+      dailyBounds.push({id,limit:value,unit,direction:'max'});
+    };
+    // Existing CA-01 authority semantics: do not promote a legacy/guideline value into an approved prescription.
+    const authorized = (p:unknown) => p==='clinician_approved' || p==='prescriber_documented';
+    const addRecordedMax = (id:string,value:unknown,unit:string,provenance:unknown) => {
+      if(value==null) return;
+      if(!authorized(provenance)) {block('CROSS_NUTRIENT_AUTHORIZATION_UNVERIFIED',`Recorded ${id} restriction needs patient-specific authorization before release.`,`রোগীর ${id} সীমার অনুমোদন যাচাই প্রয়োজন।`);return;}
+      addMax(id,value,unit);
+    };
+    if(r5NutritionContract?.patient_id && r5NutritionContract.patient_id!==patient.id) block('CROSS_CONTRACT_PATIENT_MISMATCH','Nutrition contract belongs to a different patient.','পুষ্টি চুক্তি অন্য রোগীর।');
+    addRecordedMax('potassium',n?.potassium_mg_max,'mg',n?.potassium_mg_max_provenance);
+    addRecordedMax('phosphorus',n?.phosphorus_mg_max,'mg',n?.phosphorus_mg_max_provenance);
+    addRecordedMax('sodium',n?.sodium_mg_max,'mg',n?.sodium_mg_max_provenance);
+    if (n?.carbohydrate_g_max != null && (authorized(n.carbohydrate_g_max_provenance) || n.carbohydrate_consistency_required)) addRecordedMax('available_carbohydrate',n.carbohydrate_g_max,'g',n.carbohydrate_g_max_provenance);
+    if (n?.protein_g_per_kg_max != null) {
+      if (!authorized(n.protein_g_per_kg_max_provenance)) block('CROSS_PROTEIN_MAX_UNVERIFIED','Recorded protein ceiling requires patient-specific authorization.','প্রোটিন সীমার অনুমোদন যাচাই প্রয়োজন।');
+      else if (validNonnegative(patient.weight_kg) && patient.weight_kg>0 && validNonnegative(n.protein_g_per_kg_max)) addMax('protein',n.protein_g_per_kg_max*patient.weight_kg,'g');
+      else block('CROSS_PROTEIN_MAX_UNVERIFIED','Protein ceiling cannot be calculated without valid weight and authorization.','ওজন ও প্রোটিন সীমা যাচাই করা প্রয়োজন।');
+    }
+    // Reuse only explicitly selected existing energy floor policies, not a new universal threshold.
+    const floor = patient.bmr_floor_strategy==='clinician_custom' ? patient.custom_calorie_floor : patient.bmr_floor_strategy==='clamped_to_bmr' && patient.population_group!=='pediatric' && patient.population_group!=='pregnancy' ? patient.calculated?.bmr : undefined;
+    if(floor!=null){if(validNonnegative(floor)&&floor>0) dailyBounds.push({id:'energy',limit:floor,unit:'kcal',direction:'min'});else block('CROSS_ENERGY_FLOOR_UNVERIFIED','Selected energy floor is invalid.','নির্ধারিত শক্তি সীমা যাচাই প্রয়োজন।');}
+    const mealTargets = Object.entries(r5NutritionContract?.meal_carbohydrate_targets || {}).filter(([,v])=>v && ['clinician_approved','prescriber_documented'].includes(v.provenance));
+    const seenDays = new Set<number>();
+    for (const day of weeklyDietPlan.days) {
+      const label = `Day ${day.day_number}`;
+      if (seenDays.has(day.day_number) || !Number.isInteger(day.day_number) || day.day_number<1 || !day.meals?.some(m=>m.items?.length)) block('CROSS_INVALID_PLAN_DAY',`${label}: missing or duplicate diet content.`,`${label}: খাদ্যতালিকা অসম্পূর্ণ বা পুনরাবৃত্ত।`);
+      seenDays.add(day.day_number);
+      for (const meal of day.meals || []) for (const item of meal.items || []) {
+        const recipe = Boolean(item.is_recipe_item || item.recipe_reference);
+        if (recipe && !validRecipeBasis(item.recipe_reference)) {
+          block('CROSS_RECIPE_BASIS_UNVERIFIED',`${label}: recipe ${item.food_id} has no verified serving/ingredient basis.`,`${label}: রেসিপির পরিবেশন ও উপাদান যাচাই প্রয়োজন।`);
+          continue;
+        }
+        if (!recipe && (!validNonnegative(item.raw_weight_g) || item.raw_weight_g===0)) block('CROSS_INVALID_FOOD_PORTION',`${label}: invalid portion ${item.food_id}.`,`${label}: খাবারের পরিমাণ অবৈধ।`);
+        // Existing direct-food gates remain authoritative; this check also reaches recipe ingredients.
+        const ids = recipe ? (item.recipe_reference?.ingredients_snapshot || []).map(i=>i.food_id) : [item.food_id];
+        for (const id of ids) {
+          if (checkedFoodIds.has(id)) continue;
+          checkedFoodIds.add(id);
+          const food = foodMap.get(id);
+          if (!food || food.review_status==='unreviewed_import' || food.review_status==='flagged_for_review') {
+            block('CROSS_FOOD_IDENTITY_UNVERIFIED',`Food/ingredient ${id} is missing or requires clinical composition review.`,`খাবার/উপাদান ${id} যাচাই প্রয়োজন।`); continue;
+          }
+          const eligibility = evaluatePatientFoodEligibility(food,patient,{r5NutritionContract:r5NutritionContract || undefined,labSummary:r7LabSummary});
+          const names = [food.id,food.name_en,food.name_bn].map(v=>(v||'').toLowerCase());
+          if (!eligibility.is_safe_for_patient || disallowed.some(d=>names.some(v=>v.includes(d)))) block('CROSS_FOOD_OR_INGREDIENT_EXCLUDED',`Food or ingredient ${id} conflicts with a recorded allergy/exclusion. ${eligibility.exclusion_reasons_en.join(' ')}`,`খাবার/উপাদান ${id} অ্যালার্জি বা নিষেধাজ্ঞার সঙ্গে সাংঘর্ষিক। ${eligibility.exclusion_reasons_bn.join(' ')}`);
+        }
+      }
+      {
+        const coreIds=['energy','protein','available_carbohydrate','total_fat'];
+        const totals = aggregateMealItemsNutrients((day.meals||[]).flatMap(m=>m.items||[]),[...new Set([...coreIds,...dailyBounds.map(b=>b.id)])]);
+        for(const id of coreIds) if(!totals[id] || totals[id].is_incomplete || totals[id].total_foods_count===0) block('CROSS_CORE_NUTRIENT_INCOMPLETE',`${label}: ${id} exposure is incomplete.`,`${label}: ${id} পুষ্টিমান অসম্পূর্ণ।`);
+        for (const bound of dailyBounds) {
+          let extra=0, uncertain=bound.direction==='max' && r7Exposure.incomplete_items.length>0;
+          const exposure=bound.direction==='max' ? r7Exposure.exposures_by_nutrient[bound.id] : undefined;
+          if (exposure && exposure.combined_daily!==0) {
+            uncertain=true;
+            const v=convertKnownUnit(exposure.combined_daily,exposure.unit,bound.unit); if(v!==null) extra=v;
+          }
+          const result=checkBound({subtotal:totals[bound.id],bound,direction:bound.direction,extraExposure:extra,extraUncertain:uncertain});
+          if(result.status!=='compliant') block(result.status==='violated'?'CROSS_DAILY_BOUND_EXCEEDED':'CROSS_DAILY_BOUND_UNVERIFIED',`${label}: ${bound.id} ${result.status==='violated'?'does not meet':'cannot be verified against'} the recorded ${bound.direction} ${bound.limit} ${bound.unit}.`,`${label}: ${bound.id}-এর নির্ধারিত সীমা ${bound.limit} ${bound.unit} ${result.status==='violated'?'মানছে না':'যাচাই করা যাচ্ছে না'}।`);
+        }
+      }
+      for (const problem of mealSlotProblems((day.meals||[]).map(m=>m.meal_type),mealTargets.filter(([,t])=>t && (t.required_meal_occasion || t.min_carbs_g!=null || t.max_carbs_g!=null)).map(([slot])=>slot),mealTargets.filter(([,t])=>t && (t.required_meal_occasion || (t.min_carbs_g!=null && t.min_carbs_g>0))).map(([slot])=>slot))) block('CROSS_REQUIRED_MEAL_SCOPE',`${label}: ${problem}.`,`বেলার তথ্য অসম্পূর্ণ: ${label} ${problem}।`);
+      for (const meal of day.meals||[]) {
+        const spec=mealTargets.find(([slot])=>slot===meal.meal_type)?.[1];
+        if(!spec) continue;
+        const sub=aggregateMealItemsNutrients(meal.items,['available_carbohydrate']).available_carbohydrate;
+        for (const [direction,limit] of [['min',spec.min_carbs_g],['max',spec.max_carbs_g]] as const) {
+          if(limit==null) continue;
+          const result=checkBound({subtotal:sub,bound:{limit,unit:'g'},direction});
+          if(result.status!=='compliant') block('CROSS_MEAL_CARB_RANGE',`${label} ${meal.meal_type}: prescribed carbohydrate ${direction} ${limit} g ${result.status==='violated'?'not met':'unverified'}.`,`${label} ${meal.meal_type}: শর্করার নির্ধারিত ${direction} ${limit} গ্রাম ${result.status==='violated'?'মানছে না':'যাচাই করা যায়নি'}।`);
+        }
+      }
     }
   }
 

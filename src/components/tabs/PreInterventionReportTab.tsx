@@ -62,9 +62,9 @@ export const PreInterventionReportTab: React.FC = () => {
   };
 
   return (
-    <div data-testid="pre-intervention-report-workspace" className="space-y-6 pb-12 max-w-6xl mx-auto">
+    <div data-testid="pre-intervention-report-workspace" className="ui04-pre-report space-y-6 pb-12 max-w-6xl mx-auto">
       {/* Header Banner */}
-      <div className="bg-card border border-border rounded-2xl p-5 shadow-subtle flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+      <div className="ui04-heading bg-card border border-border rounded-2xl p-5 flex flex-col gap-4 no-print">
         <div className="flex items-start gap-3.5">
           <div className="h-11 w-11 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0">
             <Stethoscope className="h-5 w-5" />

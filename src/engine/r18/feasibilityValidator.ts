@@ -15,7 +15,8 @@ import type {
   R18OptimizationCandidate,
   R18OptimizationContract,
 } from '../../types/r18PrecisionOptimization';
-import { aggregateMealItemsNutrients } from '../r8/foodFoundation';
+import { aggregateMealItemsNutrients, resolveR8NutrientId } from '../r8/foodFoundation';
+import { checkBound, convertKnownUnit, validRecipeBasis, mealSlotProblems, validNonnegative } from '../clinicalCorrection/constraintAudit';
 import { calculateWeeklyPlanMarketCost } from '../r9/affordabilityOptimizer';
 
 const PRICE_SNAPSHOT: R9PriceSnapshot = {
@@ -50,145 +51,118 @@ export function validateOptimizationCandidateFeasibility(params: {
   const indeterminateCeilings = new Set<string>();
   const canonicalFoodMap = new Map(foods.map(f => [f.id, f]));
   if (!candidatePlan.days?.length) indeterminateCeilings.add('empty_plan');
+  if (candidatePlan.patient_id !== contract.patient_id || candidatePlan.visit_id !== contract.visit_id || patient.id !== contract.patient_id || compiled.patient_id !== contract.patient_id || compiled.visit_id !== contract.visit_id) indeterminateCeilings.add('plan_scope_mismatch');
+  const canonicalId = (id: string) => id === 'energy_kcal' ? 'energy' : resolveR8NutrientId(id);
+  const mealSpecs = Object.entries(contract.meal_carb_constraints || {});
+  const requiredMealSlots = mealSpecs.filter(([,m])=>m.required_meal_occasion || (m.min_g != null && m.min_g > 0)).map(([slot])=>slot);
+  const constrainedMealSlots = mealSpecs.filter(([,m])=>m.min_g != null || m.max_g != null || m.required_meal_occasion).map(([slot])=>slot);
+  const nutrientIds = [...new Set(['energy','protein','available_carbohydrate','total_fat','potassium','phosphorus','sodium', ...Object.keys(compiled.daily_nutrient_max).map(canonicalId), ...Object.keys(compiled.daily_nutrient_min).map(canonicalId)])];
+  const seenDays = new Set<number>();
+  const addBoundViolation = (code: string, scope: 'day' | 'meal', scopeId: string, nutrient: string, actual: number, limit: number, unit: string, direction: 'min'|'max') => violations.push({
+    code, scope, scope_id: scopeId, nutrient_or_rule: nutrient, actual_value: actual, limit_value: limit, unit,
+    explanation_en: `${scopeId}: ${nutrient} (${actual} ${unit}) ${direction === 'max' ? 'exceeds' : 'falls below'} the compiled ${direction} (${limit} ${unit}).`,
+    explanation_bn: `${scopeId}: ${nutrient} (${actual} ${unit}) নির্ধারিত ${direction === 'max' ? 'সর্বোচ্চ' : 'ন্যূনতম'} সীমা (${limit} ${unit}) মানছে না।`,
+    suggested_clinician_action_en: 'Reconcile clinical bounds and revise the actual food portions; do not relax constraints automatically.',
+    suggested_clinician_action_bn: 'ক্লিনিক্যাল সীমা যাচাই করে খাবারের পরিমাণ সংশোধন করুন।'
+  });
 
   const dailyK: R18OptimizationCandidate['calculated_exposure']['daily_potassium_measured_vs_estimated_mg'] = [];
   const dailyP: R18OptimizationCandidate['calculated_exposure']['daily_phosphorus_measured_vs_estimated_mg'] = [];
   const dailyNa: R18OptimizationCandidate['calculated_exposure']['daily_sodium_measured_vs_estimated_mg'] = [];
 
+  let totalKcal = 0, totalProtein = 0, totalCarbs = 0, totalFat = 0;
   for (const day of candidatePlan.days || []) {
+    const dayId = `day_${day.day_number}`;
+    if (seenDays.has(day.day_number) || !Number.isInteger(day.day_number) || day.day_number < 1) indeterminateCeilings.add(`invalid_day_identity:${dayId}`);
+    seenDays.add(day.day_number);
+    if (!day.meals.length || !day.meals.some(m=>m.items.length)) indeterminateCeilings.add(`empty_day:${dayId}`);
+    for (const problem of mealSlotProblems(day.meals.map(m=>m.meal_type), constrainedMealSlots, requiredMealSlots)) indeterminateCeilings.add(`${dayId}:${problem}`);
     const allDayItems = day.meals.flatMap(m => m.items);
-
-    // 1. Food exclusion & allergy check
     for (const meal of day.meals) {
+      const scopeId = `${dayId}_${meal.meal_type}`;
       for (const item of meal.items) {
-        const canonical = canonicalFoodMap.get(item.food_id);
-        if (!item.is_recipe_item && !item.recipe_reference && (!canonical || canonical.review_status === 'unreviewed_import' || canonical.review_status === 'flagged_for_review')) indeterminateCeilings.add(`food_review:${item.food_id}`);
-        if (compiled.excluded_food_ids.has(item.food_id)) {
-          violations.push({
-            code: 'EXCLUDED_FOOD_IN_CANDIDATE',
-            scope: 'meal',
-            scope_id: `day_${day.day_number}_${meal.meal_type}`,
-            nutrient_or_rule: item.food_id,
-            explanation_en: `Excluded/allergic food ${item.food_name_en} appeared in day ${day.day_number} ${meal.title_en}.`,
-            explanation_bn: `নিষিদ্ধ/অ্যালার্জিক খাবার ${item.food_name_bn} দিন ${day.day_number}-এ রয়েছে।`,
-            suggested_clinician_action_en: 'Remove or unlock the excluded item.',
-            suggested_clinician_action_bn: 'নিষিদ্ধ খাবারটি সরিয়ে ফেলুন।',
+        const recipe = Boolean(item.is_recipe_item || item.recipe_reference);
+        const ref = item.recipe_reference;
+        if (recipe && !validRecipeBasis(ref)) indeterminateCeilings.add(`recipe_basis:${item.food_id}`);
+        if (!recipe && (!validNonnegative(item.raw_weight_g) || item.raw_weight_g === 0)) indeterminateCeilings.add(`invalid_portion:${item.food_id}`);
+        const ingredients = Array.isArray(ref?.ingredients_snapshot) ? ref.ingredients_snapshot.filter(ing=>ing && typeof ing.food_id==='string') : [];
+        const ids = recipe ? [item.food_id, ...ingredients.map(ing=>ing.food_id)] : [item.food_id];
+        for (const id of ids) {
+          // A recipe wrapper is not a canonical food; every actual ingredient is.
+          if (!recipe || id !== item.food_id || ingredients.some(ing=>ing.food_id===id)) {
+            const food = canonicalFoodMap.get(id);
+            if (!food || food.review_status === 'unreviewed_import' || food.review_status === 'flagged_for_review') indeterminateCeilings.add(`food_review:${id}`);
+          }
+          if (compiled.excluded_food_ids.has(id)) violations.push({
+            code:'EXCLUDED_FOOD_IN_CANDIDATE', scope:'meal', scope_id:scopeId, nutrient_or_rule:id,
+            explanation_en:`Excluded food or recipe ingredient ${id} in ${scopeId}.`, explanation_bn:`${scopeId}-এ নিষিদ্ধ খাবার বা রেসিপির উপাদান ${id} রয়েছে।`,
+            suggested_clinician_action_en:'Remove the excluded ingredient or replace the recipe.', suggested_clinician_action_bn:'নিষিদ্ধ উপাদান বা রেসিপি পরিবর্তন করুন।'
           });
         }
       }
-
-      // 2. Meal-level carbohydrate ceiling check
-      const mealCarbCap = compiled.meal_carb_max_g[meal.meal_type];
-      if (mealCarbCap !== undefined) {
+      const carbMax = compiled.meal_carb_max_g[meal.meal_type];
+      const carbMin = contract.meal_carb_constraints?.[meal.meal_type]?.min_g;
+      if (carbMax !== undefined || carbMin != null) {
         const carb = aggregateMealItemsNutrients(meal.items, ['available_carbohydrate'], foods).available_carbohydrate;
-        const mealCarbActual = carb?.known_total ?? 0;
-        if (!carb || carb.is_incomplete || (carb.estimated_food_ids?.length || 0) > 0) indeterminateCeilings.add(`meal_carbs:${day.day_number}:${meal.meal_type}`);
-        if (mealCarbActual > mealCarbCap) {
-          violations.push({
-            code: 'MEAL_CARB_CEILING_EXCEEDED',
-            scope: 'meal',
-            scope_id: `day_${day.day_number}_${meal.meal_type}`,
-            nutrient_or_rule: 'carbohydrates_g',
-            actual_value: Math.round(mealCarbActual * 10) / 10,
-            limit_value: mealCarbCap,
-            unit: 'g',
-            explanation_en: `Day ${day.day_number} ${meal.title_en} carbs (${Math.round(mealCarbActual * 10) / 10}g) exceed authorized meal ceiling (${mealCarbCap}g).`,
-            explanation_bn: `দিন ${day.day_number} ${meal.title_bn}-এ শর্করা (${Math.round(mealCarbActual)} গ্রাম) নির্ধারিত সীমার (${mealCarbCap} গ্রাম) চেয়ে বেশি।`,
-            suggested_clinician_action_en: 'Reduce staple carbohydrate portion in this meal.',
-            suggested_clinician_action_bn: 'এই বেলার শর্করার পরিমাণ কমান।',
-          });
+        for (const [direction,limit] of [['min',carbMin],['max',carbMax]] as const) {
+          if (limit == null) continue;
+          const result = checkBound({subtotal:carb,bound:{limit,unit:'g'},direction});
+          if (result.status === 'review_required') indeterminateCeilings.add(`meal_carbs:${day.day_number}:${meal.meal_type}`);
+          else if (result.status === 'violated') addBoundViolation(direction==='max'?'MEAL_CARB_CEILING_EXCEEDED':'MEAL_CARB_MINIMUM_NOT_MET','meal',scopeId,'carbohydrates_g',result.actual!,limit,'g',direction);
         }
       }
     }
-
-    // 3. Daily nutrient ceiling checks (using R8 aggregateMealItemsNutrients on actual rounded weights + recipes)
-    const dayAgg = aggregateMealItemsNutrients(allDayItems, ['potassium', 'phosphorus', 'sodium'], foods);
-    const checkDailyMax = (nutrientKey: string, limitSpec: { limit: number; unit: string } | undefined) => {
-      const bucket = dayAgg[nutrientKey];
-      const measured = bucket?.known_total ?? 0;
-      const estimated = contract.supplement_exposure_summary.supplemental_totals_by_nutrient[nutrientKey] ?? 0;
-      const unknownCnt = bucket?.missing_food_ids?.length ?? 0;
-      const totalKnownPlusEst = measured + estimated;
-
-      if (nutrientKey === 'potassium') dailyK.push({ day: day.day_number, measured, estimated, unknown_count: unknownCnt });
-      if (nutrientKey === 'phosphorus') dailyP.push({ day: day.day_number, measured, estimated, unknown_count: unknownCnt });
-      if (nutrientKey === 'sodium') dailyNa.push({ day: day.day_number, measured, estimated, unknown_count: unknownCnt });
-
-      if (!limitSpec) return;
-
-      if (totalKnownPlusEst > limitSpec.limit) {
-        violations.push({
-          code: `DAILY_${nutrientKey.toUpperCase()}_EXCEEDED`,
-          scope: 'day',
-          scope_id: `day_${day.day_number}`,
-          nutrient_or_rule: nutrientKey,
-          actual_value: Math.round(totalKnownPlusEst * 10) / 10,
-          limit_value: limitSpec.limit,
-          unit: limitSpec.unit,
-          explanation_en: `Day ${day.day_number} ${nutrientKey} (${Math.round(totalKnownPlusEst)} ${limitSpec.unit}) exceeds authorized daily ceiling (${limitSpec.limit} ${limitSpec.unit}).`,
-          explanation_bn: `দিন ${day.day_number}-এ ${nutrientKey} অনুমোদিত দৈনিক সীমা (${limitSpec.limit}) অতিক্রম করেছে।`,
-          suggested_clinician_action_en: `Reduce high-${nutrientKey} foods or revise authorized limit.`,
-          suggested_clinician_action_bn: `উচ্চ-${nutrientKey} যুক্ত খাবার কমান।`,
-        });
-      } else if (unknownCnt > 0 || estimated > 0 || (bucket?.estimated_food_ids?.length || 0) > 0) {
-        indeterminateCeilings.add(`${nutrientKey}:day_${day.day_number}`);
-      }
-    };
-
-    checkDailyMax('potassium', compiled.daily_nutrient_max.potassium);
-    checkDailyMax('phosphorus', compiled.daily_nutrient_max.phosphorus);
-    checkDailyMax('sodium', compiled.daily_nutrient_max.sodium);
-
-    // 4. Daily energy BMR floor check
-    const energyMin = compiled.daily_nutrient_min.energy_kcal;
-    const energy = aggregateMealItemsNutrients(allDayItems, ['energy'], foods).energy;
-    const dayCal = energy?.known_total ?? 0;
-    if (energyMin && (!energy || energy.is_incomplete)) indeterminateCeilings.add(`energy:day_${day.day_number}`);
-    if (energyMin && dayCal < energyMin.limit) {
-      violations.push({
-        code: 'DAILY_ENERGY_BELOW_BMR_FLOOR',
-        scope: 'day',
-        scope_id: `day_${day.day_number}`,
-        nutrient_or_rule: 'energy_kcal',
-        actual_value: dayCal,
-        limit_value: energyMin.limit,
-        unit: 'kcal',
-        explanation_en: `Day ${day.day_number} calories (${dayCal} kcal) fall below protected energy floor (${energyMin.limit} kcal).`,
-        explanation_bn: `দিন ${day.day_number}-এর ক্যালোরি (${dayCal}) ন্যূনতম বিএমআর সীমার (${energyMin.limit}) নিচে।`,
-        suggested_clinician_action_en: 'Increase balanced meal portions or review BMR floor strategy.',
-        suggested_clinician_action_bn: 'খাবারের পরিমাণ বাড়িয়ে ন্যূনতম ক্যালোরি নিশ্চিত করুন।',
-      });
+    const dayAgg = aggregateMealItemsNutrients(allDayItems, nutrientIds, foods);
+    for (const id of ['energy','protein','available_carbohydrate','total_fat']) {
+      const sub=dayAgg[id];
+      if (!sub || sub.is_incomplete || sub.total_foods_count===0) indeterminateCeilings.add(`core_nutrient_incomplete:${id}:${dayId}`);
     }
-
-    // 5. Daily protein max check (when renal ceiling is authorized)
-    const protMax = compiled.daily_nutrient_max.protein;
-    const protein = aggregateMealItemsNutrients(allDayItems, ['protein'], foods).protein;
-    const dayProt = protein?.known_total ?? 0;
-    if (protMax && (!protein || protein.is_incomplete)) indeterminateCeilings.add(`protein:day_${day.day_number}`);
-    if (protMax && dayProt > protMax.limit) {
-      violations.push({
-        code: 'DAILY_PROTEIN_CEILING_EXCEEDED',
-        scope: 'day',
-        scope_id: `day_${day.day_number}`,
-        nutrient_or_rule: 'protein',
-        actual_value: dayProt,
-        limit_value: protMax.limit,
-        unit: 'g',
-        explanation_en: `Day ${day.day_number} protein (${dayProt}g) exceeds authorized renal protein ceiling (${protMax.limit}g).`,
-        explanation_bn: `দিন ${day.day_number}-এ প্রোটিন (${dayProt} গ্রাম) অনুমোদিত রেনাল সীমার (${protMax.limit} গ্রাম) চেয়ে বেশি।`,
-        suggested_clinician_action_en: 'Reduce protein serving sizes on this day.',
-        suggested_clinician_action_bn: 'প্রোটিনযুক্ত খাবারের পরিমাণ কমান।',
-      });
+    // Use recalculated known food subtotals, not cached plan summaries, for reported averages.
+    totalKcal += dayAgg.energy?.known_total ?? 0;
+    totalProtein += dayAgg.protein?.known_total ?? 0;
+    totalCarbs += dayAgg.available_carbohydrate?.known_total ?? 0;
+    totalFat += dayAgg.total_fat?.known_total ?? 0;
+    // All clinical bounds are checked. Missing/estimated/unsupported data never imply compliance.
+    for (const [direction, specs] of [['min',compiled.daily_nutrient_min],['max',compiled.daily_nutrient_max]] as const) {
+      for (const [nid,bound] of Object.entries(specs)) {
+        const cid = canonicalId(nid);
+        const bucket = dayAgg[cid];
+        let extra = 0;
+        let extraUncertain = direction === 'max' && contract.supplement_exposure_summary.incomplete_items_count > 0;
+        if (direction === 'max') for (const [key,amount] of Object.entries(contract.supplement_exposure_summary.supplemental_totals_by_nutrient || {})) {
+          if (canonicalId(key) !== cid) continue;
+          if (!validNonnegative(amount)) { extraUncertain = true; continue; }
+          if (amount === 0) continue;
+          // R7 totals can include proposed/period-averaged products. Keep such exposure review-required even when units match.
+          extraUncertain = true;
+          const converted = convertKnownUnit(amount,contract.supplement_exposure_summary.supplemental_units_by_nutrient?.[key] || '',bound.unit);
+          if (converted !== null) extra += converted;
+        }
+        const result = checkBound({subtotal:bucket,bound,direction,extraExposure:extra,extraUncertain});
+        if (result.status === 'review_required') indeterminateCeilings.add(`${cid}:${dayId}`);
+        else if (result.status === 'violated') {
+          const code = direction==='min' && cid==='energy'?'DAILY_ENERGY_BELOW_BMR_FLOOR':direction==='max'&&cid==='protein'?'DAILY_PROTEIN_CEILING_EXCEEDED':`DAILY_${nid.toUpperCase()}_${direction==='max'?'EXCEEDED':'MINIMUM_NOT_MET'}`;
+          addBoundViolation(code,'day',dayId,nid,result.actual!,bound.limit,bound.unit,direction);
+        }
+      }
+    }
+    for (const [nid,target] of [['potassium',dailyK],['phosphorus',dailyP],['sodium',dailyNa]] as const) {
+      const bucket = dayAgg[nid]; const foodTotal = bucket?.known_total ?? 0;
+      const mixed = Boolean(bucket?.estimated_food_ids?.length);
+      const supp = contract.supplement_exposure_summary.supplemental_totals_by_nutrient[nid] ?? 0;
+      const converted = convertKnownUnit(supp,contract.supplement_exposure_summary.supplemental_units_by_nutrient?.[nid] || '', 'mg');
+      target.push({day:day.day_number, measured:mixed?0:foodTotal, estimated:(mixed?foodTotal:0)+(converted??0), unknown_count:(bucket?.missing_food_ids?.length ?? 0)+(supp!==0&&converted===null?1:0)});
     }
   }
+  if (contract.supplement_exposure_summary.ul_exceeded_nutrients.length) indeterminateCeilings.add('supplement_ul_requires_review');
 
   if (compiled.fluid_limit_ml != null) indeterminateCeilings.add('fluid_exposure_requires_independent_verification');
   // Weekly averages (NEVER hide daily/meal violations checked above!)
   const numDays = Math.max(1, candidatePlan.days?.length || 1);
-  const avgKcal = Math.round(candidatePlan.days.reduce((s, d) => s + (d.summary?.calories || 0), 0) / numDays);
-  const avgProtein = Math.round((candidatePlan.days.reduce((s, d) => s + (d.summary?.protein_g || 0), 0) / numDays) * 10) / 10;
-  const avgCarbs = Math.round((candidatePlan.days.reduce((s, d) => s + (d.summary?.carbs_g || 0), 0) / numDays) * 10) / 10;
-  const avgFat = Math.round((candidatePlan.days.reduce((s, d) => s + (d.summary?.fat_g || 0), 0) / numDays) * 10) / 10;
+  const avgKcal = Math.round(totalKcal / numDays);
+  const avgProtein = Math.round(totalProtein / numDays * 10) / 10;
+  const avgCarbs = Math.round(totalCarbs / numDays * 10) / 10;
+  const avgFat = Math.round(totalFat / numDays * 10) / 10;
 
   // R9 Market cost calculation (missing prices never 0)
   const costSummary = calculateWeeklyPlanMarketCost({

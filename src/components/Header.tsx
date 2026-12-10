@@ -73,14 +73,20 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     report: { en: 'Clinical Reports Hub (A4 Export)', bn: 'ক্লিনিক্যাল রিপোর্ট হাব' },
     intake: { en: 'Clinical Demographics & Intake', bn: 'ইনটেক ও ল্যাব ডাটা' },
     conditions: { en: 'Concurrent Conditions & Traffic Light', bn: 'মাল্টি-ডিজিজ কনফ্লিক্ট' },
-    dni: { en: 'Drug-Nutrient Interactions (Medex BD)', bn: 'ওষুধ-পুষ্টি মিথস্ক্রিয়া (DNI)' }
+    dni: { en: 'Drug–Nutrient Interactions', bn: 'ওষুধ-পুষ্টি মিথস্ক্রিয়া' },
+    systems_intelligence: { en: 'Systems & Medication Safety', bn: 'সিস্টেম ও ওষুধ নিরাপত্তা' },
+    pre_intervention_report: { en: 'Assessment Report', bn: 'অ্যাসেসমেন্ট রিপোর্ট' },
+    protocol_studio: { en: 'Lifestyle Protocols', bn: 'লাইফস্টাইল প্রটোকল' },
+    precision_affordability: { en: 'Budget & Recipes', bn: 'বাজেট ও রেসিপি' },
+    food_knowledge: { en: 'Food Library', bn: 'খাদ্য ও পুষ্টি তথ্য' },
+    price_admin: { en: 'Market Prices', bn: 'খাদ্যের বাজারদর' }
   };
 
   const currentTitle = tabTitles[activeTab] || { en: 'Clinical Workspace', bn: 'ক্লিনিক্যাল ওয়ার্কস্পেস' };
 
   return (
-    <header className="border-b border-border bg-card/95 backdrop-blur-md sticky top-0 z-30 px-4 lg:px-8 py-3 transition-colors shadow-subtle no-print">
-      <div className="w-full flex items-center justify-between gap-3">
+    <header className="ui01-header border-b border-border bg-card sticky top-0 z-30 px-4 lg:px-8 py-3 transition-colors no-print">
+      <div className="ui01-header-inner w-full flex flex-wrap items-center justify-between gap-3">
         
         {/* Left: Mobile Menu Toggle & Current Workspace Title */}
         <div className="flex items-center gap-3">
@@ -98,7 +104,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
-                SHUDDHO CLINICAL ATELIER
+                SHUDDHO NUTRITION CARE
               </span>
               <span className="text-muted-foreground">•</span>
               <span className="text-xs text-muted-foreground font-medium hidden sm:inline">
@@ -112,7 +118,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
         </div>
 
         {/* Right: Active Patient Context & Command Actions */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <div className="ui01-header-actions flex flex-wrap items-center gap-2 sm:gap-2.5">
           {/* Active Patient Identity Pill (Crucial E2E Locator: header .bg-secondary/70 span.font-semibold) */}
           <div className="flex items-center gap-2 bg-secondary/70 border border-border px-3 py-1.5 rounded-xl text-xs shadow-subtle hover:border-primary/30 transition-colors">
             <span className="h-2 w-2 rounded-full bg-primary animate-pulse ring-2 ring-primary/20 shrink-0" />
@@ -181,8 +187,9 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
             <div className="relative">
               <button
                 onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
+                aria-expanded={isProfileMenuOpen}
                 data-testid="header-btn-auth"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border bg-teal-950/60 border-teal-500/40 text-teal-300 transition-all hover:scale-[1.02]"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border bg-card border-border text-foreground transition-colors hover:bg-secondary"
                 title={`Clinician: ${currentClinician.name} (${currentClinician.role})`}
               >
                 <UserCheck className="h-3.5 w-3.5 text-teal-400" />
@@ -354,31 +361,10 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
             <span className="hidden sm:inline">{bn ? 'রোডম্যাপ' : 'Roadmap'}</span>
           </Link>
 
-          {/* Print A4 Report */}
-          <button
-            data-testid="btn-print"
-            disabled={activeTab === 'report' && reportStudioMode === 'patient' && !reportReleaseGate.isEligible}
-            onClick={() => {
-              if (reportStudioMode === 'patient' && !reportReleaseGate.isEligible) {
-                setActiveTab('report');
-                alert(bn
-                  ? `ত্রুটি: রোগীর প্রেসক্রিপশন চূড়ান্ত বিতরণের জন্য অনুমোদিত নয়।\n\nকারনসমূহ:\n${reportReleaseGate.blockingReasons_bn.join('\n')}`
-                  : `Blocked: Patient prescription cannot be printed or exported before resolving clinical gates.\n\nReasons:\n${reportReleaseGate.blockingReasons.join('\n')}`
-                );
-                return;
-              }
-              setActiveTab('report');
-              setTimeout(() => window.print(), 350);
-            }}
-            className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-subtle transition-all ${
-              activeTab === 'report' && reportStudioMode === 'patient' && !reportReleaseGate.isEligible
-                ? 'bg-muted text-muted-foreground cursor-not-allowed opacity-60'
-                : 'bg-foreground text-background hover:opacity-90 hover:scale-[1.02] active:scale-[0.98]'
-            }`}
-            title={activeTab === 'report' && reportStudioMode === 'patient' && !reportReleaseGate.isEligible
-              ? (bn ? 'রোগীর প্রেসক্রিপশন রিলিজ গেট দ্বারা সুরক্ষিত' : 'Patient prescription release is blocked pending verification')
-              : 'Print A4 Clinical Report'}
-          >
+          {/* Open report hub; only its live-gated print control can export. */}
+          <button type="button" data-testid="btn-print" onClick={() => setActiveTab('report')}
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-border bg-card hover:bg-secondary"
+            title={bn ? 'রিপোর্ট হাবে যান' : 'Open report hub'}>
             <Printer className="h-3.5 w-3.5" />
             <span>{bn ? 'A4 রিপোর্ট' : 'A4 Report'}</span>
           </button>

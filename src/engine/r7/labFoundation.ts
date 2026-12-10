@@ -21,6 +21,7 @@ import {
 import { StructuredLabEntry, FunctionalLabs, PatientProfile } from '@/types';
 import { R5PopulationProfile } from '@/types/r5Systems';
 import { buildR5PopulationProfile } from '../r5PopulationEngine';
+import { ICI_REVIEW_MARKERS, recordedReviewStatus } from './iciExtendedLabIntake';
 
 function normalizeUnitString(u?: string | null): string {
   if (!u) return '';
@@ -1527,10 +1528,16 @@ export const R7_CANONICAL_MARKERS: R7CanonicalMarkerDefinition[] = [
     related_systems: ['defense_repair'],
     evidence_ids: []
   }
-];
+ ];
+
+// Review-only entries extend the native R7 catalog. Never replace an existing marker or alias.
+for (const [id,label,panel,unit,kind] of ICI_REVIEW_MARKERS) {
+  if (R7_CANONICAL_MARKERS.some(d=>[d.canonical_id,...d.aliases,...d.legacy_marker_ids].some(a=>[id,label.toLowerCase()].includes(a.toLowerCase())))) continue;
+  R7_CANONICAL_MARKERS.push({canonical_id:id,legacy_marker_ids:[],aliases:[label],panel,label_en:label,label_bn:label,result_type:kind,canonical_unit:unit,supported_units:unit?[unit]:[],compatible_specimens:['unknown'],default_specimen:'unknown',population_applicability:'all',interpretation_eligible:false,related_systems:[],evidence_ids:[]});
+}
 
 const MARKER_LOOKUP_MAP: Record<string, R7CanonicalMarkerDefinition> = (() => {
-  const map: Record<string, R7CanonicalMarkerDefinition> = {};
+  const map: Record<string, R7CanonicalMarkerDefinition> = Object.create(null);
   for (const def of R7_CANONICAL_MARKERS) {
     map[def.canonical_id.toLowerCase()] = def;
     for (const leg of def.legacy_marker_ids) {
@@ -1916,15 +1923,24 @@ export function normalizeSingleLabEntry(
   const rawInput = entry.original_value ?? (entry.numeric_value !== undefined ? entry.numeric_value : entry.text_value);
   const originalUnit = entry.original_unit ?? entry.unit;
 
+  // Unknown and review-only entries are retained as reported, never projected to scalar clinical rules.
+  if (!def || !def.interpretation_eligible) {
+    if (availability==='available') flags.push('manual_marker_review_required');
+    if (availability==='available' && !recordedReviewStatus(rawInput) && !recordedReviewStatus(entry.qualitative_result)) flags.push('missing_numeric_value');
+    return {observation_id:entry.observation_id || `obs_${context?.patientId || 'pt'}_${entry.marker_id}_${entry.test_date || 'nodate'}`,canonical_marker_id:canonicalId,original_marker_id:entry.marker_id,original_marker_name:entry.name_en,panel,patient_id:entry.patient_id||context?.patientId,visit_id:entry.visit_id||context?.visitId,lab_report_id:entry.lab_report_id,original_value:rawInput,original_unit:originalUnit,is_exact_measurement:false,qualitative_result:entry.qualitative_result||(typeof rawInput==='string'?rawInput:undefined),specimen_type:entry.specimen_type||'unknown',collection_datetime:entry.test_date,report_date:entry.report_date,fasting_status:entry.fasting_status||'unknown',lab_ref_low:entry.lab_ref_low??entry.conventional_low,lab_ref_high:entry.lab_ref_high??entry.conventional_high,ref_interval_provenance:entry.ref_interval_provenance||'unavailable',availability,verification_status:entry.verification_status||'unverified',source_type:entry.source_type||context?.defaultSourceType||'manual_clinician_entry',assay_method:entry.assay_method,verified_by:entry.verified_by,verified_at:entry.verified_at,supersedes_observation_id:entry.supersedes_observation_id,notes:entry.clinical_notes||entry.notes,data_quality_flags:flags,is_interpretable:false};
+  }
+
   // Guard double conversion: if already converted/normalized and matching canonical unit
   if (
+    rawInput === undefined && availability === 'available' &&
     entry.normalized_value !== undefined &&
-    Number.isFinite(entry.normalized_value) &&
+    Number.isFinite(entry.normalized_value) && entry.normalized_value >= 0 &&
+    (!def?.physiological_bounds || (entry.normalized_value >= def.physiological_bounds.min && entry.normalized_value <= def.physiological_bounds.max)) &&
     entry.canonical_unit &&
     def &&
     normalizeUnitString(entry.canonical_unit) === normalizeUnitString(def.canonical_unit)
   ) {
-    const verification: LabVerificationStatus = entry.verification_status || 'unverified';
+    const verification: LabVerificationStatus = 'unverified'; // cached-only input is not original lab evidence
     return {
       observation_id: entry.observation_id || `obs_${context?.patientId || 'pt'}_${canonicalId}_${entry.test_date || 'nodate'}`,
       canonical_marker_id: canonicalId,
@@ -1957,8 +1973,8 @@ export function normalizeSingleLabEntry(
       verified_at: entry.verified_at,
       supersedes_observation_id: entry.supersedes_observation_id,
       notes: entry.clinical_notes || entry.notes,
-      data_quality_flags: [...flags, 'already_normalized'],
-      is_interpretable: availability === 'available' && !flags.includes('patient_identity_mismatch') && !flags.includes('visit_identity_mismatch')
+      data_quality_flags: [...flags, 'cached_only_review_required'],
+      is_interpretable: false
     };
   }
 
@@ -2023,7 +2039,7 @@ export function normalizeSingleLabEntry(
     };
   }
 
-  const parsed = parseRawValueOrInequality(rawInput);
+  const parsed = parseRawValueOrInequality(entry.inequality_operator && (typeof rawInput==='number' || (typeof rawInput==='string' && /^\s*[+-]?(?:\d|\.)/.test(rawInput))) ? `${entry.inequality_operator}${rawInput}` : rawInput);
   if (parsed.isMalformed || parsed.numeric === undefined) {
     flags.push(parsed.isMalformed ? 'malformed_numeric_value' : 'missing_numeric_value');
     return {
@@ -2110,8 +2126,8 @@ export function normalizeSingleLabEntry(
     availability === 'invalid';
 
   // Normalize user-entered conventional intervals if original unit was converted
-  let labRefLow = entry.lab_ref_low ?? entry.conventional_low;
-  let labRefHigh = entry.lab_ref_high ?? entry.conventional_high;
+  let labRefLow = entry.lab_ref_low ?? (entry.ref_interval_provenance === 'guideline_fallback' ? undefined : entry.conventional_low);
+  let labRefHigh = entry.lab_ref_high ?? (entry.ref_interval_provenance === 'guideline_fallback' ? undefined : entry.conventional_high);
   if (!hasUnitOrScopeError && def && originalUnit && normalizeUnitString(originalUnit) !== normalizeUnitString(canonicalUnit)) {
     if (labRefLow !== undefined && Number.isFinite(labRefLow)) {
       const convLow = convertLabUnitValue(canonicalId, labRefLow, originalUnit, canonicalUnit);
@@ -2178,6 +2194,7 @@ export function reconcilePatientLaboratories(options: {
 }): {
   latestByCanonical: Record<string, R7NormalizedLabObservation>;
   allObservations: R7NormalizedLabObservation[];
+  recordedObservations: R7NormalizedLabObservation[];
   historyByCanonical: Record<string, R7NormalizedLabObservation[]>;
   conflicts: Array<{ canonical_marker_id: string; observations: R7NormalizedLabObservation[] }>;
   reviewQueue: R7NormalizedLabObservation[];
@@ -2212,7 +2229,7 @@ export function reconcilePatientLaboratories(options: {
           numeric_value: v,
           original_value: v,
           original_unit: def?.canonical_unit || '',
-          verification_status: 'lab_document_reviewed'
+          verification_status: 'unverified'
         });
       } else if (typeof v === 'object') {
         const resolvedMarkerId = v.canonical_marker_id || v.marker_id || k;
@@ -2220,12 +2237,13 @@ export function reconcilePatientLaboratories(options: {
         const numericVal = v.numeric_value ?? v.value ?? v.original_value;
         entriesArr.push({
           ...v,
-          marker_id: resolvedMarkerId,
+          marker_id: v.marker_id || k,
+          canonical_marker_id: resolvedMarkerId,
           category: v.category || (def?.panel as any) || 'glycemic',
           name_en: v.name_en || def?.label_en || resolvedMarkerId,
           name_bn: v.name_bn || def?.label_bn || resolvedMarkerId,
           status: v.status || (numericVal !== undefined ? 'previously_tested' : 'never_tested'),
-          unit: v.unit || v.original_unit || def?.canonical_unit || '',
+          unit: v.unit || v.original_unit || '',
           numeric_value: numericVal
         });
       }
@@ -2323,8 +2341,8 @@ export function reconcilePatientLaboratories(options: {
   }
 
   // 3. Reconcile duplicates and conflicts per canonical marker
-  const latestByCanonical: Record<string, R7NormalizedLabObservation> = {};
-  const byMarkerAll: Record<string, R7NormalizedLabObservation[]> = {};
+  const latestByCanonical: Record<string, R7NormalizedLabObservation> = Object.create(null);
+  const byMarkerAll: Record<string, R7NormalizedLabObservation[]> = Object.create(null);
   const conflicts: Array<{ canonical_marker_id: string; observations: R7NormalizedLabObservation[] }> = [];
 
   for (const obs of normalizedList) {
@@ -2340,6 +2358,7 @@ export function reconcilePatientLaboratories(options: {
       // Choose single available, else invalid/pending, else first entry
       latestByCanonical[markerId] =
         availableObs[0] ||
+        activeObs.find(o => o.availability === 'available') ||
         activeObs.find(o => o.availability === 'invalid') ||
         activeObs.find(o => o.availability === 'pending') ||
         activeObs[0] ||
@@ -2391,7 +2410,7 @@ export function reconcilePatientLaboratories(options: {
   }
 
   // 4. Historical longitudinal series (strictly isolated to same patientId)
-  const historyByCanonical: Record<string, R7NormalizedLabObservation[]> = {};
+  const historyByCanonical: Record<string, R7NormalizedLabObservation[]> = Object.create(null);
   const pushHistory = (obs: R7NormalizedLabObservation) => {
     if (obs.patient_id && patientId && obs.patient_id !== patientId) {
       rejectedForeignRecords.push(obs);
@@ -2423,11 +2442,11 @@ export function reconcilePatientLaboratories(options: {
     );
   }
 
-  const reviewQueue = Object.values(latestByCanonical).filter(
+  const reviewQueue = normalizedList.filter(
     o =>
       o.availability === 'invalid' ||
       o.data_quality_flags.some(f =>
-        ['unsupported_unit', 'malformed_numeric_value', 'missing_unit', 'conflicting_duplicate_results', 'clinically_implausible_value', 'inequality_non_exact'].includes(f)
+        ['unsupported_unit', 'malformed_numeric_value', 'missing_unit', 'conflicting_duplicate_results', 'clinically_implausible_value', 'inequality_non_exact','manual_marker_review_required','cached_only_review_required'].includes(f)
       )
   );
 
@@ -2436,7 +2455,8 @@ export function reconcilePatientLaboratories(options: {
     allObservations: Object.values(latestByCanonical),
     historyByCanonical,
     conflicts,
-    reviewQueue,
+    reviewQueue: [...reviewQueue, ...conflicts.map(c=>latestByCanonical[c.canonical_marker_id]).filter(o=>!reviewQueue.includes(o))],
+    recordedObservations: normalizedList.filter(o=>o.availability!=='not_tested'),
     rejectedForeignRecords,
     population
   };
@@ -2580,11 +2600,11 @@ export function buildR7CatalogEntries(preserveLegacyIds: boolean = true): Struct
     return {
       marker_id: markerId,
       canonical_marker_id: def.canonical_id,
-      category: (def.panel === 'custom' ? 'glycemic' : def.panel),
+      category: def.panel,
       name_en: def.label_en,
       name_bn: def.label_bn,
       status: 'not_tested',
-      unit,
+      unit: def.interpretation_eligible ? unit : '',
       conventional_low: conv?.low,
       conventional_high: conv?.high,
       functional_low: def.exploratory_functional_range?.low,

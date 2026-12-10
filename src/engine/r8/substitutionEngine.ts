@@ -240,6 +240,8 @@ export function filterAuthorizedPatientAlternatives(options: {
   const foods = foodPool || R8_BASELINE_FOODS;
   const foodMap = new Map(foods.map(f => [f.id, f]));
   const effectiveVisitId = visitId || patient.current_visit_id || plan.visit_id;
+  const history=plan.p2_handoff_summary?.iciResponseReview;
+  const unresolvedToleranceIds=history&&history.patientId===patient.id&&history.visitId===effectiveVisitId?new Set(history.deprioritizeFoodIds):new Set<string>();
   const redFoodIds = new Set((trafficLight?.red || []).map(r => r.id));
   const confirmedAllergies = new Set((patient.confirmed_allergies || []).map(a => a.toLowerCase()));
   const disallowed = new Set((patient.clinician_disallowed_foods || []).map(d => d.toLowerCase()));
@@ -267,10 +269,12 @@ export function filterAuthorizedPatientAlternatives(options: {
     if ((alt.traffic_status as string) === 'RED' || (alt.traffic_status as string) === 'UNCLASSIFIED') return false;
     if (redFoodIds.has(alt.food_id)) return false;
     if (alt.requires_clinician_review && !alt.clinician_review_confirmed) return false;
+    // Reported previous intolerance is not a permanent exclusion; do not offer an unreviewed repeat as a patient swap.
+    if (unresolvedToleranceIds.has(alt.food_id) && !alt.clinician_review_confirmed) return false;
     if (activeHardLimits && alt.is_nutrient_incomplete) return false;
 
     const altFood = foodMap.get(alt.food_id);
-    if (!altFood) return false;
+    if (!altFood || altFood.review_status === 'unreviewed_import' || altFood.review_status === 'flagged_for_review') return false;
 
     const prefExclusion = checkDietaryPreferenceExclusion(altFood, patient);
     if (prefExclusion) return false;
@@ -535,10 +539,10 @@ export function evaluateDailyPlanConstraints(options: {
     const propSub = daily_totals[paramKey];
     const baselineVal = origSub?.known_total ?? propSub?.known_total ?? 0;
     const proposedVal = propSub?.known_total ?? 0;
-    const isIncomplete = Boolean(propSub?.is_incomplete);
+    const isIncomplete = !propSub || Boolean(propSub.is_incomplete) || Boolean(propSub.estimated_food_ids?.length) || propSub.total_foods_count === 0;
     const missingIds = propSub?.missing_food_ids || [];
 
-    if (proposedVal > limit) {
+    if (proposedVal > limit && !propSub?.estimated_food_ids?.length) {
       let status: R8ConstraintComplianceStatus = 'non_compliant_unchanged';
       if (options.baseline_daily_totals) {
         if (baselineVal <= limit) status = 'non_compliant_worsened';
@@ -565,7 +569,7 @@ export function evaluateDailyPlanConstraints(options: {
         message_en: msg,
       });
     } else if (isIncomplete) {
-      const msg = `${label} compliance is indeterminate: known subtotal (${Math.round(proposedVal * 10) / 10} ${unit}) is <= ${limit} ${unit}, but ${missingIds.length} item(s) lack ${label} data.`;
+      const msg = `${label} compliance is indeterminate: known subtotal (${Math.round(proposedVal * 10) / 10} ${unit}) is <= ${limit} ${unit}, but required ${label} data are missing or estimated.`;
       indeterminateReasons.push(msg);
       evaluations.push({
         parameter: paramKey,

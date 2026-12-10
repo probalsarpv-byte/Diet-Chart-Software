@@ -86,6 +86,7 @@ export interface ClinicalObservation {
 
 // ─── Functional Domain Summary ───────────────────────────────────
 export interface DomainFinding {
+  iciReviewRuleIds?: string[];
   domain: FunctionalDomain;
   domainName_en: string;
   domainName_bn: string;
@@ -123,6 +124,7 @@ export interface ClinicalRule {
 
 // ─── Hypothesis ───────────────────────────────────────────────────
 export interface ClinicalHypothesis {
+  iciReviewRuleIds?: string[];
   id: string;
   cluster: HypothesisCluster;
   title_en: string;
@@ -177,6 +179,11 @@ export interface ClinicalPriority {
 
 // ─── Timeline Event ───────────────────────────────────────────────
 export interface ClinicalTimelineEvent {
+  linkedObservationIds?: string[];
+  atmRole?: import('./iciTimeline').ATMRole;
+  dateBasis?: 'reported_event_date' | 'observation_date' | 'unknown';
+  temporalOrder?: ReturnType<typeof import('./iciTimeline').temporalOrder>;
+  relatedOnsetEventIds?: string[];
   id: string;
   date: string;
   eventType: 'symptom_onset' | 'medication_start' | 'medication_stop' | 'antibiotic_exposure' | 'dietary_change' | 'weight_change' | 'illness' | 'lab_result' | 'lifestyle_change' | 'reproductive_event' | 'intervention' | 'clinician_note';
@@ -411,8 +418,9 @@ export interface MetabolicHealthAnalysisResult {
 
 // ─── Gut Health Analysis Models ──────────────────────────────────
 export interface GutHealthAnalysisResult {
+  symptomAssessmentStatus?: 'not_assessed' | 'reported';
   bristolPattern: string;
-  transitTimeEstimate: 'rapid_diarrhea' | 'normal' | 'delayed_constipation';
+  transitTimeEstimate: 'rapid_diarrhea' | 'normal' | 'delayed_constipation' | 'uncertain';
   dysbiosisSymptomBurden: 'none' | 'mild' | 'moderate' | 'significant';
   upperGiStatus: string;
   functionalMechanisms: string[];
@@ -423,6 +431,10 @@ export interface GutHealthAnalysisResult {
 
 // ─── Structured P3 Planning Handoff Contract (Authoritative & Unified) ─────
 export interface P3NutritionPlanningContext {
+  iciResponseReview?: import('./iciAdaptiveResponse').ICIResponseReview;
+  iciDraftReview?: import('./iciPrescriptionReview').ICIDraftReview;
+  /** Review-only cross-domain evidence, never a numeric or authorized constraint. */
+  iciClinicalLinks?: import('./iciClinicalLinks').ICIClinicalLink[];
   patientId: string;
   visitId: string;
   assessmentId: string;
@@ -566,6 +578,13 @@ export interface ClinicalHealthAssessmentReport {
 
 // ─── Full P2 Analysis Result ──────────────────────────────────────
 export interface P2AnalysisResult {
+  iciResponseReview?: import('./iciAdaptiveResponse').ICIResponseReview;
+  iciClinicalLinks?: import('./iciClinicalLinks').ICIClinicalLink[];
+  /** Advisory source inventory; presence is not verification or full clinical coverage. */
+  iciDataCoverage?: import('./iciDataCoverage').DomainCoverage[];
+  iciAdditionalContext?: ReturnType<typeof import('./iciAdditionalContext').captureICIContext>;
+  /** Existing canonical R7 patterns, not extra severity-counted observations. */
+  iciLabPatterns?: import('../../types/r7Laboratory').R7BiomarkerPatternFinding[];
   patientId: string;
   visitId: string;
   analysisVersion: string;

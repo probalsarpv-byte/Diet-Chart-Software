@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { OutputLetterhead, OutputFooter } from './out01/OutputLetterhead';
+import { WeeklyPatientTable, PatientExchangeTable, PatientScheduleTable, HouseholdTable } from './out01/PatientTables';
 import { PatientReportPayload } from '@/engine/reports/dualReportEngine';
 import type { FinalPatientPrescriptionPackage } from '@/engine/r91/finalPrescriptionGovernance';
 import { 
@@ -59,7 +61,10 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
     ? (finalPackage.blocking_reasons_bn.length > 0 ? finalPackage.blocking_reasons_bn : release_eligibility.blocking_reasons_bn)
     : release_eligibility.blocking_reasons_bn;
 
-  const currentDay = days[activeDayIndex] || days[0];
+  const clinicName = (bn ? clinic_letterhead.clinic_name_bn : clinic_letterhead.clinic_name_en) || clinic_letterhead.clinic_name_en;
+  const brandMatches = /shuddho/i.test(clinic_letterhead.clinic_name_en);
+  const clinicContact = [clinic_letterhead.contact_phone, clinic_letterhead.clinic_address].filter(Boolean).join(' • ');
+  const selectedDayIndex = Math.min(activeDayIndex, Math.max(0, days.length - 1));
 
   return (
     <div className="space-y-6" data-testid="patient-diet-report-view">
@@ -92,6 +97,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
               </button>
             )}
 
+            {!showAllDays && days.length > 1 && <select aria-label={bn ? 'দিন নির্বাচন' : 'Select day'} value={selectedDayIndex} onChange={e => setActiveDayIndex(Number(e.target.value))} className="border rounded p-1.5 text-xs bg-card">{days.map((day, i) => <option key={i} value={i}>{bn ? day.day_name_bn : day.day_name_en}</option>)}</select>}
             {onPrint && (
               <button
                 type="button"
@@ -149,7 +155,8 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
       </div>
 
       {/* Printable Patient-Safe Container */}
-      <div className="print-container relative bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 border border-border/80 rounded-3xl p-6 sm:p-12 max-w-4xl mx-auto shadow-xl space-y-7 print:p-0 print:border-none print:shadow-none print:bg-white print:text-black">
+      <div lang={language} className={`print-container out01-paper relative bg-white text-slate-900 border border-border/80 rounded-3xl p-6 sm:p-12 max-w-4xl mx-auto shadow-xl space-y-7 print:p-0 print:border-none print:shadow-none print:bg-white print:text-black ${effectiveIsReleased ? '' : 'out01-unreleased'}`}>
+        {!effectiveIsReleased && <p className="out01-blocked-print">{bn ? 'অনুমোদনহীন খসড়া। রোগীর প্রেসক্রিপশন প্রিন্ট করা হয়নি।' : 'Unapproved draft. Patient prescription withheld from print.'}</p>}
         
         {/* Prominent Watermark if Unapproved Draft (also visible in print) */}
         {!effectiveIsReleased && (
@@ -181,43 +188,8 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         )}
 
-        {/* Clinic Letterhead */}
-        <div className="relative z-10 border-b-2 border-emerald-600 pb-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-black text-xl shadow-sm">
-                শু
-              </div>
-              <div>
-                <h1 className="font-extrabold text-xl leading-tight text-slate-900 dark:text-white print:text-black">
-                  {bn ? clinic_letterhead.clinic_name_bn : clinic_letterhead.clinic_name_en}
-                </h1>
-                {(clinic_letterhead.clinic_tagline_bn || clinic_letterhead.clinic_tagline_en) && (
-                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 print:text-emerald-700">
-                    {bn ? clinic_letterhead.clinic_tagline_bn : clinic_letterhead.clinic_tagline_en}
-                  </p>
-                )}
-              </div>
-            </div>
-            {(clinic_letterhead.clinic_address || clinic_letterhead.contact_phone) && (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 print:text-slate-600 mt-1">
-                {[clinic_letterhead.clinic_address, clinic_letterhead.contact_phone ? `Tel: ${clinic_letterhead.contact_phone}` : null].filter(Boolean).join(' • ')}
-              </p>
-            )}
-          </div>
-
-          <div className="text-left sm:text-right text-xs">
-            <div className="font-bold text-slate-900 dark:text-white print:text-black text-sm">
-              {bn ? 'ব্যক্তিগতকৃত পুষ্টি ও জীবনধারা প্রেসক্রিপশন' : 'Personalized Nutrition & Lifestyle Prescription'}
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 print:text-slate-600 mt-0.5">
-              Plan ID: {patient_identity.id}_v{payload.plan_version}
-            </div>
-            <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold mt-0.5">
-              {bn ? 'চিকিৎসা মেয়াদ: ' : 'Protocol Duration: '} {patient_identity.duration_weeks}
-            </div>
-          </div>
-        </div>
+        <OutputLetterhead clinicName={clinicName} logo={brandMatches} bn={bn} clinician={effectiveIsReleased && nutritionist_signoff.is_verified ? nutritionist_signoff.clinician_name : undefined} qualification={bn ? nutritionist_signoff.license_title_bn : nutritionist_signoff.license_title_en} contact={clinicContact} title={bn ? 'ব্যক্তিগতকৃত পুষ্টি ও জীবনধারা প্রেসক্রিপশন' : 'Personalized Nutrition & Lifestyle Prescription'} />
+        <p className="text-xs">{bn ? 'পরিকল্পনা সংস্করণ' : 'Plan version'}: {payload.plan_version} • {bn ? 'পরিকল্পনার মেয়াদ' : 'Protocol duration'}: {patient_identity.duration_weeks}</p>
 
         {/* Patient Identity & Consultation Demographics Bar */}
         <div className="relative z-10 bg-slate-50 dark:bg-slate-900 print:bg-slate-100 border border-slate-200 dark:border-slate-800 print:border-slate-300 rounded-2xl p-4 text-xs grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -315,6 +287,8 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         )}
 
+        {(payload as any).r9_report_section_flags?.structured_diet_chart !== false && days.length > 0 && <WeeklyPatientTable days={days} lang={language} showAllDays={showAllDays} activeDayIndex={selectedDayIndex} affordabilityLabels={(payload as any).r9_affordability_labels}/>}
+
         {/* Personalized 7-Food-Group Traffic Light Dietary Guide */}
         {(payload as any).r9_report_section_flags?.traffic_light_guide !== false && (
           (payload as any).seven_food_group_guide && (payload as any).seven_food_group_guide.groups?.length > 0 ? (
@@ -325,7 +299,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                 <span>{bn ? '৭-টি প্রধান খাদ্য গ্রুপ ভিত্তিক ট্রাফিক লাইট খাদ্য নির্দেশিকা' : '7-Food-Group Traffic Light Dietary Guide'}</span>
               </h3>
               <span className="text-[10px] text-slate-500 print:text-slate-600">
-                {bn ? 'গ্রিন (নির্দ্বিধায়) > ইয়েলো (মেপে/বুঝে) > রেড (পুরোপুরি বাদ)' : 'Green (Eat Freely) > Yellow (Portion Control) > Red (Strict Avoidance)'}
+                {bn ? 'গ্রিন (নির্ধারিত পরিমাণে) > ইয়েলো (মেপে/বুঝে) > রেড (পুরোপুরি বাদ)' : 'Green (Within Prescribed Portions) > Yellow (Portion Control) > Red (Strict Avoidance)'}
               </span>
             </div>
 
@@ -337,7 +311,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                       {bn ? 'ফুড গ্রুপ (Food Group)' : 'Food Group'}
                     </th>
                     <th className="p-2 font-bold text-emerald-800 dark:text-emerald-400 print:text-emerald-900 w-[27%] border-r border-slate-200 dark:border-slate-800 print:border-slate-300 bg-emerald-50/30 print:bg-emerald-50/20">
-                      {bn ? '🟢 গ্রিন জোন (নির্দ্বিধায় খান)' : '🟢 Green Zone (Eat Freely)'}
+                      {bn ? '🟢 গ্রিন জোন (নির্ধারিত পরিমাণে খান)' : '🟢 Green Zone (Within Prescribed Portions)'}
                     </th>
                     <th className="p-2 font-bold text-amber-800 dark:text-amber-400 print:text-amber-900 w-[27%] border-r border-slate-200 dark:border-slate-800 print:border-slate-300 bg-amber-50/30 print:bg-amber-50/20">
                       {bn ? '🟡 ইয়েলো জোন (মেপে/বুঝে খান)' : '🟡 Yellow Zone (Moderation)'}
@@ -422,7 +396,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
               <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-1">
                 <span className="font-bold text-emerald-800 dark:text-emerald-400 flex items-center gap-1 text-[11px]">
                   <CheckCircle className="h-3.5 w-3.5" />
-                  <span>{bn ? 'সবুজ (স্বাচ্ছন্দ্যে গ্রহণীয়):' : 'Green (Eat Freely):'}</span>
+                  <span>{bn ? 'সবুজ (নির্ধারিত পরিমাণে গ্রহণীয়):' : 'Green (Within Prescribed Portions):'}</span>
                 </span>
                 <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
                   {(bn ? traffic_light_guide.green_foods_bn : traffic_light_guide.green_foods_en).join(', ')}
@@ -454,32 +428,8 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         ))}
 
-        {/* 24-Hour Schedule & Chronotherapy Timeline */}
-        {chronological_schedule.length > 0 && (
-          <div className="relative z-10 border border-slate-200 dark:border-slate-800 print:border-slate-300 rounded-2xl p-4 space-y-3 bg-white dark:bg-slate-900/40 print:bg-white avoid-break">
-            <h3 className="font-bold text-xs text-slate-800 dark:text-slate-200 print:text-black flex items-center gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2">
-              <Clock className="h-4 w-4 text-primary" />
-              <span>{bn ? '২৪ ঘণ্টার খাবার ও ওষুধ সেবনের দৈনিক সময়সূচি' : 'Daily Meal & Medication Timing Schedule'}</span>
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              {chronological_schedule.map((item, idx) => (
-                <div key={idx} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-1">
-                  <div className="flex justify-between items-center">
-                    <span className="font-bold text-[11px] bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 rounded text-foreground font-mono">
-                      {item.time}
-                    </span>
-                    <span className="font-semibold text-slate-700 dark:text-slate-300">
-                      {bn ? item.title_bn : item.title_en}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
-                    {bn ? item.instructions_bn : item.instructions_en}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {payload.patient_specific_exchanges && payload.patient_specific_exchanges.length > 0 && <PatientExchangeTable entries={payload.patient_specific_exchanges} lang={language}/>}
+        {chronological_schedule.length > 0 && <PatientScheduleTable schedule={chronological_schedule} lang={language}/>}
 
         {/* Module 5: 6-Column Chronological Medication & Supplementation Protocol */}
         {payload.medication_supplement_protocol && (
@@ -643,44 +593,6 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         )}
 
-        {/* Patient-Specific Prescribed Food Exchange Options */}
-        {payload.patient_specific_exchanges && payload.patient_specific_exchanges.length > 0 && (
-          <div data-testid="patient-specific-food-exchanges" className="relative z-10 border border-slate-200 dark:border-slate-800 print:border-slate-300 rounded-2xl p-4 space-y-3 bg-white dark:bg-slate-900/40 print:bg-white avoid-break">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
-              <h3 className="font-bold text-xs text-slate-800 dark:text-slate-200 print:text-black flex items-center gap-1.5">
-                <Utensils className="h-4 w-4 text-emerald-600" />
-                <span>{bn ? 'রোগীর জন্য অনুমোদিত সুনির্দিষ্ট বিকল্প খাদ্য বিনিময়' : 'Prescribed Food-Specific Exchange Options'}</span>
-              </h3>
-              <span className="text-[10px] text-slate-500 print:text-slate-600">
-                {bn ? 'সমমানের পুষ্টিমান বজায় রেখে বিকল্প' : 'Matched Food Density Exchanges'}
-              </span>
-            </div>
-
-            <div className="space-y-2 text-xs">
-              {payload.patient_specific_exchanges.slice(0, 6).map((px, pIdx) => (
-                <div key={pIdx} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-slate-900 dark:text-white print:text-black">
-                      {bn ? px.original_food_name_bn : px.original_food_name_en} ({bn ? px.prescribed_household_portion_bn : px.prescribed_household_portion_en})
-                    </span>
-                    <span className="text-emerald-700 dark:text-emerald-400 font-bold mx-2">⇄</span>
-                    <span className="font-bold text-emerald-800 dark:text-emerald-300">
-                      {bn ? px.alternative_food_name_bn : px.alternative_food_name_en} ({bn ? px.alternative_household_portion_bn : px.alternative_household_portion_en})
-                    </span>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      {bn ? px.nutritional_comparability_bn : px.nutritional_comparability_en}
-                      {px.clinical_caution_bn ? ` • ${bn ? px.clinical_caution_bn : px.clinical_caution_en}` : ''}
-                    </p>
-                  </div>
-                  <span className="px-2 py-0.5 rounded text-[10px] bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium self-start sm:self-auto shrink-0">
-                    {bn ? px.exchange_group_bn : px.exchange_group_en}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* Optional R9 Flexible Meal Construction Guide (Mode B / Mode C only when R9 enabled) */}
         {(payload as any).r9_flexible_meal_guide && (payload as any).r9_flexible_meal_guide.length > 0 && (
           <div data-testid="r9-flexible-selection-guide" className="relative z-10 border border-sky-300 dark:border-sky-800 rounded-2xl p-4 space-y-3 bg-sky-50/40 dark:bg-sky-950/20 print:bg-white avoid-break">
@@ -831,104 +743,6 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
         <div className="page-break" />
 
         {/* Meals & Portions Specification (The Core Patient Diet) */}
-        {(payload as any).r9_report_section_flags?.structured_diet_chart !== false && days.length > 0 && (
-        <div data-testid="patient-structured-diet-chart" className="relative z-10 border border-slate-200 dark:border-slate-800 print:border-slate-300 rounded-2xl p-4 sm:p-5 space-y-5 bg-white dark:bg-slate-900/40 print:bg-white print:border-none print:p-0">
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5">
-            <h2 className="font-bold text-xs uppercase tracking-wider text-slate-900 dark:text-white print:text-black flex items-center gap-1.5">
-              <Utensils className="h-4 w-4 text-emerald-600" />
-              <span>{bn ? 'খাদ্য তালিকা ও গৃহস্থালি পাত্রের সুনির্দিষ্ট পরিমাপ' : 'Prescribed Meals & Exact Household Portions'}</span>
-            </h2>
-            <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold">
-              {bn ? 'পারিবারিক পাত্রের সহজ মাপ' : 'Household Cups, Bowls & Pieces'}
-            </span>
-          </div>
-
-          <div className="space-y-6">
-            {(showAllDays ? days : [currentDay]).map(day => (
-              <div key={day.day_number} className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-2xs print:break-inside-avoid print:mb-4">
-                {/* Day Header */}
-                <div className="p-3 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="h-5 w-5 rounded bg-emerald-600 text-white font-bold text-xs flex items-center justify-center">
-                      {day.day_number}
-                    </span>
-                    <strong className="text-slate-900 dark:text-white print:text-black text-sm">
-                      {bn ? day.day_name_bn : day.day_name_en}
-                    </strong>
-                  </div>
-                  {day.fasting_window_display_bn && (
-                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 rounded-md">
-                      {bn ? day.fasting_window_display_bn : day.fasting_window_display_en}
-                    </span>
-                  )}
-                </div>
-
-                {/* Meals */}
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {day.meals.map((meal, mIdx) => (
-                    <div key={mIdx} className="p-3.5 space-y-2 bg-white dark:bg-slate-900/60">
-                      <div className="flex items-center justify-between text-xs border-b border-slate-100 dark:border-slate-800 pb-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
-                            {meal.target_time}
-                          </span>
-                          <strong className="text-slate-900 dark:text-white print:text-black font-semibold">
-                            {bn ? meal.title_bn : meal.title_en}
-                          </strong>
-                        </div>
-                      </div>
-
-                      {/* Items */}
-                      <div className="space-y-2">
-                        {meal.items.map((item, iIdx) => (
-                          <div key={iIdx} className="flex flex-col sm:flex-row sm:items-center justify-between p-2 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 text-xs gap-1.5">
-                            <div>
-                              <strong className="text-slate-900 dark:text-white print:text-black text-[13px]">
-                                {bn ? item.food_name_bn : item.food_name_en}
-                              </strong>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 print:text-slate-600 mt-0.5">
-                                {bn ? item.preparation_note_bn : item.preparation_note_en}
-                              </p>
-                              {item.approved_substitutes.length > 0 && (
-                                <p className="text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5">
-                                  {bn ? 'বিকল্প: ' : 'Alternative: '}
-                                  {item.approved_substitutes
-                                    .map((s: any) => {
-                                      const base = `${bn ? s.name_bn : s.name_en} (${bn ? s.portion_bn : s.portion_en})`;
-                                      const prep = bn ? s.prep_note_bn : s.prep_note_en;
-                                      const scope = bn ? s.replacement_scope_bn : s.replacement_scope_en;
-                                      return [base, prep, scope].filter(Boolean).join(' — ');
-                                    })
-                                    .join(', ')}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="text-left sm:text-right shrink-0">
-                              <span className="inline-block px-2.5 py-1 rounded-lg bg-emerald-100/80 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 print:bg-emerald-100 print:text-emerald-800 font-bold text-xs">
-                                {bn ? item.household_portion_bn : item.household_portion_en}
-                              </span>
-                              {(payload as any).r9_affordability_labels?.[item.food_name_en] && (
-                                <span className="ml-1 inline-block px-1.5 py-0.5 rounded bg-sky-100/80 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300 font-semibold text-[10px]">
-                                  {bn ? (payload as any).r9_affordability_labels[item.food_name_en].bn : (payload as any).r9_affordability_labels[item.food_name_en].en}
-                                </span>
-                              )}
-                              <span className="block text-[10px] text-slate-400 print:text-slate-500 mt-0.5 font-mono">
-                                {item.raw_serving_weight_g}g {bn ? 'কাঁচা ওজন' : 'raw wt'}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-        )}
-
         {/* Essential Hydration, Oil & Salt Rules (Rendered only when prescribed) */}
         {(() => {
           const isOilPrescribed = safety_instructions.cooking_oil_rules_en && safety_instructions.cooking_oil_rules_en !== 'Not individually prescribed';
@@ -1048,6 +862,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         )}
 
+        {(payload as any).r9_report_section_flags?.structured_diet_chart !== false && days.length > 0 && <HouseholdTable days={days} lang={language}/>}
         {/* R9.1-E Centralized Final Patient Prescription Package Overview & Fingerprint Stamp */}
         {finalPackage && (
           <div
@@ -1059,7 +874,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
                 <span>{bn ? 'সমন্বিত চূড়ান্ত প্রেসক্রিপশন প্যাকেজ' : 'Unified Final Patient Prescription Package'}</span>
               </span>
-              <span className="font-mono text-[10px] text-slate-500">
+              <span className="font-mono text-[10px] text-slate-500 no-print">
                 Fingerprint: {finalPackage.context_fingerprint} • v{finalPackage.artifact_versions.diet_plan_version || finalPackage.artifact_versions.flexible_prescription_version || 1}
               </span>
             </div>
@@ -1098,6 +913,7 @@ export const PatientDietReportView: React.FC<PatientDietReportViewProps> = ({
           </div>
         </div>
 
+        <OutputFooter clinicName={clinicName} contact={clinicContact}/>
       </div>
     </div>
   );

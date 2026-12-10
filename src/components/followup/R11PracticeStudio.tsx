@@ -13,7 +13,7 @@ export function R11PracticeStudio(){
  const actor=p.authState==='AUTHORIZED'?p.currentClinician:null;
  const visit=p.currentVisit;
  const scope:Scope={organization_id:actor?.organization_id||'',patient_id:p.patient.id,visit_id:visit?.visit_id||visit?.id||''};
- return <section data-testid="r11-practice-studio" className="space-y-5">
+ return <section data-testid="r11-practice-studio" className="ui04-team space-y-5">
   <header className="bg-card border border-border rounded-2xl p-5 space-y-2"><h2 className="text-lg font-bold">{bn?'ক্লিনিক্যাল প্র্যাকটিস ও টিম ওয়ার্কফ্লো (R11)':'Clinical Practice & Team Workflow (R11)'}</h2><p className="text-xs text-muted-foreground">{bn?'অপারেশনাল কাজের তালিকা, অনুমোদিত চেকলিস্ট ও ফলো-আপ ব্যবস্থাপনা। ক্লিনিক্যাল অনুমোদন নয়।':'Operational worklists, reviewed workflow checklists and follow-up management. Not clinical approval.'}</p></header>
   {!actorValid(actor)||!scopeValid(scope,actor)||!visit||visit.patient_id!==scope.patient_id||visit.status==='cancelled'?<div data-testid="r11-blocked" className="bg-card border border-border rounded-xl p-4 text-sm">{bn?'সক্রিয় অনুমোদিত ক্লিনিশিয়ান ও সঠিক রোগী-ভিজিট নির্বাচন প্রয়োজন।':'An active authorized clinician and matching non-cancelled patient visit are required.'}</div>:<ActorStudio key={JSON.stringify([actor.organization_id,actor.id,actor.role])} actor={actor} scope={scope}/>}
  </section>;

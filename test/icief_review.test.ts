@@ -1,0 +1,38 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {buildICIResponseReview,responseCutoff,retainHardStop,responseNeedsReassessment,responseSignature,archiveDisplacedExposures} from '../src/engine/p2/iciAdaptiveResponse';
+import {benchmarkDiagnostics} from './clinical-benchmark/iciFDiagnostics';
+import {runBank,type Result} from './clinical-benchmark/runnerCore';
+const p='synthetic',v='visit-2',asOf='2026-12-10';
+const e=(id:string,date:string,extra:Record<string,unknown>={})=>({exposure_id:id,patient_id:p,visit_id:v,period_end:date,source:'patient_reported',recorded_at:date+'T00:00:00Z',...extra});
+const o=(id:string,date:string,extra:Record<string,unknown>={})=>({observation_id:id,patient_id:p,visit_id:id,observation_date:date,metric_key:'weight_kg',unit:'kg',value_numeric:60,source:'clinician_measured',verification_status:'verified',...extra});
+const rec=(extra:Record<string,unknown>)=>({schema_version:1,patient_id:p,observations:[],exposures:[],...extra});
+const review=(extra:Record<string,unknown>)=>buildICIResponseReview(rec(extra),p,v,asOf);
+test('explicit active cutoff includes observations after visit start',()=>assert.equal(buildICIResponseReview(rec({exposures:[e('e',asOf)]}),p,v,responseCutoff('2026-12-01',asOf)).status,'available'));
+test('historical calls do not include later observations',()=>assert.equal(buildICIResponseReview(rec({exposures:[e('e',asOf)]}),p,v,responseCutoff('2026-12-01',undefined)).status,'missing'));
+test('invalid or earlier explicit cutoff rejected',()=>{assert.equal(responseCutoff('2026-12-01','2026-11-30'),'');assert.equal(responseCutoff('2026-12-01','2026-02-30'),'');});
+test('malformed date suffix does not pass',()=>assert.equal(review({exposures:[e('e','2026-12-01oops')]}).status,'missing'));
+test('review cannot downgrade hard stop',()=>assert.equal(retainHardStop('HARD_STOP',true),'HARD_STOP'));
+test('review can elevate safe but cannot remove existing review',()=>{assert.equal(retainHardStop('SAFE',true),'CLINICAL_REVIEW_REQUIRED');assert.equal(retainHardStop('CLINICAL_REVIEW_REQUIRED',false),'CLINICAL_REVIEW_REQUIRED');});
+test('older adverse event not erased by latest blank report',()=>{const r=review({exposures:[e('a','2026-12-01',{adverse_effects_reported:['reported nausea']}),e('b','2026-12-09')]});assert.equal(r.exposure?.adverse.length,0);assert.equal(r.historicalAdverse?.length,1);assert.ok(responseNeedsReassessment(r));});
+test('older adherence change invalidates projection signature',()=>{const a=e('a','2026-12-01',{diet_adherence_pct:0}),b=e('b','2026-12-09');assert.notEqual(responseSignature(review({exposures:[a,b]})),responseSignature(review({exposures:[{...a,diet_adherence_pct:90},b]})));});
+test('historical unknown adherence and zero are distinct',()=>{const r=review({exposures:[e('a','2026-12-01',{meal_completion_pct:0}),e('b','2026-12-09')]});assert.equal(r.exposureHistory?.[0].mealCompletion,null);assert.equal(r.exposureHistory?.[1].mealCompletion,0);});
+test('unit mismatch appears in review, not numeric trend',()=>{const r=review({observations:[o('a','2026-12-01'),o('b','2026-12-09',{unit:'lb'})]});assert.equal(r.trends.length,0);assert.ok(r.comparisonIssues?.length);});
+test('same-day conflict becomes visible',()=>{const r=review({observations:[o('a','2026-12-01'),o('b','2026-12-09'),o('c','2026-12-09',{value_numeric:61})]});assert.equal(r.trends.length,0);assert.ok(r.comparisonIssues?.some(x=>x.includes('same-day')));});
+test('reordered equal observations produce stable trend source IDs',()=>{const a=[o('a','2026-12-01'),o('b','2026-12-01'),o('c','2026-12-09')];assert.equal(responseSignature(review({observations:a})),responseSignature(review({observations:[...a].reverse()})));});
+test('disputed result explicitly flagged',()=>assert.ok(review({observations:[o('a','2026-12-01',{verification_status:'disputed'})]}).comparisonIssues?.length));
+const row=(id:string,status:Result['status'],elapsed_ms?:number):Result=>({case_id:id,group:'test',coverage:'synthetic',status,elapsed_ms});
+test('benchmark groups and failed/pending case IDs accurate',()=>{const d=benchmarkDiagnostics([row('a','PROBE_PASS',10),row('b','PROBE_FAIL',20),row('c','PENDING_FIXTURE')]);assert.deepEqual(d.groups.test,{total:3,passed:1,failed:1,pending:1});assert.deepEqual(d.failed_case_ids,['b']);assert.deepEqual(d.pending_case_ids,['c']);assert.equal(d.clinical_release,'NO_GO');});
+test('p95 and timings only include executed finite measurements',()=>{const d=benchmarkDiagnostics([row('a','PROBE_PASS',1),row('b','PROBE_FAIL',100),row('c','PENDING_FIXTURE',1000),row('d','PROBE_PASS',NaN)]);assert.equal(d.performance.timed,2);assert.equal(d.performance.p95_ms,100);});
+test('no execution means unavailable latency, not zero',()=>assert.equal(benchmarkDiagnostics([row('x','PENDING_FIXTURE')]).performance.p95_ms,null));
+test('runner times success and failure and preserves pending',async()=>{const cases=['a','b','c'].map(case_id=>({case_id,group:'g',clinical_context:'x',scenario_modifier:'x',expected_safety_invariant:'x',independent_clinician_review:'pending'}));const r=await runBank(cases,{a:{coverage:'a',run:()=>{}},b:{coverage:'b',run:()=>{throw Error('expected');}}});assert.ok((r[0].elapsed_ms??-1)>=0);assert.ok((r[1].elapsed_ms??-1)>=0);assert.equal(r[2].elapsed_ms,undefined);});
+
+test('displaced same-visit exposure archived without replacing current semantics',()=>{const a=e('old','2026-12-01',{adverse_effects_reported:['reported nausea']}),b=e('new','2026-12-09');const archive=archiveDisplacedExposures(p,[a],[],[b]);assert.deepEqual(archive,[a]);const r=review({exposures:[b],ici_archived_exposures:archive});assert.equal(r.exposure?.id,'new');assert.equal(r.historicalAdverse?.length,1);});
+test('reject foreign archived exposure and reuse of archived revision',()=>{const a=e('old','2026-12-01');assert.throws(()=>archiveDisplacedExposures(p,[],[{...a,patient_id:'other'}],[]));assert.throws(()=>archiveDisplacedExposures(p,[],[a],[a]));});
+test('reject same exposure ID with changed content',()=>{const a=e('old','2026-12-01');const changed={...a,diet_adherence_pct:50};assert.throws(()=>archiveDisplacedExposures(p,[a],[],[changed]));});
+
+test('archive cannot displace an active exposure even with a later date',()=>{const old=e('old','2026-12-09'),active=e('new','2026-12-08');const r=review({exposures:[active],ici_archived_exposures:[old]});assert.equal(r.exposure?.id,'new');assert.equal(r.exposureHistory?.length,2);});
+test('archive only stays available as history but has no current exposure',()=>{const r=review({ici_archived_exposures:[e('old','2026-12-01')]});assert.equal(r.status,'available');assert.equal(r.exposure,undefined);});
+const foodRow={id:'food',patientId:p,visitId:v,foodId:'oats',foodLabel:'Oats',date:asOf,preparation:'Porridge',symptom:'Bloating',outcome:'worse',note:'',source:'patient_reported'};
+test('duplicate food response requires recovery',()=>assert.equal(review({ici_food_responses:[foodRow,foodRow]}).status,'invalid'));
+test('foreign food response requires recovery',()=>assert.equal(review({ici_food_responses:[{...foodRow,patientId:'another'}]}).status,'invalid'));
+test('valid future food response is not current evidence',()=>assert.equal(review({ici_food_responses:[{...foodRow,date:'2026-12-11'}]}).status,'missing'));

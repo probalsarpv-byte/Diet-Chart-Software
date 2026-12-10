@@ -1,3 +1,4 @@
+import { reconcileFluidCeilings } from './clinicalCorrection/ca0203Safety';
 /**
  * SHUDDHO Clinical Nutrition Planning Engine
  * Deterministic 7-Day Personalized Nutrition Plan Generator (Phase P3)
@@ -33,6 +34,8 @@ import {
   selectSafeMealCandidate 
 } from './mealScaler';
 import { P3NutritionPlanningContext } from './p2/types';
+import {currentDraftReview,channelNotes,rankGreenDraftCandidates} from './p2/iciPrescriptionReview';
+import {currentICIResponse,preferPreviouslyTolerated,pendingFoodReviewIds,responseSignature,macroTargetReview,responseNeedsReassessment,retainHardStop} from './p2/iciAdaptiveResponse';
 import { validateInterventionPlan } from '../clinical-safety/interventionValidation';
 import { evaluateFastingEligibility } from '../clinical-safety/fastingSafetyEngine';
 import { evaluateMealScheduleTiming, parseTimeString } from '../clinical-safety/mealTimingEngine';
@@ -662,7 +665,17 @@ export function generateMealsForDay(
   const templateIndex = (dayNumber - 1) % DAY_ROTATION_TEMPLATES.length;
   const tmpl = DAY_ROTATION_TEMPLATES[templateIndex];
 
-  const { green: greenFoods, yellow: yellowFoods, red: redFoods } = trafficLightResult;
+  const { green: eligibleGreenFoods, yellow: yellowFoods, red: redFoods } = trafficLightResult;
+  const iciReview=currentDraftReview(p3Context?.iciDraftReview,patient.id,patient.current_visit_id);
+  const greenFoods=rankGreenDraftCandidates(eligibleGreenFoods,p3Context?.clinicalAssessmentApproved&&!p3Context.analysisInvalidatedAt?iciReview:undefined);
+  // Historical reported tolerance is a soft, exact-ID preference within the same safety tier.
+  // Never override locked items, prescribed exclusions or the original eligibility algorithm.
+  const iciResponse=currentICIResponse(p3Context?.iciResponseReview,patient.id,patient.current_visit_id);
+  const previousSymptomIds=iciResponse?.deprioritizeFoodIds||[];
+  const selectICIMealCandidate=(...args:Parameters<typeof selectSafeMealCandidate>):ReturnType<typeof selectSafeMealCandidate>=>{
+    const original=selectSafeMealCandidate(...args);
+    return preferPreviouslyTolerated(original,previousSymptomIds,()=>selectSafeMealCandidate(args[0],args[1],args[2],args[3],args[4].filter(f=>!previousSymptomIds.includes(f.id)),args[5].filter(f=>!previousSymptomIds.includes(f.id)),args[6],args[7]));
+  };
   const greenIds = new Set(greenFoods.map(f => f.id));
   const yellowIds = new Set(yellowFoods.map(f => f.id));
   const redIds = new Set(redFoods.map(f => f.id));
@@ -927,7 +940,7 @@ export function generateMealsForDay(
     () => {
       const errors: MealSlotConstraintError[] = [];
       const items: DietChartMealItem[] = [];
-      const veg = selectSafeMealCandidate(
+      const veg = selectICIMealCandidate(
         'Morning Hydration Vegetable',
         'vegetable',
         tmpl.morningVeg,
@@ -953,7 +966,7 @@ export function generateMealsForDay(
       const items: DietChartMealItem[] = [];
 
       // Protein
-      const proteinCand = selectSafeMealCandidate(
+      const proteinCand = selectICIMealCandidate(
         'Breakfast Protein',
         'protein',
         tmpl.breakfastProtein,
@@ -971,7 +984,7 @@ export function generateMealsForDay(
       }
 
       // Vegetable (scale down slightly on tight clinician low-CHO targets so grain anchor can fit accurately)
-      const vegCand = selectSafeMealCandidate(
+      const vegCand = selectICIMealCandidate(
         'Breakfast Vegetable',
         'vegetable',
         tmpl.breakfastVeg,
@@ -986,7 +999,7 @@ export function generateMealsForDay(
 
       // Healthy Cooking Fat / Ghee (prefers fat_oil group; Cow Ghee carries fat_oil primary + dairy secondary)
       const preferredOilKw = getPreferredCookingFatKeywords(patient);
-      const fatCand = selectSafeMealCandidate(
+      const fatCand = selectICIMealCandidate(
         'Breakfast Healthy Fat',
         'fat_oil',
         preferredOilKw,
@@ -996,7 +1009,7 @@ export function generateMealsForDay(
       if (fatCand.food) {
         items.push(createPlanMealItem(fatCand.food, breakfastOilG, allFoods, greenIds, redIds, yellowIds, fatCand.trafficStatus || 'GREEN'));
       } else {
-        const altFat = selectSafeMealCandidate(
+        const altFat = selectICIMealCandidate(
           'Breakfast Healthy Fat',
           'dairy',
           ['ghee', 'butter', 'ঘি'],
@@ -1010,7 +1023,7 @@ export function generateMealsForDay(
       }
 
       // Grain (scaled dynamically against remaining carb budget for breakfastCarbG)
-      const grainCand = selectSafeMealCandidate(
+      const grainCand = selectICIMealCandidate(
         'Breakfast Grain',
         'grain',
         tmpl.breakfastGrain,
@@ -1053,7 +1066,7 @@ export function generateMealsForDay(
       const items: DietChartMealItem[] = [];
 
       // Protein
-      const proteinCand = selectSafeMealCandidate(
+      const proteinCand = selectICIMealCandidate(
         'Lunch Therapeutic Protein',
         'protein',
         tmpl.lunchProtein,
@@ -1068,7 +1081,7 @@ export function generateMealsForDay(
       }
 
       // Vegetable
-      const vegCand = selectSafeMealCandidate(
+      const vegCand = selectICIMealCandidate(
         'Lunch Fiber & Greens',
         'vegetable',
         tmpl.lunchVeg,
@@ -1082,7 +1095,7 @@ export function generateMealsForDay(
       }
 
       // Cooking Oil
-      const oilCand = selectSafeMealCandidate(
+      const oilCand = selectICIMealCandidate(
         'Lunch Cooking Oil',
         'fat_oil',
         getPreferredCookingFatKeywords(patient),
@@ -1096,7 +1109,7 @@ export function generateMealsForDay(
       }
 
       // Grain (scaled dynamically against remaining carb budget for lunchCarbG)
-      const grainCand = selectSafeMealCandidate(
+      const grainCand = selectICIMealCandidate(
         'Lunch Complex Carbohydrate',
         'grain',
         tmpl.lunchGrain,
@@ -1134,7 +1147,7 @@ export function generateMealsForDay(
       const errors: MealSlotConstraintError[] = [];
       const items: DietChartMealItem[] = [];
 
-      const seedCand = selectSafeMealCandidate(
+      const seedCand = selectICIMealCandidate(
         'Evening Therapeutic Seed/Nut',
         'seed_nut',
         tmpl.eveningSeed,
@@ -1149,7 +1162,7 @@ export function generateMealsForDay(
 
       // When insulin / prescriber target allocates substantive carbohydrate to snack (>=15g), add safe carb-bearing snack item
       if (snackCarbG >= 15) {
-        const snackFruitCand = selectSafeMealCandidate(
+        const snackFruitCand = selectICIMealCandidate(
           'Evening Therapeutic Carbohydrate Snack',
           'fruit',
           ['guava', 'apple', 'পেয়ারা', 'আপেল', 'papaya'],
@@ -1157,7 +1170,7 @@ export function generateMealsForDay(
         );
         const snackGrainCand = snackFruitCand.food
           ? snackFruitCand
-          : selectSafeMealCandidate(
+          : selectICIMealCandidate(
               'Evening Complex Carbohydrate Snack',
               'grain',
               ['oats', 'ruti', 'whole', 'লাল আটা'],
@@ -1195,7 +1208,7 @@ export function generateMealsForDay(
       const items: DietChartMealItem[] = [];
 
       // Protein
-      const proteinCand = selectSafeMealCandidate(
+      const proteinCand = selectICIMealCandidate(
         'Dinner Lean Protein',
         'protein',
         tmpl.dinnerProtein,
@@ -1210,7 +1223,7 @@ export function generateMealsForDay(
       }
 
       // Vegetable
-      const vegCand = selectSafeMealCandidate(
+      const vegCand = selectICIMealCandidate(
         'Dinner Easy-Digesting Vegetable',
         'vegetable',
         tmpl.dinnerVeg,
@@ -1224,7 +1237,7 @@ export function generateMealsForDay(
       }
 
       // Cooking Fat
-      const oilCand = selectSafeMealCandidate(
+      const oilCand = selectICIMealCandidate(
         'Dinner Cooking Fat',
         'fat_oil',
         getPreferredCookingFatKeywords(patient),
@@ -1239,7 +1252,7 @@ export function generateMealsForDay(
 
       // Grain (ensure dinner satisfies authoritative meal CHO target when >= 12g, e.g., bolus/premix/clinician targets)
       if (dinnerCarbG >= 12) {
-        const dinnerGrainCand = selectSafeMealCandidate(
+        const dinnerGrainCand = selectICIMealCandidate(
           'Dinner Complex Carbohydrate',
           'grain',
           tmpl.breakfastGrain,
@@ -1848,6 +1861,9 @@ export function generateWeeklyDietPlan(
   existingPlan?: WeeklyDietPlan | null,
   options?: { preserveLocks?: boolean; forceRegenerate?: boolean; intendedStartDate?: string }
 ): WeeklyDietPlan {
+  // A foreign handoff must not leak prescriptions or recommendations into a different patient's diet.
+  if(p3Context&&(p3Context.patientId!==patient.id||(patient.current_visit_id&&p3Context.visitId!==patient.current_visit_id)))throw new Error('P2/P3 clinical context belongs to a different patient or visit. Re-run assessment.');
+  if(existingPlan&&(existingPlan.patient_id!==patient.id||(patient.current_visit_id&&existingPlan.visit_id!==patient.current_visit_id)))throw new Error('Existing diet plan belongs to a different patient or visit.');
   const preserveLocks = options?.preserveLocks ?? true;
   const visitId = patient.current_visit_id || `vis_${patient.id}_initial`;
   const planId = existingPlan?.plan_id || `plan_${patient.id}_${visitId}_v1`;
@@ -1906,6 +1922,14 @@ export function generateWeeklyDietPlan(
   // Evaluate overall weekly safety status
   let overallSafety: 'SAFE' | 'CLINICAL_REVIEW_REQUIRED' | 'HARD_STOP' = 'SAFE';
   const unresolvedHardStops: string[] = [];
+  const iciReview=currentDraftReview(p3Context?.iciDraftReview,patient.id,patient.current_visit_id);
+  const iciResponse=currentICIResponse(p3Context?.iciResponseReview,patient.id,patient.current_visit_id);
+  const repeatedFoodIds=pendingFoodReviewIds(days.flatMap(d=>d.meals.flatMap(m=>m.items.map(i=>i.food_id))),iciResponse);
+  const macroReview=macroTargetReview(targetMacros);
+  if(iciResponse?.status==='invalid'){overallSafety='HARD_STOP';unresolvedHardStops.push('ICI: longitudinal record needs scope/integrity review.');}
+  else overallSafety=retainHardStop(overallSafety,Boolean(responseNeedsReassessment(iciResponse)||repeatedFoodIds.length||macroReview));
+  if(iciReview?.blocked){overallSafety='HARD_STOP';unresolvedHardStops.push(...iciReview.blockingReasons.map(x=>'ICI clinical review: '+x));}
+  else if(iciReview?.actions.some(a=>a.safetyReview||a.conflicting)&&overallSafety!=='HARD_STOP')overallSafety='CLINICAL_REVIEW_REQUIRED';
 
   // Check feeding route contraindications
   const isFeedingRouteContraindicated = 
@@ -1982,7 +2006,10 @@ export function generateWeeklyDietPlan(
     confirmedAllergies: p3Context.confirmedAllergies || [],
     feedingRoute: p3Context.feedingRoute?.route || patient.feeding_status?.route || 'oral_standard',
     prescriptions: p3Context.prescriptions || {},
-    targetsDerivedFrom: p3Context.clinicalAssessmentApproved ? 'Authoritative Approved P2 Assessment' : 'Draft P2 Assessment / Anthropometrics'
+    targetsDerivedFrom: p3Context.clinicalAssessmentApproved ? 'Authoritative Approved P2 Assessment' : 'Draft P2 Assessment / Anthropometrics',
+    iciDraftReview: iciReview,
+    iciResponseReview: iciResponse,
+    iciDietReviewNotes: [...new Set([...channelNotes(iciReview,'diet'),...channelNotes(iciReview,'food_alternatives'),...(iciResponse?.reviewReasons||[]),...(macroReview?[macroReview]:[]),...(repeatedFoodIds.length?['Prior reported food-associated symptoms still present in plan: '+repeatedFoodIds.join(', ')+'; review portions/preparation or select eligible alternatives.']:[])])]
   } : undefined;
 
   const timestamp = new Date().toISOString();
@@ -2015,6 +2042,7 @@ export function generateWeeklyDietPlan(
     p2_handoff_summary: p2HandoffSummary
   };
 
+  if(existingPlan&&(existingPlan.status==='approved'||existingPlan.is_approved)&&((iciReview&&(iciReview.blocked||JSON.stringify(existingPlan.p2_handoff_summary?.iciDraftReview)!==JSON.stringify(iciReview)))||responseSignature(existingPlan.p2_handoff_summary?.iciResponseReview)!==responseSignature(iciResponse)))return invalidateWeeklyPlanApproval(rawPlan,'ICI draft clinical/longitudinal context changed; review required');
   if (existingPlan && (existingPlan.status === 'approved' || existingPlan.is_approved) && options?.forceRegenerate) {
     return invalidateWeeklyPlanApproval(rawPlan, 'Regenerated full 7-day plan');
   }
@@ -2493,31 +2521,17 @@ export function evaluateWeeklyPlanClinicalSafety(
       dayNotes.push(`Day ${day.day_number}: SGLT2i active with <=14h supervised window — confirm clinician supervision, hydration, and ketone monitoring prior to approval.`);
     }
 
-    // Dietary Fluid Ceiling Accounting against active fluid restriction (CKD/CHF/Ascites)
-    const fluidCeilingMl =
-      effectiveR5Contract?.nutrient_constraints?.fluid_ml_max ||
-      mergedPatient.fluid_prescription?.total_fluid_limit_ml ||
-      (mergedPatient.clinical_safety?.fluid_restriction?.is_restricted ? mergedPatient.clinical_safety.fluid_restriction.limit_ml : undefined);
-    if (typeof fluidCeilingMl === 'number' && fluidCeilingMl > 0) {
-      const dietaryFluidMl = Math.round(
-        (day.meals || []).flatMap(m => m.items || []).reduce((sum, it) => {
-          const cat = (it.category || '').toLowerCase();
-          const nm = `${it.food_name_en || ''} ${it.food_name_bn || ''}`.toLowerCase();
-          const isFluidFood =
-            (cat === 'beverage' ||
-              ['milk', 'buttermilk', 'coconut water', 'broth', 'soup', 'juice', 'lassi', 'yogurt drink', 'দুধ', 'পানি', 'ডাবের', 'স্যুপ'].some(k => nm.includes(k))) &&
-            !nm.includes('powder') &&
-            !nm.includes('গুঁড়া');
-          return isFluidFood ? sum + (it.raw_weight_g || 0) : sum;
-        }, 0)
-      );
-      if (dietaryFluidMl > fluidCeilingMl) {
-        const msg = `Day ${day.day_number} HARD STOP: Dietary liquid foods alone (${dietaryFluidMl} mL) exceed prescribed daily fluid ceiling (${fluidCeilingMl} mL/day).`;
-        dayNotes.push(msg);
-        if (!unresolvedHardStops.includes(msg)) {
-          unresolvedHardStops.push(msg);
-        }
-      }
+    // No measured day-scoped total-fluid ledger is available in this schema.
+    // Never infer fluid volume from raw food weight or a food name.
+    const fluid = reconcileFluidCeilings([
+      effectiveR5Contract?.nutrient_constraints?.fluid_ml_max,
+      mergedPatient.fluid_prescription?.total_fluid_limit_ml,
+      mergedPatient.clinical_safety?.fluid_restriction?.is_restricted ? mergedPatient.clinical_safety.fluid_restriction.limit_ml : undefined
+    ], Boolean(mergedPatient.clinical_safety?.fluid_restriction?.is_restricted));
+    if (fluid.active) {
+      const msg = `Day ${day.day_number}: Restricted total fluid exposure unverified; measured day-specific fluid ledger and prescriber reconciliation required.`;
+      dayNotes.push(msg);
+      if (!unresolvedHardStops.includes(msg)) unresolvedHardStops.push(msg);
     }
 
     let dayDecision: 'SAFE' | 'CLINICAL_REVIEW_REQUIRED' | 'HARD_STOP' = 'SAFE';
@@ -2538,6 +2552,20 @@ export function evaluateWeeklyPlanClinicalSafety(
     });
   }
 
+  const liveICI=currentDraftReview(p3Context?.iciDraftReview,patient.id,patient.current_visit_id);
+  if(p3Context&&(p3Context.patientId!==patient.id||(patient.current_visit_id&&p3Context.visitId!==patient.current_visit_id))){overallDecision='HARD_STOP';unresolvedHardStops.push('Foreign P2/P3 context: reconcile patient and visit before approval.');}
+  if(liveICI?.blocked){overallDecision='HARD_STOP';unresolvedHardStops.push(...liveICI.blockingReasons.map(x=>'ICI clinical review: '+x));}
+  else if(liveICI?.actions.some(a=>a.safetyReview||a.conflicting)&&overallDecision!=='HARD_STOP'){overallDecision='CLINICAL_REVIEW_REQUIRED';reasons.push('ICI: cross-domain safety or conflicting evidence needs clinician review.');}
+  const liveResponse=currentICIResponse(p3Context?.iciResponseReview,patient.id,patient.current_visit_id);
+  const planResponse=weeklyPlan.p2_handoff_summary?.iciResponseReview;
+  if(liveResponse?.status==='invalid'||(p3Context?.analysisInvalidatedAt)||(liveResponse?.status==='available'||planResponse?.status==='available')&&responseSignature(planResponse)!==responseSignature(liveResponse)){
+    overallDecision='HARD_STOP';unresolvedHardStops.push('ICI: updated or invalid response evidence requires reassessment and regenerated draft before approval.');
+  }
+  const repeatIds=pendingFoodReviewIds(weeklyPlan.days.flatMap(d=>d.meals.flatMap(m=>m.items.map(i=>i.food_id))),liveResponse);
+  const targetReview=macroTargetReview(weeklyPlan.target_macros);
+  if(overallDecision!=='HARD_STOP'&&(responseNeedsReassessment(liveResponse)||repeatIds.length||targetReview)){
+    overallDecision='CLINICAL_REVIEW_REQUIRED';reasons.push(...(liveResponse?.reviewReasons||[]),...(targetReview?[targetReview]:[]),...(repeatIds.length?['Review previously reported food-associated symptoms for: '+repeatIds.join(', ')]:[]));
+  }
   const isEligible = overallDecision !== 'HARD_STOP' && unresolvedHardStops.length === 0;
 
   return {

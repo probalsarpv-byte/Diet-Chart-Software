@@ -3,6 +3,7 @@
 // generates ClinicalHypothesis[] deterministically.
 
 import { PatientProfile } from '../../types';
+import {reviewRuleEvidence,matchesEvidenceTag,evidenceUsable,capAggregateEvidence,alternativeReview,confounderReview,unique} from './iciEvidenceReview';
 import {
   ClinicalObservation,
   ClinicalRule,
@@ -295,8 +296,11 @@ function getPatientPopulations(patient: PatientProfile): PopulationApplicability
   if (patient.population_group === 'lactation') pops.push('lactation');
   if (patient.population_group === 'pediatric') pops.push('pediatric');
   if (patient.population_group === 'geriatric') pops.push('geriatric');
-  if (patient.population_group === 'adult_standard') pops.push('adult');
-  if (patient.age < 18) pops.push('adolescent');
+  const ageKnown=!patient.is_age_unentered&&Number.isFinite(patient.age)&&patient.age>=0;
+  if(ageKnown&&patient.age>=18&&patient.age<65&&patient.population_group==='adult_standard'&&!patient.is_population_unentered)pops.push('adult');
+  if(ageKnown&&patient.age>=12&&patient.age<18)pops.push('adolescent');
+  if(ageKnown&&patient.age<12&&!pops.includes('pediatric'))pops.push('pediatric');
+  if(ageKnown&&patient.age>=65&&!pops.includes('geriatric'))pops.push('geriatric');
   const isRenalPathway = Boolean(patient.clinical_pathways?.includes('renal'));
   const confirmedConditions: string[] = (patient as any).confirmed_conditions || [];
   const hasConfirmedCkd = confirmedConditions.some((c: string) => /^(ckd|chronic_kidney|end_stage_renal|renal_failure)$/i.test(c.trim()));
@@ -321,89 +325,6 @@ function populationSafetyBlocked(rule: ClinicalRule, patientPops: PopulationAppl
   return rule.safetyExclusions.some((excl) => patientPops.includes(excl as PopulationApplicability));
 }
 
-// ─── Evidence evaluation ──────────────────────────────────────────
-function evaluateEvidence(
-  rule: ClinicalRule,
-  obsTags: Set<string>,
-): {
-  matched: boolean;
-  supportingTags: string[];
-  contradictoryTags: string[];
-  level: EvidenceSupportLevel;
-} {
-  // Check inclusion criteria (at least one must match)
-  const inclusionMatch = rule.inclusionCriteria.some((tag) => obsTags.has(tag));
-  if (!inclusionMatch) {
-    return { matched: false, supportingTags: [], contradictoryTags: [], level: 'insufficient' };
-  }
-
-  // Check exclusion criteria (any match = rule does not apply)
-  const exclusionHit = rule.exclusionCriteria.some((tag) => obsTags.has(tag));
-  if (exclusionHit) {
-    return { matched: false, supportingTags: [], contradictoryTags: [], level: 'not_applicable' };
-  }
-
-  const supportingTags: string[] = [];
-  const contradictoryTags: string[] = [];
-
-  // Count required observations matched
-  let reqMatched = 0;
-  for (const req of rule.requiredObservations) {
-    if (obsTags.has(req) || obsTags.has(req.replace(/^obs_/, '')) || obsTags.has(`obs_${req}`)) {
-      reqMatched++;
-      supportingTags.push(req);
-    }
-  }
-
-  // Count optional observations matched
-  let optMatched = 0;
-  for (const opt of rule.optionalObservations) {
-    if (obsTags.has(opt) || obsTags.has(opt.replace(/^obs_/, '')) || obsTags.has(`obs_${opt}`)) {
-      optMatched++;
-      supportingTags.push(opt);
-    }
-  }
-
-  // Check contradictory findings
-  for (const contra of rule.contradictoryFindings) {
-    if (obsTags.has(contra) || obsTags.has(contra.replace(/^obs_/, '')) || obsTags.has(`obs_${contra}`)) {
-      contradictoryTags.push(contra);
-    }
-  }
-
-  if (rule.cluster === 'gastrointestinal' && (obsTags.has('normal_colonoscopy') || obsTags.has('obs_normal_colonoscopy'))) {
-    if (!contradictoryTags.includes('normal_colonoscopy') && !contradictoryTags.includes('obs_normal_colonoscopy')) {
-      contradictoryTags.push('normal_colonoscopy');
-    }
-  }
-
-  if (contradictoryTags.length > 0 && reqMatched === 0) {
-    return { matched: false, supportingTags, contradictoryTags, level: 'limited' };
-  }
-
-  // Determine evidence support level
-  const totalRequired = rule.requiredObservations.length;
-  const totalOptional = rule.optionalObservations.length;
-
-  let level: EvidenceSupportLevel;
-  const reqRatio = totalRequired > 0 ? reqMatched / totalRequired : 1;
-  const hasContradictions = contradictoryTags.length > 0;
-
-  if (reqRatio >= 1 && optMatched >= 1 && !hasContradictions) {
-    level = 'sufficient';
-  } else if ((reqRatio >= 0.5 || reqMatched >= 1 || optMatched >= 2) && !hasContradictions) {
-    level = 'some';
-  } else if (hasContradictions) {
-    level = 'limited';
-  } else if (reqMatched === 0 && optMatched === 0) {
-    level = 'insufficient';
-  } else {
-    level = 'some';
-  }
-
-  return { matched: reqMatched > 0 || inclusionMatch, supportingTags, contradictoryTags, level };
-}
-
 // ─── Main hypothesis generator ────────────────────────────────────
 export function generateHypotheses(
   observations: ClinicalObservation[],
@@ -412,14 +333,7 @@ export function generateHypotheses(
 ): ClinicalHypothesis[] {
   const patientPops = getPatientPopulations(patient);
 
-  // Build flat tag set from all observations
-  const obsTags = new Set<string>();
-  for (const obs of observations) {
-    for (const tag of obs.tags ?? []) {
-      obsTags.add(tag);
-    }
-    obsTags.add(obs.id);
-  }
+  const usable=observations.filter(o=>o.patientId===patient.id&&(!patient.current_visit_id||o.visitId===patient.current_visit_id)&&evidenceUsable(o));
 
   // Accumulate per-hypothesis data across rules
   const hypothesisMap = new Map<
@@ -429,6 +343,9 @@ export function generateHypotheses(
       contradictoryObs: Set<string>;
       triggeringRules: string[];
       evidenceLevels: EvidenceSupportLevel[];
+      requiredMissing: Set<string>;
+      optionalMissing: Set<string>;
+      evidenceTags: Set<string>;
       cluster: HypothesisCluster;
       domains: Set<FunctionalDomain>;
       pops: Set<PopulationApplicability>;
@@ -440,7 +357,8 @@ export function generateHypotheses(
     if (!populationAllowed(rule, patientPops)) continue;
     if (populationSafetyBlocked(rule, patientPops)) continue;
 
-    const { matched, supportingTags, contradictoryTags, level } = evaluateEvidence(rule, obsTags);
+    const review = reviewRuleEvidence(rule, usable);
+    const { matched, supportingTags, contradictoryTags, level } = review;
     if (!matched) continue;
 
     const hid = rule.targetHypothesis;
@@ -450,6 +368,9 @@ export function generateHypotheses(
         contradictoryObs: new Set(),
         triggeringRules: [],
         evidenceLevels: [],
+        requiredMissing: new Set(),
+        optionalMissing: new Set(),
+        evidenceTags: new Set(),
         cluster: rule.cluster,
         domains: new Set(),
         pops: new Set(),
@@ -457,22 +378,26 @@ export function generateHypotheses(
     }
 
     const entry = hypothesisMap.get(hid)!;
+    review.missingRequired.forEach(x=>entry.requiredMissing.add(x));
+    review.missingOptional.forEach(x=>entry.optionalMissing.add(x));
+    supportingTags.forEach(x=>entry.evidenceTags.add(x));
     for (const tag of supportingTags) {
       // Map tags back to observation IDs
-      for (const obs of observations) {
-        if (obs.tags?.includes(tag) || obs.id === tag) {
+      for (const obs of usable) {
+        if (matchesEvidenceTag(obs, tag)) {
           entry.supportingObs.add(obs.id);
           for (const d of obs.associatedDomains) entry.domains.add(d);
         }
       }
     }
     for (const tag of contradictoryTags) {
-      for (const obs of observations) {
-        if (obs.tags?.includes(tag) || obs.id === tag) {
+      for (const obs of usable) {
+        if (matchesEvidenceTag(obs, tag)) {
           entry.contradictoryObs.add(obs.id);
         }
       }
     }
+    review.contradictoryIds.forEach(id=>entry.contradictoryObs.add(id));
     entry.triggeringRules.push(rule.ruleId);
     entry.evidenceLevels.push(level);
     for (const p of rule.applicablePopulations) entry.pops.add(p);
@@ -497,13 +422,10 @@ export function generateHypotheses(
       return evidencePriority[curr] > evidencePriority[best] ? curr : best;
     }, 'insufficient');
 
-    // Collect missing evidence
-    const missingEvidence: string[] = [];
-    const supportedTagsSet = new Set<string>();
-    Array.from(entry.supportingObs).forEach((obsId) => {
-      const obs = observations.find((o) => o.id === obsId);
-      if (obs) for (const t of obs.tags ?? []) supportedTagsSet.add(t);
-    });
+    const supports=usable.filter(o=>entry.supportingObs.has(o.id));
+    const requiredMissing=Array.from(entry.requiredMissing);
+    const missingEvidence=unique([...requiredMissing.map(t=>`Required observation: ${t}`),...Array.from(entry.optionalMissing).map(t=>`Additional context (if relevant): ${t}`)]);
+    const qualifiedLevel=capAggregateEvidence(bestLevel,Array.from(entry.contradictoryObs),supports,requiredMissing,Array.from(entry.evidenceTags));
 
     hypotheses.push({
       id: hid,
@@ -516,11 +438,11 @@ export function generateHypotheses(
       supportingObservationIds: Array.from(entry.supportingObs),
       contradictoryObservationIds: Array.from(entry.contradictoryObs),
       missingEvidence,
-      alternativeExplanations: [],
-      confounders: [],
+      alternativeExplanations: alternativeReview(hid),
+      confounders: confounderReview(supports,Array.from(entry.contradictoryObs),requiredMissing),
       potentialNutritionTargets: meta.potentialNutritionTargets,
       requiredInvestigations: meta.requiredInvestigations,
-      evidenceSupportLevel: bestLevel,
+      evidenceSupportLevel: qualifiedLevel,
       triggeringRuleIds: entry.triggeringRules,
       applicablePopulations: Array.from(entry.pops),
       clinicianDecision: 'pending',

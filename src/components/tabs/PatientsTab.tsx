@@ -65,7 +65,7 @@ export const PatientsTab: React.FC = () => {
       const matchSearch =
         rec.patient.name.toLowerCase().includes(q) ||
         rec.patient.id.toLowerCase().includes(q) ||
-        rec.patient.phone.toLowerCase().includes(q);
+        (rec.patient.phone || '').toLowerCase().includes(q);
 
       const matchPop =
         selectedPopulationFilter === 'all' ||
@@ -136,20 +136,20 @@ export const PatientsTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="ui02-patients space-y-6 pb-12">
       {/* ── Top Header / Registry Control Bar ──────────────────────── */}
-      <div className="bg-card border border-border rounded-2xl p-5 shadow-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="ui02-page-heading bg-card border border-border rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <Users className="h-5 w-5 text-primary" />
             <h1 className="font-bold text-base sm:text-lg text-foreground tracking-tight">
-              {bn ? 'রোগী নিবন্ধন ও ভিজিট ব্যবস্থাপনা কেন্দ্র' : 'Patient Registry & Visit Management'}
+              {bn ? 'রোগী ও ভিজিট' : 'Patients & visits'}
             </h1>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
             {bn
-              ? 'রোগীর প্রোফাইল, কালানুক্রমিক ভিজিট হিস্ট্রি, অপরিবর্তনীয় স্ন্যাপশট ও বহু-পরামর্শ ট্র্যাকিং'
-              : 'Unified patient profiles, chronological visits, immutable historical snapshots & longitudinal records'}
+              ? 'রোগী খুঁজুন, প্রোফাইল দেখুন এবং ভিজিট পরিচালনা করুন।'
+              : 'Find patients, review their records and manage visits.'}
           </p>
         </div>
 
@@ -163,9 +163,13 @@ export const PatientsTab: React.FC = () => {
       </div>
 
       {/* ── Asymmetric Clinical Split Layout: Directory (60%) vs Dossier & Timeline (40%) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="ui02-section-links no-print" role="group" aria-label={bn ? 'রোগীর তথ্যের অংশ' : 'Patient workspace sections'}>
+        <a href="#ui02-patient-directory">{bn ? 'রোগীর তালিকা' : 'Patient directory'}</a>
+        <a href="#ui02-patient-dossier">{bn ? 'নির্বাচিত রোগী ও ভিজিট' : 'Selected patient & visits'}</a>
+      </div>
+      <div className="ui02-patient-grid grid grid-cols-1 gap-6 items-start">
         {/* ── Left Column (7 cols): All Saved Patients Directory ── */}
-        <div className="lg:col-span-7 space-y-6">
+        <div id="ui02-patient-directory" tabIndex={-1} className="ui02-directory min-w-0 space-y-6">
           <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-subtle space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
               <div className="flex items-center gap-2.5">
@@ -184,6 +188,7 @@ export const PatientsTab: React.FC = () => {
 
               <div className="flex items-center gap-2 flex-wrap">
                 <select
+                  aria-label={bn ? 'রোগীর শ্রেণি' : 'Patient group'}
                   value={selectedPopulationFilter}
                   onChange={e => setSelectedPopulationFilter(e.target.value)}
                   className="px-3 py-1.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary shadow-2xs"
@@ -195,12 +200,16 @@ export const PatientsTab: React.FC = () => {
                   <option value="geriatric">{bn ? 'প্রবীণ (Geriatric)' : 'Geriatric'}</option>
                   <option value="oncology">{bn ? 'অনকোলজি (Oncology)' : 'Oncology'}</option>
                   <option value="renal">{bn ? 'রেনাল (Renal)' : 'Renal'}</option>
+                  <option value="adolescent">{bn ? 'কিশোর-কিশোরী' : 'Adolescent'}</option>
+                  <option value="lactation">{bn ? 'স্তন্যদানকাল' : 'Lactation'}</option>
+                  <option value="malnutrition_risk">{bn ? 'অপুষ্টির ঝুঁকি' : 'Malnutrition risk'}</option>
                 </select>
 
                 <div className="relative w-full sm:w-56">
                   <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-muted-foreground" />
                   <input
                     type="text"
+                    aria-label={bn ? 'রোগী খুঁজুন' : 'Search patients'}
                     value={searchTerm}
                     onChange={e => setSearchTerm(e.target.value)}
                     placeholder={bn ? 'নাম, আইডি বা ফোন...' : 'Search records...'}
@@ -217,7 +226,7 @@ export const PatientsTab: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-border">
+              <div className="ui02-table-scroll overflow-x-auto rounded-xl border border-border" role="region" tabIndex={0} aria-label={bn ? 'রোগীর তালিকার টেবিল' : 'Patient directory table'}>
                 <table className="w-full text-xs">
                   <thead className="bg-secondary/40 text-muted-foreground">
                     <tr className="border-b border-border text-left">
@@ -285,7 +294,7 @@ export const PatientsTab: React.FC = () => {
         </div>
 
         {/* ── Right Column (5 cols): Active Patient Dossier & Visit History Timeline ── */}
-        <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-6">
+        <div id="ui02-patient-dossier" tabIndex={-1} className="ui02-dossier min-w-0 space-y-6">
           {/* Active Patient Dossier Card */}
           <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-subtle space-y-4">
             <div className="flex items-start justify-between gap-3 border-b border-border pb-4">

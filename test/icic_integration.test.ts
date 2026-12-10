@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {generateHypotheses} from '../src/engine/p2/hypothesisEngine';
+import {computeFunctionalMatrix} from '../src/engine/p2/functionalMatrixEngine';
+import {CLINICAL_RULES} from '../src/engine/p2/clinicalRuleRegistry';
+import type {ClinicalObservation} from '../src/engine/p2/types';
+import type {PatientProfile} from '../src/types';
+const patient={id:'icic-p',current_visit_id:'icic-v',age:43,gender:'female',population_group:'adult_standard',selected_conditions:[],confirmed_conditions:[],clinical_pathways:[],labs:{lab_flags:[]}} as unknown as PatientProfile;
+const observation=(id:string,tags:string[],partial:Partial<ClinicalObservation>={}):ClinicalObservation=>({id,patientId:patient.id,visitId:'icic-v',category:'symptom',observedValue:true,date:'2026-12-01',associatedDomains:['energy'],dataSource:'patient_reported',verificationStatus:'unverified',tags,...partial});
+const iron=observation('iron',['low_ferritin'],{category:'lab',sourceLabMarker:'ferritin',observedValue:10,unit:'ng/mL',dataSource:'measured',verificationStatus:'lab_confirmed',associatedDomains:['transport','energy']});
+const fatigue=observation('fatigue',['fatigue']);
+test('native hypothesis matches alias and fills alternatives, missing evidence, confounders',()=>{const h=generateHypotheses([iron,fatigue],CLINICAL_RULES,patient).find(x=>x.id==='hyp_possible_iron_inadequacy');assert.ok(h);assert.ok(h.supportingObservationIds.includes('iron'));assert.ok(h.alternativeExplanations.length);assert.ok(h.missingEvidence.length);assert.ok(h.confounders.length);assert.equal(h.isConfirmedDiagnosis,false);});
+test('native foreign observation never generates current hypothesis',()=>{assert.ok(!generateHypotheses([{...iron,patientId:'foreign'}],CLINICAL_RULES,patient).some(x=>x.id==='hyp_possible_iron_inadequacy'));});
+test('native matrix does not multiply a concern across duplicates',()=>{const result=computeFunctionalMatrix(Array.from({length:12},(_,i)=>observation('x'+i,['fatigue'],{sourceQuestionId:'fatigue',severity:'mild'})));assert.equal(result.find(d=>d.domain==='energy')?.overallBurden,'mild');});
+test('native matrix maps same marker to two systems without claiming confirmed causation',()=>{const r=computeFunctionalMatrix([iron]);assert.ok(r.find(x=>x.domain==='transport')?.relevantObservations.includes('iron'));assert.ok(r.find(x=>x.domain==='energy')?.relevantObservations.includes('iron'));});
+test('native matrix unverified lab is not supporting verified evidence',()=>{const r=computeFunctionalMatrix([{...iron,verificationStatus:'unverified'}]);assert.deepEqual(r.find(x=>x.domain==='transport')?.supportingEvidence,[]);});
+test('native missing lab does not generate a positive hypothesis',()=>{assert.ok(!generateHypotheses([{...iron,isMissing:true}],CLINICAL_RULES,patient).some(x=>x.id==='hyp_possible_iron_inadequacy'));});

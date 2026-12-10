@@ -897,6 +897,9 @@ export interface WeeklyDietPlan {
     feedingRoute: string;
     prescriptions: Record<string, any>;
     targetsDerivedFrom: string;
+    iciDraftReview?: import('../engine/p2/iciPrescriptionReview').ICIDraftReview;
+    iciDietReviewNotes?: string[];
+    iciResponseReview?: import('../engine/p2/iciAdaptiveResponse').ICIResponseReview;
   };
   invalidation_reason?: string;
   invalidated_at?: string;

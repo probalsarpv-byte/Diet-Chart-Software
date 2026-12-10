@@ -177,13 +177,13 @@ export const ProtocolStudioTab: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6" data-testid="protocol-studio-root">
+    <div className="ui04-protocol space-y-6" data-testid="protocol-studio-root">
       {/* ── Studio Header Bar ── */}
-      <div className="bg-card border border-border rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="ui04-heading bg-card border border-border rounded-2xl p-5 sm:p-6 flex flex-col gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 uppercase tracking-widest">
-              PHASE R4: PROTOCOL STUDIO
+              {bn ? 'কেয়ার প্রটোকল' : 'Care protocols'}
             </span>
             <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-secondary text-foreground">
               v{r4Protocol.version}
@@ -224,7 +224,7 @@ export const ProtocolStudioTab: React.FC = () => {
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-2">
           {saveSuccessMsg && (
-            <span className="text-xs font-bold text-emerald-500 mr-2 animate-in fade-in">
+            <span role="status" className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mr-2">
               ✓ {saveSuccessMsg}
             </span>
           )}
@@ -390,8 +390,16 @@ export const ProtocolStudioTab: React.FC = () => {
       })()}
 
       {/* ── Sub-Tab Pill Navigation ── */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none border-b border-border">
-        {subNavItems.map((tab) => {
+      <div className="ui04-protocol-nav no-print" aria-label={bn ? 'প্রটোকলের বিভাগ' : 'Protocol sections'} role="group">
+        {([
+          { en: 'Overview & safety', bn: 'পর্যালোচনা ও নিরাপত্তা', ids: ['overview', 'safety'] },
+          { en: 'Daily care', bn: 'দৈনন্দিন যত্ন', ids: ['lifestyle', 'exercise', 'sleep', 'hydration'] },
+          { en: 'Medication & timing', bn: 'ওষুধ ও সময়সূচি', ids: ['supplements', 'medications', 'chronotherapy'] },
+        ]).map(group => (
+          <div key={group.en} className="ui04-nav-group bg-card border rounded-xl p-3">
+            <p className="ui04-group-label">{bn ? group.bn : group.en}</p>
+            <div className="ui04-nav-buttons">
+        {subNavItems.filter(tab => group.ids.includes(tab.id)).map((tab) => {
           const Icon = tab.icon;
           const isActive = activeSubTab === tab.id;
 
@@ -399,6 +407,9 @@ export const ProtocolStudioTab: React.FC = () => {
             <button
               key={tab.id}
               onClick={() => setActiveSubTab(tab.id)}
+              type="button"
+              aria-pressed={isActive}
+              data-testid={`ui04-protocol-tab-${tab.id}`}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 shrink-0 transition-all ${
                 isActive
                   ? 'bg-primary text-primary-foreground shadow-xs'
@@ -421,6 +432,9 @@ export const ProtocolStudioTab: React.FC = () => {
             </button>
           );
         })}
+            </div>
+          </div>
+        ))}
       </div>
 
       {/* ── Per-Section Non-Destructive Authoring Mode Switcher (E09 Item 11) ── */}

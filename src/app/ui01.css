@@ -1,0 +1,113 @@
+/* UI01: screen-only clinical workspace design. No print/PDF overrides. */
+@media screen {
+  .shuddho-workspace {
+    --background: 200 23% 96%;
+    --foreground: 202 32% 14%;
+    --card: 0 0% 100%;
+    --card-elevated: 195 25% 99%;
+    --card-foreground: 202 32% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 202 32% 14%;
+    --primary: 175 77% 26%;
+    --primary-hover: 175 76% 20%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 192 22% 93%;
+    --secondary-foreground: 202 32% 14%;
+    --muted: 192 22% 93%;
+    --muted-foreground: 201 15% 36%;
+    --accent: 175 77% 26%;
+    --accent-foreground: 0 0% 100%;
+    --border: 195 17% 86%;
+    --input: 195 17% 80%;
+    --ring: 175 77% 26%;
+    --radius: .75rem;
+    font-family: 'Inter', 'Noto Sans Bengali', 'Hind Siliguri', 'Segoe UI', sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    min-width: 0;
+  }
+  .dark .shuddho-workspace {
+    --background: 200 31% 9%;
+    --foreground: 185 20% 93%;
+    --card: 200 26% 13%;
+    --card-elevated: 200 24% 16%;
+    --card-foreground: 185 20% 93%;
+    --popover: 200 26% 13%;
+    --popover-foreground: 185 20% 93%;
+    --primary: 171 61% 62%;
+    --primary-hover: 171 61% 70%;
+    --primary-foreground: 200 35% 10%;
+    --secondary: 199 22% 20%;
+    --secondary-foreground: 185 20% 93%;
+    --muted: 199 22% 20%;
+    --muted-foreground: 191 15% 75%;
+    --accent: 171 61% 62%;
+    --accent-foreground: 200 35% 10%;
+    --border: 200 18% 25%;
+    --input: 200 18% 35%;
+    --ring: 171 61% 62%;
+  }
+  .shuddho-workspace[lang='bn'] {font-family:'Noto Sans Bengali','Hind Siliguri','Inter','Segoe UI',sans-serif; line-height:1.65;}
+  .shuddho-workspace :is(button,a,input,select,textarea):focus-visible {outline:2px solid hsl(var(--ring));outline-offset:3px;}
+  .shuddho-workspace :is(button:disabled,input:disabled,select:disabled) {cursor:not-allowed;}
+  .shuddho-workspace :is(.text-xs,[class~='text-[11px]']) {font-size: .8125rem;line-height:1.5;}
+  .shuddho-workspace [class~='text-[10px]'] {font-size:.75rem;line-height:1.5;}
+  .shuddho-workspace[lang='bn'] :is(.text-xs,[class~='text-[11px]'],[class~='text-[10px]']) {line-height:1.65;}
+  .shuddho-workspace[lang='bn'] :is(.tracking-tight,.tracking-wider,.tracking-widest) {letter-spacing:normal;}
+  .shuddho-workspace .shuddho-content :is(input:not([type='checkbox']):not([type='radio']),select,textarea) {font-size:14px;line-height:1.5;}
+  .shuddho-workspace .shuddho-content :is(input:not([type='checkbox']):not([type='radio']),select) {min-height:38px;max-width:100%;}
+  .shuddho-workspace .shuddho-content textarea {max-width:100%;}
+  .shuddho-workspace .ui01-sidebar-desktop {width:256px;}
+  .shuddho-workspace .ui01-sidebar {background:hsl(var(--card));}
+  .shuddho-workspace .ui01-nav-scroll {scrollbar-width:thin;scrollbar-gutter:stable;}
+  .shuddho-workspace .ui01-sidebar [data-testid^='nav-tab-'],
+  .shuddho-workspace .ui01-sidebar [data-testid^='nav-subtab-'] {min-height:42px;text-align:start;gap:7px;border-radius:8px;font-size:13px;line-height:1.4;}
+  .shuddho-workspace .ui01-sidebar .ui01-nav-label {white-space:normal;overflow-wrap:anywhere;min-width:0;}
+  .shuddho-workspace .ui01-sidebar [aria-current='page'] {background:hsl(var(--primary)/.12);color:hsl(var(--primary));box-shadow:inset 3px 0 hsl(var(--primary));}
+  .shuddho-workspace .ui01-sidebar [aria-current='page'] svg {color:hsl(var(--primary));}
+  .shuddho-workspace .ui01-sidebar [aria-current='page'] .bg-white\/20 {background:hsl(var(--primary)/.12);color:hsl(var(--primary));}
+  .shuddho-workspace .ui01-sidebar [data-testid^='nav-tab-'] > span,
+  .shuddho-workspace .ui01-sidebar [data-testid^='nav-subtab-'] > span {font-size:11px;max-width:43%;white-space:normal;overflow-wrap:anywhere;text-align:center;}
+  .shuddho-workspace .ui01-header {background:hsl(var(--card));box-shadow:0 1px 0 hsl(var(--border));}
+  .shuddho-workspace .ui01-header-inner {min-width:0;gap:12px;}
+  .shuddho-workspace .ui01-header-inner > div {min-width:0;}
+  .shuddho-workspace .ui01-header h1 {font-size:18px;line-height:1.4;overflow-wrap:anywhere;}
+  .shuddho-workspace .ui01-header-actions {min-width:0;max-width:100%;}
+  .shuddho-workspace .ui01-header-actions > div {min-width:0;max-width:100%;}
+  .shuddho-workspace .ui01-header-actions :is(button,a) {min-height:36px;}
+  .shuddho-workspace .ui01-header-actions [data-testid='header-btn-auth'] {max-width:100%;}
+  .shuddho-workspace .ui01-welcome {border-top:3px solid hsl(var(--primary));}
+  .shuddho-workspace .ui01-welcome h1 {font-size:clamp(22px,2.1vw,28px);line-height:1.35;font-weight:700;}
+  .shuddho-workspace .ui01-welcome button {min-height:42px;}
+  .shuddho-workspace .ui01-kpis {grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));}
+  .shuddho-workspace .ui01-quick-actions {grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));}
+  .shuddho-workspace .ui01-quick-actions button {min-height:110px;min-width:0;}
+  .shuddho-workspace .ui01-quick-actions .line-clamp-1 {display:block;overflow:visible;white-space:normal;-webkit-line-clamp:unset;}
+  .shuddho-workspace .ui01-dashboard h2 {font-size:17px;line-height:1.4;}
+  .shuddho-workspace .ui01-dashboard h3 {line-height:1.45;}
+  .shuddho-workspace .ui01-dashboard-grid > div {min-width:0;}
+  .shuddho-workspace .ui01-dashboard table {font-size:13px;}
+  .shuddho-workspace .ui01-dashboard th {font-weight:600;}
+  .shuddho-workspace .ui01-dashboard :is(.shadow-subtle,.shadow-card) {box-shadow:0 1px 3px rgba(15,35,40,.045);}
+  .shuddho-workspace :is(.ui01-sidebar,.ui01-dashboard,.ui01-header) .animate-pulse {animation:none;}
+  .shuddho-workspace :is(.ui01-sidebar,.ui01-dashboard,.ui01-header) button:hover {transform:none;}
+  @media (min-width:1280px) {
+    .shuddho-workspace .ui01-dashboard-grid {grid-template-columns:minmax(0,2fr) minmax(0,1fr);}
+  }
+  @media (min-width:1024px) and (max-width:1279px) {
+    .shuddho-workspace .ui01-sidebar-desktop {width:232px;}
+  }
+  @media (max-width:639px) {
+    .shuddho-workspace .ui01-header {position:relative;padding:12px;}
+    .shuddho-workspace .ui01-header-actions {width:100%;gap:7px;}
+    .shuddho-workspace .ui01-header-actions :is(button,a) {min-height:40px;}
+    .shuddho-workspace .shuddho-content {padding:14px;}
+    .shuddho-workspace .ui01-sidebar :is([data-testid^='nav-tab-'],[data-testid^='nav-subtab-']) {min-height:44px;}
+    .shuddho-workspace .ui01-kpis,.shuddho-workspace .ui01-quick-actions {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .shuddho-workspace .ui01-kpis > div {min-width:0;padding:14px;overflow-wrap:anywhere;}
+    .shuddho-workspace .ui01-quick-actions button {padding:12px;}
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .shuddho-workspace :is(.ui01-sidebar,.ui01-dashboard,.ui01-header) * {animation-duration:0.01ms!important;transition-duration:0.01ms!important;}
+  }
+}

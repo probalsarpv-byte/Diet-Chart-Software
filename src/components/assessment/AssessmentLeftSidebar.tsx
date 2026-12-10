@@ -28,7 +28,7 @@ export const AssessmentLeftSidebar: React.FC = () => {
   } = useAssessment();
 
   return (
-    <div className="w-full lg:w-72 flex-shrink-0 space-y-4">
+    <div className="ui02-step-rail w-full min-w-0 space-y-4">
       {/* Mode Switcher */}
       <div className="bg-card border border-border rounded-2xl p-3.5 shadow-subtle space-y-3">
         <div className="flex items-center justify-between">
@@ -44,6 +44,7 @@ export const AssessmentLeftSidebar: React.FC = () => {
           <button
             type="button"
             onClick={() => setMode('quick')}
+            aria-pressed={mode === 'quick'}
             className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${
               mode === 'quick'
                 ? 'bg-card text-foreground shadow-subtle font-bold'
@@ -57,6 +58,7 @@ export const AssessmentLeftSidebar: React.FC = () => {
           <button
             type="button"
             onClick={() => setMode('comprehensive')}
+            aria-pressed={mode === 'comprehensive'}
             className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${
               mode === 'comprehensive'
                 ? 'bg-card text-foreground shadow-subtle font-bold'
@@ -84,7 +86,7 @@ export const AssessmentLeftSidebar: React.FC = () => {
           <span className="font-bold text-primary tabular-numbers">{completionPercentage}%</span>
         </div>
 
-        <div className="w-full bg-secondary rounded-full h-2 overflow-hidden">
+        <div className="w-full bg-secondary rounded-full h-2 overflow-hidden" role="progressbar" aria-label={bn ? 'অ্যাসেসমেন্ট অগ্রগতি' : 'Assessment progress'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={completionPercentage}>
           <div
             className="bg-primary h-2 rounded-full transition-all duration-300"
             style={{ width: `${completionPercentage}%` }}
@@ -113,12 +115,14 @@ export const AssessmentLeftSidebar: React.FC = () => {
           {bn ? 'অ্যাসেসমেন্ট ধাপসমূহ (১-১১)' : 'Assessment Steps (1-11)'}
         </div>
 
+        <div className="ui02-step-buttons">
         {ASSESSMENT_STEPS.map((step) => {
           const isActive = currentStep === step.id;
           return (
             <button
               key={step.id}
               data-testid={`assessment-step-nav-${step.id}`}
+              aria-current={isActive ? 'step' : undefined}
               type="button"
               onClick={() => setCurrentStep(step.id)}
               className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between text-xs font-medium transition-all ${
@@ -137,7 +141,7 @@ export const AssessmentLeftSidebar: React.FC = () => {
                 >
                   {step.stepNumber}
                 </span>
-                <span className="truncate">{bn ? step.label_bn : step.label_en}</span>
+                <span className="ui02-step-label">{bn ? step.label_bn : step.label_en}</span>
               </div>
               <ChevronRight
                 className={`h-3.5 w-3.5 flex-shrink-0 ${
@@ -147,6 +151,8 @@ export const AssessmentLeftSidebar: React.FC = () => {
             </button>
           );
         })}
+        </div>
+        <a className="ui02-step-jump" href="#ui02-active-step">{bn ? 'বর্তমান প্রশ্নে যান' : 'Go to current questions'}</a>
       </div>
     </div>
   );

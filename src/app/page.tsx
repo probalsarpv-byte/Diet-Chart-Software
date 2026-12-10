@@ -48,7 +48,7 @@ export default function Home() {
   // If Supabase is configured and user is not verified, render secure access gates
   if (isCloud && authState !== 'AUTHORIZED') {
     return (
-      <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary/20 selection:text-primary">
+      <div lang={language} className="shuddho-workspace min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary/20 selection:text-primary">
         <Header onMenuClick={() => setMobileMenuOpen(true)} />
 
         <main className="flex-1 flex items-center justify-center p-6">
@@ -131,10 +131,10 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen flex bg-background text-foreground transition-colors selection:bg-primary/20 selection:text-primary relative overflow-x-hidden font-sans">
-      {/* Subtle ambient clinical lighting */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1400px] h-[360px] bg-[radial-gradient(ellipse_at_top,_hsl(var(--primary)/0.04),transparent_70%)] pointer-events-none -z-10 blur-2xl" />
+    <div lang={language} className="shuddho-workspace min-h-screen flex bg-background text-foreground transition-colors selection:bg-primary/20 selection:text-primary relative font-sans">
+
       
+      <a className="ui05-skip-link no-print" href="#ui05-main-content">{bn ? 'মূল বিষয়বস্তুতে যান' : 'Skip to main content'}</a>
       {/* ── Left Sidebar Navigation (Desktop Fixed, Mobile Drawer) ── */}
       <Sidebar 
         mobileOpen={mobileMenuOpen} 
@@ -147,7 +147,7 @@ export default function Home() {
         <PersistentPatientBar />
         <ClinicalWorkflowBanner />
 
-        <main className="flex-1 w-full max-w-[1720px] mx-auto p-4 sm:p-6 lg:p-8">
+        <main id="ui05-main-content" tabIndex={-1} className="shuddho-content flex-1 w-full min-w-0 max-w-[1720px] mx-auto p-4 sm:p-6 lg:p-8">
           {activeTab === 'dashboard' && <DashboardTab />}
           {activeTab === 'patients' && <PatientsTab />}
           {activeTab === 'assessment' && <AssessmentTab />}

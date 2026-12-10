@@ -12,6 +12,7 @@
  */
 
 import { PatientProfile, PopulationGroup } from '@/types';
+import { validAge, positive } from './clinicalCorrection/ca0407Safety';
 import { 
   LifeStage, 
   R5PopulationProfile, 
@@ -25,7 +26,7 @@ import {
  * Returns 'not_yet_assessed' if age is undefined or null.
  */
 export function determineLifeStage(age: number | null | undefined): LifeStage {
-  if (age === null || age === undefined || isNaN(age)) {
+  if (!validAge(age)) {
     return 'not_yet_assessed';
   }
   if (age >= 0 && age < 1) return 'infant';
@@ -42,7 +43,7 @@ export function determineLifeStage(age: number | null | undefined): LifeStage {
  */
 export function buildR5PopulationProfile(patient: Partial<PatientProfile>): R5PopulationProfile {
   const rawAge = patient.age;
-  const isAgeUnentered = rawAge === undefined || rawAge === null || isNaN(rawAge);
+  const isAgeUnentered = !validAge(rawAge);
   const lifeStage = determineLifeStage(rawAge);
 
   const rawGender = patient.gender;
@@ -59,7 +60,8 @@ export function buildR5PopulationProfile(patient: Partial<PatientProfile>): R5Po
                            patient.selected_conditions?.includes('pregnancy_third_trimester' as any);
   
   if (isPregnancyGroup || (patient.clinical_safety as any)?.pregnancy_active) {
-    let trimester: 1 | 2 | 3 = (patient as any).trimester || 1;
+    let trimester: 1 | 2 | 3 | undefined = [1, 2, 3].includes(patient.trimester ?? 0) ? patient.trimester : undefined;
+    if (patient.selected_conditions?.includes('pregnancy_first_trimester' as any)) trimester = 1;
     if (patient.selected_conditions?.includes('pregnancy_second_trimester' as any)) {
       trimester = 2;
     } else if (patient.selected_conditions?.includes('pregnancy_third_trimester' as any)) {
@@ -82,8 +84,8 @@ export function buildR5PopulationProfile(patient: Partial<PatientProfile>): R5Po
     const isOver6m = patient.selected_conditions?.includes('lactation_7_12m' as any);
     lactation = {
       active: true,
-      stage: isOver6m ? '>6m' : '<6m',
-      exclusive_breastfeeding: !isOver6m
+      stage: isOver6m ? '>6m' : patient.selected_conditions?.includes('lactation_0_6m' as any) ? '<6m' : undefined,
+      exclusive_breastfeeding: undefined // stage alone does not establish feeding intensity
     };
   }
 
@@ -99,10 +101,10 @@ export function buildR5PopulationProfile(patient: Partial<PatientProfile>): R5Po
   if (allConds.some(c => c.includes('ckd') || c.includes('renal') || c.includes('dialysis') || c.includes('nephrotic')) || (patient.labs?.egfr && patient.labs.egfr < 60)) {
     clinicalContexts.push('renal_disease');
   }
-  const calculatedBmi = (patient.weight_kg && patient.height_cm)
+  const calculatedBmi = (positive(patient.weight_kg) && positive(patient.height_cm))
     ? patient.weight_kg / Math.pow(patient.height_cm / 100, 2)
     : undefined;
-  if (calculatedBmi && calculatedBmi < 18.5) {
+  if ((lifeStage === 'adult' || lifeStage === 'older_adult') && !pregnancy?.active && calculatedBmi && calculatedBmi < 18.5) {
     clinicalContexts.push('malnutrition_risk');
   }
   if (patient.feeding_status && patient.feeding_status.route !== 'oral_standard') {

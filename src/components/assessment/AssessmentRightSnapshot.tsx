@@ -25,7 +25,7 @@ export const AssessmentRightSnapshot: React.FC = () => {
   const whtr = patient.calculated?.whtr || 0;
 
   return (
-    <div className="w-full lg:w-80 flex-shrink-0 space-y-4">
+    <div className="ui02-snapshot w-full min-w-0 space-y-4">
       {/* Patient Header Card */}
       <div className="bg-card border border-border rounded-2xl p-4 shadow-subtle space-y-3">
         <div className="flex items-center gap-3">

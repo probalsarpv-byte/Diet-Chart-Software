@@ -1,0 +1,61 @@
+/* UI04/05: presentation only, excluded from patient PDF/print. */
+@media screen {
+  .shuddho-workspace :is(.ui04-protocol,.ui04-reports,.ui04-followup,.ui04-pre-report,.ui04-team) {min-width:0;max-width:100%;}
+  .shuddho-workspace .ui04-heading {border-top:3px solid hsl(var(--primary));}
+  .shuddho-workspace .ui04-heading :is(h1,h2) {font-size:clamp(20px,2vw,26px);font-weight:700;line-height:1.4;overflow-wrap:anywhere;}
+  .shuddho-workspace .ui04-heading > div {min-width:0;max-width:100%;}
+  .shuddho-workspace .ui04-protocol-nav {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;}
+  .shuddho-workspace .ui04-nav-group {min-width:0;}
+  .shuddho-workspace .ui04-group-label {color:hsl(var(--muted-foreground));font-size:13px;font-weight:600;margin:0 0 8px;}
+  .shuddho-workspace .ui04-nav-buttons {display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;min-width:0;}
+  .shuddho-workspace .ui04-nav-buttons button {white-space:normal;overflow-wrap:anywhere;min-width:0;min-height:42px;max-width:100%;text-align:start;border:1px solid hsl(var(--border));border-radius:8px;gap:7px;}
+  .shuddho-workspace .ui04-nav-buttons button > svg {flex-shrink:0;}
+  .shuddho-workspace .ui04-nav-buttons [aria-pressed='true'] {background:hsl(var(--primary)/.13);color:hsl(var(--primary));border-color:hsl(var(--primary)/.5);box-shadow:none;}
+  .shuddho-workspace .ui04-nav-buttons button > span {min-width:0;}
+  .shuddho-workspace .ui04-nav-buttons button > span:last-child {overflow-wrap:anywhere;}
+  .shuddho-workspace .ui04-report-modes button {min-height:76px;justify-content:flex-start;text-align:start;min-width:0;}
+  .shuddho-workspace .ui04-report-actions {min-width:0;max-width:100%;}
+  .shuddho-workspace .ui04-report-actions button {min-height:42px;}
+  .shuddho-workspace .ui04-release-status[data-ready='false'] {border-color:#b45309;background:#fffbeb;color:#78350f;}
+  .dark .shuddho-workspace .ui04-release-status[data-ready='false'] {border-color:#a16207;background:#3a2b12;color:#fde68a;}
+  .shuddho-workspace .ui04-release-status[data-ready='true'] {border-color:hsl(var(--primary)/.4);background:hsl(var(--primary)/.08);color:hsl(var(--foreground));}
+  .shuddho-workspace .ui04-table-scroll {max-width:100%;overflow:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;}
+  .shuddho-workspace .ui04-table-scroll table {min-width:640px;}
+  .shuddho-workspace .ui04-team :is(article,header) {min-width:0;overflow-wrap:anywhere;}
+  .shuddho-workspace .ui04-team article h3 {font-size:16px;line-height:1.45;}
+  .shuddho-workspace .ui04-team button {min-height:40px;}
+  .shuddho-workspace .ui05-patient-layout > div {min-width:0;max-width:100%;}
+  .shuddho-workspace .ui05-patient-layout > div:first-child > div:last-child {min-width:0;}
+  .shuddho-workspace .ui05-patient-layout > div:first-child > div:last-child > div {flex-wrap:wrap;overflow-wrap:anywhere;}
+  .shuddho-workspace .ui05-patient-layout > div:first-child > div:last-child > div > span {min-width:0;max-width:100%;overflow-wrap:anywhere;}
+  .shuddho-workspace .ui05-workflow {min-width:0;}
+  .shuddho-workspace .ui05-workflow-stages {scrollbar-width:thin;overscroll-behavior-inline:contain;}
+  .shuddho-workspace .ui05-workflow-stages button {min-height:38px;}
+  .shuddho-workspace .ui05-skip-link {position:fixed;left:12px;top:12px;z-index:100;transform:translateY(-200%);background:hsl(var(--card));color:hsl(var(--foreground));border:2px solid hsl(var(--ring));border-radius:8px;padding:12px;font-weight:600;}
+  .shuddho-workspace .ui05-skip-link:focus {transform:none;}
+  .shuddho-workspace #ui05-main-content:focus-visible {outline:2px solid hsl(var(--ring));outline-offset:-3px;}
+  .shuddho-workspace :is(button,a,input,select,textarea,[tabindex]):focus-visible {outline:2px solid hsl(var(--ring));outline-offset:2px;}
+  .shuddho-workspace :is(.ui04-protocol,.ui04-followup,.ui04-report-modes,.ui04-heading,.ui05-patient-bar,.ui05-workflow) button:disabled {cursor:not-allowed;}
+  .shuddho-workspace .ui05-mobile-drawer {max-height:100dvh;overflow:hidden;}
+  .shuddho-workspace :is(.ui04-heading,.ui04-protocol-nav,.ui04-followup-nav,.ui05-patient-bar,.ui05-workflow) .animate-pulse {animation:none;}
+  .shuddho-workspace :is(.ui04-heading,.ui04-protocol-nav,.ui04-followup-nav,.ui05-patient-bar,.ui05-workflow) button:hover {transform:none;}
+  @media (min-width:1280px) {
+    .shuddho-workspace .ui04-protocol-nav {grid-template-columns:repeat(3,minmax(0,1fr));}
+  }
+  @media (max-width:767px) {
+    .shuddho-workspace .ui04-nav-buttons button {flex:1 1 145px;min-height:44px;}
+    .shuddho-workspace .ui04-report-modes button {min-height:80px;}
+    .shuddho-workspace :is(.ui04-heading,.ui04-team,.ui05-patient-bar,.ui05-workflow,.ui01-header-actions) button {min-height:44px;}
+    .shuddho-workspace .shuddho-content :is(input:not([type='checkbox']):not([type='radio']),select,textarea) {font-size:16px;}
+    .shuddho-workspace .shuddho-content :is(input:not([type='checkbox']):not([type='radio']),select) {min-height:44px;}
+    .shuddho-workspace .ui05-workflow-stages button {min-height:44px;}
+    .shuddho-workspace .ui05-patient-layout > div {width:100%;}
+    .shuddho-workspace .ui04-report-actions {width:100%;}
+    .shuddho-workspace .ui04-report-actions button {flex:1 1 130px;}
+    .shuddho-workspace .ui05-patient-bar {padding-inline:14px;}
+    .shuddho-workspace .ui04-heading {padding:16px;}
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .shuddho-workspace *, .shuddho-workspace *::before,.shuddho-workspace *::after {animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important;}
+  }
+}

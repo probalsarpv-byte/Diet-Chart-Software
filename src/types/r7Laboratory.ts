@@ -232,6 +232,7 @@ export interface R7DerivedBiomarkerResult {
 export interface R7BiomarkerPatternFinding {
   pattern_id:
     | 'glycemic_dysregulation'
+    | 'glycemic_measurement_reliability'
     | 'insulin_associated_metabolic'
     | 'atherogenic_lipid'
     | 'renal_electrolyte_review'
@@ -299,6 +300,8 @@ export interface R7LabIntelligenceSummary {
   reconciled_at: string;
   observations: Record<string, R7NormalizedLabObservation>;
   all_observations_list: R7NormalizedLabObservation[];
+  /** Current-scope recorded entries, including review-only records and duplicates. */
+  recorded_observations?: R7NormalizedLabObservation[];
   evaluations: R7DualRangeBiomarkerEvaluation[];
   derived_indices: R7DerivedBiomarkerResult[];
   patterns: R7BiomarkerPatternFinding[];

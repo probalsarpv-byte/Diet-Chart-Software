@@ -81,11 +81,11 @@ export const ClinicalWorkflowBanner: React.FC = () => {
   return (
     <div
       data-testid="clinical-workflow-orchestrator-banner"
-      className="bg-card/80 border-b border-border px-4 lg:px-8 py-2.5 no-print"
+      className="ui05-workflow bg-card border-b border-border px-4 lg:px-8 py-2.5 no-print"
     >
       <div className="w-full flex flex-col gap-2">
         {/* Top Row: Stage Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="ui05-workflow-stages flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label={bn ? 'কনসালটেশনের ধাপ' : 'Consultation stages'}>
           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mr-1 shrink-0">
             {bn ? `কনসালটেশন (${workflowOrchestrator.overall_progress_pct}%)` : `Consultation (${workflowOrchestrator.overall_progress_pct}%)`}
           </span>
@@ -97,6 +97,8 @@ export const ClinicalWorkflowBanner: React.FC = () => {
                 key={stage.stage_id}
                 type="button"
                 data-testid={`workflow-pill-${stage.stage_id}`}
+                aria-current={isCurrent ? 'step' : undefined}
+                aria-label={`${bn ? stage.title_bn : stage.title_en} — ${bn ? badge.label_bn : badge.label_en}`}
                 onClick={() => setActiveTab(stage.tab_id as any)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition shrink-0 ${
                   isCurrent

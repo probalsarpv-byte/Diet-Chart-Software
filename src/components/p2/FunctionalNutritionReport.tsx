@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { PatientAssessmentDocument } from '@/components/reports/out01/PatientAssessmentDocument';
+import { ICIResponseSummary } from '@/components/reports/out01/ICIResponseSummary';
+import { assessmentPrintEligible } from '@/engine/reports/out01Presentation';
 import { ClinicalHealthAssessmentReport, P2AnalysisResult } from '../../engine/p2/types';
 import { PatientProfile } from '../../types';
 
@@ -10,6 +13,7 @@ interface FunctionalNutritionReportProps {
   patient: PatientProfile;
   lang: 'bn' | 'en';
   onApprove?: (clinicianId: string, notes?: string) => boolean;
+  patientDocumentScope?: {visitId: string; clinicianId: string; clinicianName: string};
 }
 
 export const FunctionalNutritionReport: React.FC<FunctionalNutritionReportProps> = ({
@@ -18,7 +22,9 @@ export const FunctionalNutritionReport: React.FC<FunctionalNutritionReportProps>
   patient,
   lang,
   onApprove,
+  patientDocumentScope,
 }) => {
+  const [patientDocument, setPatientDocument] = useState(false);
   const [reportMode, setReportMode] = useState<'comprehensive' | 'quick'>('comprehensive');
   const [clinicianId, setClinicianId] = useState(report.approvedBy || '');
   const [approvalNotes, setApprovalNotes] = useState(report.clinicianNotes || '');
@@ -84,9 +90,21 @@ export const FunctionalNutritionReport: React.FC<FunctionalNutritionReportProps>
   };
 
   const isQuick = reportMode === 'quick';
+  const patientDocumentMatches = Boolean(patientDocumentScope && report.patientId === patient.id && report.sectionA_patientInfo.id === patient.id && report.visitId === patientDocumentScope.visitId && analysis.patientId === patient.id && analysis.visitId === patientDocumentScope.visitId);
+  const approverMatches = Boolean(patientDocumentScope && report.approvedBy && [patientDocumentScope.clinicianId, patientDocumentScope.clinicianName].some(x => x && x.trim() === report.approvedBy?.trim()));
+  const patientPrintAllowed = approverMatches && assessmentPrintEligible(report, patient.id, patientDocumentScope?.visitId, patientDocumentMatches, analysis.analysisInvalidatedAt);
+  if (patientDocument && patientDocumentMatches) return <div className="space-y-4">
+    <div className="no-print flex flex-wrap gap-3 items-center"><button type="button" className="border rounded p-2 text-xs" onClick={() => setPatientDocument(false)}>{lang === 'bn' ? 'ক্লিনিশিয়ান রিপোর্টে ফিরুন' : 'Back to clinician report'}</button><button type="button" data-testid="out01-print-assessment" className="bg-primary text-primary-foreground rounded p-2 text-xs disabled:opacity-50" disabled={!patientPrintAllowed} onClick={() => {if(patientPrintAllowed) window.print();}}>{lang === 'bn' ? 'মূল্যায়ন রিপোর্ট প্রিন্ট / PDF' : 'Print assessment / PDF'}</button></div>
+    <PatientAssessmentDocument report={report} analysis={analysis} lang={lang} canPrint={patientPrintAllowed}/>
+  </div>;
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
+      {patientDocumentMatches && <button type="button" data-testid="out01-open-patient-assessment" className="no-print bg-primary text-primary-foreground px-4 py-2 rounded-xl text-xs font-bold" onClick={() => setPatientDocument(true)}>{lang === 'bn' ? 'রোগীর ক্লিনিক্যাল মূল্যায়ন রিপোর্ট (A4)' : 'Patient assessment report (A4)'}</button>}
+      {analysis.patientId===report.patientId&&analysis.visitId===report.visitId&&report.patientId===patient.id&&<>
+        <ICIResponseSummary review={analysis.iciResponseReview} patientId={report.patientId} visitId={report.visitId} lang={lang}/>
+        {!!analysis.iciClinicalLinks?.length&&<details className="no-print rounded-lg border border-border p-3" data-testid="ici-integrated-evidence-review"><summary className="cursor-pointer font-semibold text-sm">{lang==='bn'?'সমন্বিত ক্লিনিক্যাল প্রমাণ ও পরিকল্পনা':'Integrated clinical evidence & planning'}</summary>{analysis.iciClinicalLinks.map(link=><div key={link.ruleId} className="border-t border-border py-2 text-sm"><strong>{lang==='bn'?link.title_bn:link.title_en}</strong><p>{lang==='bn'?link.review_bn:link.review_en}</p><p className="text-xs">{lang==='bn'?'প্রমাণের উৎস':'Evidence sources'}: {link.uniqueSourceIds.join(', ')}</p>{link.contradictory.length>0&&<p>{lang==='bn'?'বিপরীত প্রমাণ রয়েছে; যাচাই প্রয়োজন':'Contradictory evidence requires review'}</p>}{link.reviewRequirements.map((x,i)=><p key={i} className="text-xs">{x}</p>)}</div>)}</details>}
+      </>}
       {/* Action Bar (hidden during print) */}
       <div className="flex items-center justify-between flex-wrap gap-3 p-4 bg-card border border-border rounded-xl shadow-sm print:hidden">
         <div className="flex items-center gap-2">

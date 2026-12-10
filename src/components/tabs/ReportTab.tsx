@@ -27,6 +27,8 @@ import { ComparativeProgressReportView } from '@/components/reports/ComparativeP
 import { FunctionalNutritionReport } from '@/components/p2/FunctionalNutritionReport';
 import { ClinicianReportView } from '@/components/reports/ClinicianReportView';
 import { PatientDietReportView } from '@/components/reports/PatientDietReportView';
+import type { PatientReportPayload } from '@/engine/reports/dualReportEngine';
+import { selectSealedOutput } from '@/engine/reports/out01Presentation';
 import { 
   buildClinicianReportProjection, 
   buildPatientReportProjection, 
@@ -94,7 +96,9 @@ export const ReportTab: React.FC = () => {
     r16CorruptionDetected,
     r16CorruptionReason,
     r10LongitudinalRecord,
-    sharedEvidenceOverrides
+    sharedEvidenceOverrides,
+    currentClinician,
+    authState
   } = usePractice();
 
   // Primary studio mode: Clinician (U20) or Patient (U21)
@@ -299,7 +303,7 @@ export const ReportTab: React.FC = () => {
 
   // R9.1-E Centralized Final Patient Prescription Package & Context Fingerprint Governance (W17, W18)
   const activeSnapshotForGovernance = isCurrentActiveVisit ? finalApprovalSnapshot : historicalImmutableSnapshot;
-  const finalPrescriptionPackage = useMemo(() => {
+  const liveFinalPrescriptionPackage = useMemo(() => {
     if (!isCurrentActiveVisit && historicalImmutableSnapshot?.final_package) {
       return historicalImmutableSnapshot.final_package;
     }
@@ -344,6 +348,22 @@ export const ReportTab: React.FC = () => {
     sharedEvidenceOverrides
   ]);
 
+  // OUT01: never regenerate released patient output from live records.
+  const sealedOutput = selectSealedOutput<PatientReportPayload>({
+    snapshot: historicalFinalRecord?.snapshot,
+    integrityValid: Boolean(historicalFinalRecord?.integrityValid),
+    liveReady: liveFinalPrescriptionPackage.is_ready_for_patient_release,
+    fingerprint: liveFinalPrescriptionPackage.context_fingerprint,
+    patientId: patient.id,
+    visitId: targetVisitId || ''
+  });
+  const finalPrescriptionPackage = useMemo(() => liveFinalPrescriptionPackage.is_ready_for_patient_release && !sealedOutput ? {
+    ...liveFinalPrescriptionPackage,
+    is_ready_for_patient_release: false,
+    blocking_reasons_en: [...liveFinalPrescriptionPackage.blocking_reasons_en, 'A verified sealed patient projection is required. Review and repeat final approval.'],
+    blocking_reasons_bn: [...liveFinalPrescriptionPackage.blocking_reasons_bn, 'যাচাইকৃত অনুমোদিত রোগী প্রতিবেদন অনুপস্থিত। পর্যালোচনা করে চূড়ান্ত অনুমোদন দিন।']
+  } : liveFinalPrescriptionPackage, [liveFinalPrescriptionPackage, sealedOutput]);
+
   const handleApproveFinalPrescription = () => {
     const res = approveFinalPatientPrescription();
     if (res.ok) {
@@ -383,26 +403,26 @@ export const ReportTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="ui04-reports space-y-6 pb-12">
       
       {/* ── Master Report Hub Header (Hidden in Print) ────────────────── */}
-      <div className="bg-card border border-border rounded-2xl p-5 shadow-subtle flex flex-col sm:flex-row items-center justify-between gap-4 no-print">
+      <div className="ui04-heading bg-card border border-border rounded-2xl p-5 flex flex-col sm:flex-row items-start justify-between gap-4 no-print">
         <div className="flex items-center gap-3.5">
           <div className="h-11 w-11 rounded-xl bg-primary/10 text-primary border border-primary/20 flex items-center justify-center font-bold shadow-subtle">
             <FileText className="h-5 w-5" />
           </div>
           <div>
             <h2 className="font-bold text-base text-foreground tracking-tight">
-              {bn ? 'ক্লিনিক্যাল রিপোর্ট হাব ও প্রেসক্রিপশন স্টুডিও' : 'Dual Clinical Report & Prescription Studio'}
+              {bn ? 'রিপোর্ট ও প্রেসক্রিপশন' : 'Reports & prescriptions'}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {bn ? 'U20 নিউট্রিশনিস্ট ডসিয়ার ও U21 রোগী-বান্ধব প্রেসক্রিপশন (ক্যালোরিমুক্ত)' : 'U20 Clinician Nutrient Analytics & U21 Patient-Safe Prescription (Zero Macros)'}
+              {bn ? 'ক্লিনিক্যাল বিশ্লেষণ ও অনুমোদিত রোগীর ডায়েট চার্ট আলাদা করে দেখুন।' : 'Review clinical analysis and approved patient prescriptions separately.'}
             </p>
           </div>
         </div>
 
         {/* Global Print & Language Actions */}
-        <div className="flex items-center gap-2.5">
+        <div className="ui04-report-actions flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => setLanguage(language === 'bn' ? 'en' : 'bn')}
             className="px-3.5 py-2 rounded-xl border border-border bg-card hover:bg-secondary text-xs font-semibold flex items-center gap-1.5 transition text-foreground shadow-subtle"
@@ -442,6 +462,7 @@ export const ReportTab: React.FC = () => {
       {finalApprovalMsg && (
         <div
           data-testid="final-approval-status-toast"
+          role="status"
           className={`rounded-xl px-4 py-2.5 text-xs font-semibold border no-print ${
             finalApprovalMsg.ok
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
@@ -453,12 +474,13 @@ export const ReportTab: React.FC = () => {
       )}
 
       {/* ── Primary Dual Mode Switcher (Hidden in Print) ─────────────── */}
-      <div data-testid="report-mode-switcher" className="bg-card border border-border rounded-2xl p-2.5 shadow-subtle no-print">
+      <div data-testid="report-mode-switcher" className="ui04-report-modes bg-card border border-border rounded-2xl p-3 no-print">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {/* Mode 1: Clinician Full Analysis (U20) */}
           <button
             type="button"
             data-testid="btn-mode-clinician"
+            aria-pressed={reportMode === 'clinician'}
             onClick={() => setReportMode('clinician')}
             className={`flex items-center justify-center gap-2.5 p-3 rounded-xl text-xs font-bold transition-all ${
               reportMode === 'clinician'
@@ -469,7 +491,7 @@ export const ReportTab: React.FC = () => {
             <Lock className="h-4 w-4 shrink-0" />
             <div className="text-left">
               <span className="block font-bold">
-                {bn ? '১. নিউট্রিশনিস্ট পূর্ণাঙ্গ ডসিয়ার (U20)' : '1. Nutritionist Full Analysis (U20)'}
+                {bn ? 'ক্লিনিক্যাল বিশ্লেষণ' : 'Clinician analysis'}
               </span>
               <span className={`block text-[10px] font-normal ${reportMode === 'clinician' ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
                 {bn ? 'ক্যালোরি, প্রোটিন/ফ্যাট গ্রাম, PRAL ও GL বিশ্লেষণ' : 'Full Atwater macros, energy variances, PRAL & GL'}
@@ -481,6 +503,7 @@ export const ReportTab: React.FC = () => {
           <button
             type="button"
             data-testid="btn-mode-patient"
+            aria-pressed={reportMode === 'patient'}
             onClick={() => setReportMode('patient')}
             className={`flex items-center justify-center gap-2.5 p-3 rounded-xl text-xs font-bold transition-all ${
               reportMode === 'patient'
@@ -491,7 +514,7 @@ export const ReportTab: React.FC = () => {
             <HeartHandshake className="h-4 w-4 shrink-0" />
             <div className="text-left">
               <span className="block font-bold">
-                {bn ? '২. রোগী ডায়েট প্রেসক্রিপশন (U21)' : '2. Patient-Safe Diet Chart (U21)'}
+                {bn ? 'রোগীর ডায়েট প্রেসক্রিপশন' : 'Patient diet prescription'}
               </span>
               <span className={`block text-[10px] font-normal ${reportMode === 'patient' ? 'text-white/80' : 'text-muted-foreground'}`}>
                 {bn ? 'পারিবারিক পাত্রের মাপ (ক্যালোরি ও ম্যাক্রো সংখ্যাবিহীন)' : 'Household portions & timings (Strictly Zero Calories/Macros)'}
@@ -501,6 +524,12 @@ export const ReportTab: React.FC = () => {
         </div>
       </div>
 
+      {reportMode === 'patient' && (
+        <div className="ui04-release-status no-print border rounded-xl p-3" role="status" data-ready={finalPrescriptionPackage.is_ready_for_patient_release ? 'true' : 'false'}>
+          <strong>{finalPrescriptionPackage.is_ready_for_patient_release ? (bn ? 'অনুমোদিত রোগী কপি' : 'Approved patient copy') : (bn ? 'রোগী কপি এখনো প্রকাশযোগ্য নয়' : 'Patient copy not ready for release')}</strong>
+          <p className="text-xs mt-1">{finalPrescriptionPackage.is_ready_for_patient_release ? (bn ? 'যাচাইকৃত কপিটি প্রিন্ট করতে উপরের বোতাম ব্যবহার করুন।' : 'Use the print action for the verified copy.') : (bn ? 'নিচের বিদ্যমান ক্লিনিক্যাল বাধা ও অনুমোদনের শর্ত পর্যালোচনা করুন।' : 'Review the existing clinical blockers and approval requirements below.')}</p>
+        </div>
+      )}
       {/* ── Patient & Visit Traceability Bar (Hidden in Print) ────────── */}
       <div className="bg-card border border-border rounded-2xl p-5 shadow-subtle space-y-3.5 no-print">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5 border-b border-border">
@@ -614,10 +643,11 @@ export const ReportTab: React.FC = () => {
       {reportMode === 'clinician' && (
         <div className="space-y-6">
           {/* Clinician Subtab Selector (Hidden in Print) */}
-          <div className="flex items-center gap-2 border border-border/80 bg-secondary/30 rounded-2xl p-1.5 no-print overflow-x-auto shadow-2xs">
+          <div className="ui04-report-tabs ui04-nav-buttons border border-border bg-card rounded-xl p-3 no-print" role="group" aria-label={bn ? 'ক্লিনিক্যাল রিপোর্টের ধরন' : 'Clinician report types'}>
             <button
               data-testid="tab-report-weekly-diet"
               onClick={() => setClinicianSubTab('weekly_diet_plan')}
+              aria-pressed={clinicianSubTab === 'weekly_diet_plan'}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
                 clinicianSubTab === 'weekly_diet_plan'
                   ? 'bg-card text-foreground font-bold shadow-xs border border-border/80 ring-1 ring-primary/20'
@@ -630,6 +660,7 @@ export const ReportTab: React.FC = () => {
 
             <button
               onClick={() => setClinicianSubTab('clinical_assessment')}
+              aria-pressed={clinicianSubTab === 'clinical_assessment'}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
                 clinicianSubTab === 'clinical_assessment'
                   ? 'bg-card text-foreground font-bold shadow-xs border border-border/80 ring-1 ring-primary/20'
@@ -642,6 +673,7 @@ export const ReportTab: React.FC = () => {
 
             <button
               onClick={() => setClinicianSubTab('comparative_progress')}
+              aria-pressed={clinicianSubTab === 'comparative_progress'}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
                 clinicianSubTab === 'comparative_progress'
                   ? 'bg-card text-foreground font-bold shadow-xs border border-border/80 ring-1 ring-primary/20'
@@ -654,6 +686,7 @@ export const ReportTab: React.FC = () => {
 
             <button
               onClick={() => setClinicianSubTab('diet_prescription')}
+              aria-pressed={clinicianSubTab === 'diet_prescription'}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
                 clinicianSubTab === 'diet_prescription'
                   ? 'bg-card text-foreground font-bold shadow-xs border border-border/80 ring-1 ring-primary/20'
@@ -720,6 +753,7 @@ export const ReportTab: React.FC = () => {
                   analysis={activeDisplayP2}
                   patient={effectivePatientForReport}
                   lang={language}
+                  patientDocumentScope={isCurrentActiveVisit && targetVisitId && authState === 'AUTHORIZED' && currentClinician?.is_active && (currentClinician.role === 'CLINICAL_DIRECTOR' || currentClinician.role === 'TREATING_NUTRITIONIST') ? {visitId: targetVisitId, clinicianId: currentClinician.id, clinicianName: currentClinician.name} : undefined}
                   onApprove={(clinicianId, notes) => approveP2Analysis(clinicianId, notes, activeDisplayP2.visitId)}
                 />
               ) : (
@@ -817,7 +851,7 @@ export const ReportTab: React.FC = () => {
             </div>
           ) : (
             <PatientDietReportView
-              payload={patientPayload}
+              payload={sealedOutput || patientPayload}
               language={language}
               onPrint={handlePrint}
               finalPackage={finalPrescriptionPackage}

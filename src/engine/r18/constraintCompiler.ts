@@ -1,3 +1,4 @@
+import { populationInputProblems } from '../clinicalCorrection/ca0407Safety';
 /**
  * SHUDDHO Phase R18 — Stage B: Deterministic Constraint Compiler
  * Compiles non-overridable safety restrictions, authorized nutrient bounds,
@@ -13,6 +14,7 @@ import type {
   R18OptimizationContract,
 } from '../../types/r18PrecisionOptimization';
 import { evaluateFastingEligibility } from '../../clinical-safety/fastingSafetyEngine';
+import { validNonnegative } from '../clinicalCorrection/constraintAudit';
 
 export function compileR18Constraints(params: {
   contract: R18OptimizationContract;
@@ -35,6 +37,9 @@ export function compileR18Constraints(params: {
   if (legacyBounds?.sodium_mg_max != null && !['clinician_approved','prescriber_documented'].includes(legacyBounds.sodium_mg_max_provenance || '')) missingAuth.push('sodium_max_authorization_requires_review');
   if (legacyBounds?.fluid_ml_max != null && !['clinician_approved','prescriber_documented'].includes(legacyBounds.fluid_ml_max_provenance || '')) missingAuth.push('fluid_max_authorization_requires_review');
   const preSearchInfeasibilities: R18HardConstraintViolation[] = [];
+  for (const problem of populationInputProblems(patient)) {
+    preSearchInfeasibilities.push({ code: 'POPULATION_INPUT_REVIEW', scope: 'contract', scope_id: patient.id, nutrient_or_rule: 'population', explanation_en: problem, explanation_bn: 'বয়স, পরিমাপ ও জনগোষ্ঠীভিত্তিক পুষ্টি চাহিদা যাচাই প্রয়োজন।', suggested_clinician_action_en: 'Reconcile data or use a validated population-specific pathway.', suggested_clinician_action_bn: 'তথ্য সংশোধন অথবা যাচাইকৃত বিশেষ পুষ্টি পরিকল্পনা ব্যবহার করুন।' });
+  }
 
   // Feeding route block
   const feedingRouteBlocked =
@@ -61,7 +66,8 @@ export function compileR18Constraints(params: {
       spec.authorization_status === 'non_overridable_safety' ||
       spec.authorization_kind === 'population_reference_requirement';
     if (!isAuthorized) continue;
-    if (spec.scope !== 'day') { missingAuth.push(`unsupported_constraint_scope:${nid}:${spec.scope}`); continue; } // never reinterpret as daily
+    if (spec.scope !== 'day') { missingAuth.push(`unsupported_constraint_scope:${nid}:${spec.scope}`); continue; }
+    if ((spec.min !== null && !validNonnegative(spec.min)) || (spec.max !== null && !validNonnegative(spec.max)) || !spec.unit) { missingAuth.push(`invalid_bound:${nid}`); continue; } // never reinterpret as daily
 
     if (spec.max !== null && Number.isFinite(spec.max)) {
       dailyMax[nid] = { limit: spec.max, source: spec.source, unit: spec.unit };
@@ -88,6 +94,7 @@ export function compileR18Constraints(params: {
 
   // Also preserve explicit meal carb caps from R5 contract
   for (const [slot, mSpec] of Object.entries(contract.meal_carb_constraints || {})) {
+    if ((mSpec.min_g !== null && !validNonnegative(mSpec.min_g)) || (mSpec.max_g !== null && !validNonnegative(mSpec.max_g))) { missingAuth.push(`invalid_meal_carb_bound:${slot}`); continue; }
     if (mSpec.max_g !== null && Number.isFinite(mSpec.max_g)) {
       mealCarbMax[slot] = mSpec.max_g;
     }
@@ -151,6 +158,7 @@ export function compileR18Constraints(params: {
 
   // Check if R5 contract explicitly carries energy floor
   const bmr = patient.calculated?.bmr;
+  if (dailyMin.energy_kcal && dailyMin.energy_kcal.unit !== 'kcal' && (patient.bmr_floor_strategy === 'clamped_to_bmr' || patient.bmr_floor_strategy === 'clinician_custom')) missingAuth.push('energy_floor_unit_reconciliation');
   if (
     patient.population_group !== 'pediatric' &&
     patient.population_group !== 'pregnancy' &&
@@ -160,13 +168,13 @@ export function compileR18Constraints(params: {
     bmr > 0
   ) {
     dailyMin.energy_kcal = {
-      limit: bmr,
+      limit: Math.max(bmr, dailyMin.energy_kcal?.unit === 'kcal' ? dailyMin.energy_kcal.limit : 0),
       source: 'bmr_floor_strategy',
       unit: 'kcal',
     };
   }
 
-  if (patient.bmr_floor_strategy === 'clinician_custom' && typeof patient.custom_calorie_floor === 'number' && Number.isFinite(patient.custom_calorie_floor) && patient.custom_calorie_floor > 0) dailyMin.energy_kcal = { limit: patient.custom_calorie_floor, source: 'clinician_custom', unit: 'kcal' };
+  if (patient.bmr_floor_strategy === 'clinician_custom' && typeof patient.custom_calorie_floor === 'number' && Number.isFinite(patient.custom_calorie_floor) && patient.custom_calorie_floor > 0) dailyMin.energy_kcal = { limit: Math.max(patient.custom_calorie_floor, dailyMin.energy_kcal?.unit === 'kcal' ? dailyMin.energy_kcal.limit : 0), source: 'clinician_custom', unit: 'kcal' };
   void r5Contract;
 
   return {

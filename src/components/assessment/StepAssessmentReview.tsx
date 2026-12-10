@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import { useAssessment } from '@/context/AssessmentContext';
 import { prepareP2Handoff } from '@/engine/assessment/p2HandoffAdapter';
+import { ICIAdditionalContext } from './ICIAdditionalContext';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -82,6 +83,7 @@ export const StepAssessmentReview: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <ICIAdditionalContext />
       {/* Header */}
       <div>
         <div className="flex items-center justify-between">

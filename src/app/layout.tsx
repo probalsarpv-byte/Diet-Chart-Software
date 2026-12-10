@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import './ui01.css';
+import './ui0203.css';
+import './ui0405.css';
 import { PracticeProvider } from '@/context/PracticeContext';
 import { AssessmentProvider } from '@/context/AssessmentContext';
 

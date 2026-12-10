@@ -1,0 +1,18 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {ICI_REVIEW_MARKERS,labValueFields,strictReportNumber,chooseUniqueLabId,recordedReviewStatus} from '../src/engine/r7/iciExtendedLabIntake';
+import {ICI_CONTEXT_DOMAINS,captureICIContext,iciContextKey} from '../src/engine/p2/iciAdditionalContext';
+import {inventoryClinicalSources} from '../src/engine/p2/iciDataCoverage';
+test('expanded review registry has unique IDs and no blank names',()=>{assert.equal(new Set(ICI_REVIEW_MARKERS.map(x=>x[0])).size,ICI_REVIEW_MARKERS.length);assert.ok(ICI_REVIEW_MARKERS.length>=90);assert.ok(ICI_REVIEW_MARKERS.every(x=>x[0]&&x[1]));});
+test('raw exact number and explicit zero preserved',()=>{for(const raw of ['0','1.25','-1','1e-3']){const x=labValueFields(raw);assert.equal(x.original_value,raw);assert.equal(x.numeric_value,Number(raw));}});
+test('qualitative text not coerced into number',()=>{for(const raw of ['Positive','Negative','Trace','No growth','HbA2 4.6%; see report','Not detected']){const x=labValueFields(raw);assert.equal(x.text_value,raw);assert.equal(x.numeric_value,undefined);}});
+test('inequality stays nonexact',()=>{for(const raw of ['<5','>= 90','≤0.01','>100']){assert.equal(labValueFields(raw).original_value,raw);assert.equal(strictReportNumber(raw),undefined);}});
+test('malformed and nonfinite not converted',()=>{for(const raw of ['5mg','5,2','Infinity','NaN','1e999','5-10'])assert.equal(strictReportNumber(raw),undefined);});
+test('clearing value removes stale raw and normalized fields',()=>{const x=labValueFields(' ');assert.equal(x.original_value,undefined);assert.equal(x.normalized_value,undefined);assert.equal(x.canonical_unit,undefined);assert.equal(x.numeric_value,undefined);});
+test('unknown result capture does not assume normal value',()=>{assert.equal(recordedReviewStatus('Negative'),true);assert.equal(recordedReviewStatus(0),true);assert.equal(recordedReviewStatus(undefined),false);assert.equal(recordedReviewStatus(NaN),false);});
+test('unique custom ID does not overwrite duplicates or special property names',()=>{assert.equal(chooseUniqueLabId({custom_foo_1:{},custom_foo_2:{}},'foo'),'custom_foo_3');assert.match(chooseUniqueLabId({},'__proto__'),/^custom_.*_1$/) ;});
+test('all 25 supplemental contexts have a dedicated key',()=>{assert.equal(ICI_CONTEXT_DOMAINS.length,25);const a=Object.fromEntries(ICI_CONTEXT_DOMAINS.map(([id])=>[iciContextKey(id),'synthetic reported detail']));assert.equal(captureICIContext(a).length,25);assert.ok(inventoryClinicalSources({},null,a).every(x=>x.status==='source_present_needs_review'));});
+test('empty supplemental notes not interpreted as recorded',()=>{assert.deepEqual(captureICIContext({'ici_context_IL-10':' '}),[]);});
+test('unmeasured lab catalog placeholders do not imply lab data exists',()=>{const x=inventoryClinicalSources({labs:{lab_flags:[]}}, {labs:{entries:{x:{status:'not_tested',unit:'mg/dL'}}}},{});assert.equal(x[0].status,'not_located');});
+test('pending report source is recorded but not verified',()=>{const x=inventoryClinicalSources({}, {labs:{entries:{x:{status:'pending_result'}}}},{});assert.equal(x[0].status,'source_present_needs_review');});
+test('actual measured zero remains recorded',()=>{assert.equal(inventoryClinicalSources({labs:{potassium:0}},null,{})[0].status,'source_present_needs_review');});

@@ -26,6 +26,7 @@ import {
 import { R5PopulationProfile } from '../../types/r5Systems';
 import { buildR5PopulationProfile } from '../r5PopulationEngine';
 import { R7LabIntelligenceSummary } from '../../types/r7Laboratory';
+import { finiteQuantity, strictDoseConversion } from '../clinicalCorrection/ca0203Safety';
 
 export interface LifeStageUpperLimit {
   nutrient_id: string;
@@ -37,8 +38,8 @@ export interface LifeStageUpperLimit {
     child_4_8?: number;
     child_9_13?: number;
     adolescent_14_18?: number;
-    adult_19_50: number;
-    adult_51_plus: number;
+    adult_19_50?: number;
+    adult_51_plus?: number;
     pregnancy?: number;
     lactation?: number;
   };
@@ -251,18 +252,11 @@ export const R7_LIFE_STAGE_UL_REGISTRY: Record<string, LifeStageUpperLimit> = {
     nutrient_name: 'Supplemental Potassium',
     unit: 'mg',
     ul_by_stage: {
-      adult_19_50: 99, // Standard OTC limit per unit without prescription
-      adult_51_plus: 99,
-      child_1_3: 0,
-      child_4_8: 0,
-      child_9_13: 0,
-      adolescent_14_18: 99,
-      pregnancy: 99,
-      lactation: 99
+      // No established population UL. Retain conservative product-review holds separately.
     },
     renal_egfr30_caution: 'eGFR < 30 mL/min, hyperkalemia, or RAAS/K-sparing therapy: supplemental potassium CONTRAINDICATED unless inpatient/nephrologist prescribed.',
     evidence_id: 'KDIGO_CKD_2024',
-    note_en: 'Supplemental potassium requires potassium-safety clearance against renal function, serum K+, and medications.'
+    note_en: 'No established population potassium UL; 99 mg is a common supplement product amount, not a daily nutritional limit. Renal function, serum potassium and medications require individualized review.'
   }
 };
 
@@ -331,7 +325,7 @@ export function resolveLifeStageUpperLimit(
 
   const age = pop.age;
   if (age === undefined || pop.is_age_unentered) {
-    return { ul: def.ul_by_stage.adult_19_50, stageLabel: 'adult_default_age_unentered', unit: def.unit, def };
+    return { ul: undefined, stageLabel: 'age_unverified', unit: def.unit, def };
   }
   if (age < 1) {
     return { ul: def.ul_by_stage.infant_0_12m, stageLabel: 'infant_0_12m', unit: def.unit, def };
@@ -428,38 +422,12 @@ export function extractItemIngredients(item: SupplementProtocolItem): Supplement
     }
   }
 
-  // Multi-ingredient heuristic only if explicit Vitamin D3 + K2 combined string without structured array
+  // A compound product requires explicit ingredients and units; do not guess from the first number.
   const combinedText = `${item.generic_nutrient} ${item.chemical_form}`.toLowerCase();
-  if (combinedText.includes('d3') && (combinedText.includes('k2') || combinedText.includes('mk-7')) && rawDose.includes('+')) {
-    const parts = rawDose.split('+').map(p => p.trim());
-    const out: SupplementIngredient[] = [];
-    for (const part of parts) {
-      const m = part.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*(IU|mcg|mg)/i);
-      if (part.toLowerCase().includes('k2') || part.toLowerCase().includes('mk') || m?.[2]?.toLowerCase() === 'mcg') {
-        out.push({
-          nutrient_id: 'vitamin_k2',
-          nutrient_name: 'Vitamin K2 (MK-7)',
-          elemental_amount_per_unit: m ? parseFloat(m[1]) : undefined,
-          amount_unit: 'mcg',
-          prescribed_units_per_dose: unitsPerDose,
-          compound_amount_text: part,
-          is_standardized: Boolean(m),
-          is_elemental_known: Boolean(m)
-        });
-      } else {
-        out.push({
-          nutrient_id: 'vitamin_d3',
-          nutrient_name: 'Vitamin D3 (Cholecalciferol)',
-          elemental_amount_per_unit: m ? parseFloat(m[1]) : undefined,
-          amount_unit: 'IU',
-          prescribed_units_per_dose: unitsPerDose,
-          compound_amount_text: part,
-          is_standardized: Boolean(m),
-          is_elemental_known: Boolean(m)
-        });
-      }
-    }
-    if (out.length > 0) return out;
+  if ((combinedText.includes('d3') && (combinedText.includes('k2') || combinedText.includes('mk-7'))) || rawDose.includes('+')) {
+    return [{ nutrient_id: canonicalizeNutrientId(item.generic_nutrient), nutrient_name: item.generic_nutrient,
+      amount_unit: unit || 'mg', prescribed_units_per_dose: unitsPerDose, compound_amount_text: rawDose,
+      is_standardized: false, is_elemental_known: false }];
   }
 
   const nutrientId = canonicalizeNutrientId(item.generic_nutrient);
@@ -473,23 +441,16 @@ export function extractItemIngredients(item: SupplementProtocolItem): Supplement
       prescribed_units_per_dose: unitsPerDose,
       compound_amount_text: rawDose || 'UNKNOWN',
       is_standardized: !doseUnknown,
-      is_elemental_known: !doseUnknown && elementalPerUnit !== undefined
+      is_elemental_known: !doseUnknown && elementalPerUnit !== undefined && Boolean(unit)
     }
   ];
 }
 
+/** Legacy numeric API: NaN means unsupported, never a valid exposure. All internal callers check it. */
 export function normalizeNutrientDoseUnit(
-  value: number,
-  fromUnit: string | undefined,
-  targetUnit: string | undefined
+  value: number, fromUnit: string | undefined, targetUnit: string | undefined, nutrientId?: string
 ): number {
-  const f = (fromUnit || '').toLowerCase();
-  const t = (targetUnit || '').toLowerCase();
-  if (!f || !t || f === t) return value;
-  if (f === 'g' && t === 'mg') return value * 1000;
-  if (f === 'mg' && t === 'mcg') return value * 1000;
-  if (f === 'mcg' && t === 'mg') return value / 1000;
-  return value;
+  return strictDoseConversion(value, fromUnit, targetUnit, nutrientId) ?? NaN;
 }
 
 export interface CalculateExposureOptions {
@@ -558,7 +519,7 @@ export function calculateR7SupplementExposure(options: CalculateExposureOptions)
     for (const ing of ingredients) {
       const nid = ing.nutrient_id;
       const ulResolution = resolveLifeStageUpperLimit(nid, patient, population);
-      const targetUnit = ulResolution.unit || ing.amount_unit || 'mg';
+      const targetUnit = exposuresByNutrient[nid]?.unit || ulResolution.unit || ing.amount_unit || ''; 
 
       if (!exposuresByNutrient[nid]) {
         exposuresByNutrient[nid] = {
@@ -584,7 +545,13 @@ export function calculateR7SupplementExposure(options: CalculateExposureOptions)
       const bucket = exposuresByNutrient[nid];
       const unitsCount = ing.prescribed_units_per_dose ?? item.prescribed_units_per_dose ?? 1;
 
-      if (!ing.is_elemental_known || ing.elemental_amount_per_unit === undefined || Number.isNaN(ing.elemental_amount_per_unit)) {
+      if (ulResolution.stageLabel === 'age_unverified') {
+        const reason = `${item.generic_nutrient} (${item.id}): age-specific UL cannot be verified.`;
+        bucket.is_incomplete_exposure = true;
+        bucket.incomplete_reasons.push(reason);
+        if (!incompleteItems.includes(reason)) incompleteItems.push(reason);
+      }
+      if (!ing.is_elemental_known || !finiteQuantity(ing.elemental_amount_per_unit) || !finiteQuantity(unitsCount) || unitsCount <= 0) {
         bucket.is_incomplete_exposure = true;
         const reason = `${item.generic_nutrient} (${item.id}): exact elemental amount unknown/unstandardized.`;
         if (!bucket.incomplete_reasons.includes(reason)) bucket.incomplete_reasons.push(reason);
@@ -601,7 +568,15 @@ export function calculateR7SupplementExposure(options: CalculateExposureOptions)
       }
 
       const singleAdminRaw = ing.elemental_amount_per_unit * unitsCount;
-      const singleAdminNormalized = normalizeNutrientDoseUnit(singleAdminRaw, ing.amount_unit, targetUnit);
+      const singleAdminNormalized = normalizeNutrientDoseUnit(singleAdminRaw, ing.amount_unit, targetUnit, nid);
+      if (!finiteQuantity(singleAdminNormalized)) {
+        const reason = `${item.generic_nutrient} (${item.id}): invalid or incompatible dose unit ${ing.amount_unit || 'unknown'} → ${targetUnit || 'unknown'}.`;
+        bucket.is_incomplete_exposure = true;
+        bucket.incomplete_reasons.push(reason);
+        if (!incompleteItems.includes(reason)) incompleteItems.push(reason);
+        bucket.contributing_items.push({item_id:item.id,label:ing.nutrient_name,approval_status:item.approval_status,daily_contribution:0,single_dose_contribution:0,is_incomplete:true});
+        continue;
+      }
 
       if (singleAdminNormalized > bucket.max_single_admin_dose) {
         bucket.max_single_admin_dose = singleAdminNormalized;
@@ -609,7 +584,7 @@ export function calculateR7SupplementExposure(options: CalculateExposureOptions)
 
       let dailyContribution = 0;
       let contributionIncomplete = false;
-      if (freqInfo.multiplier !== undefined) {
+      if (freqInfo.multiplier !== undefined && !item.is_frequency_unknown) {
         dailyContribution = singleAdminNormalized * freqInfo.multiplier;
       } else if (freqInfo.isBolus) {
         // Single bolus dose is evaluated on max_single_admin_dose and flagged for supervision
@@ -647,7 +622,7 @@ export function calculateR7SupplementExposure(options: CalculateExposureOptions)
     for (const [rawKey, dietEntry] of Object.entries(fortifiedDietByNutrient)) {
       const nid = canonicalizeNutrientId(rawKey);
       const ulResolution = resolveLifeStageUpperLimit(nid, patient, population);
-      const targetUnit = ulResolution.unit || dietEntry.unit;
+      const targetUnit = exposuresByNutrient[nid]?.unit || ulResolution.unit || dietEntry.unit;
       if (!exposuresByNutrient[nid]) {
         exposuresByNutrient[nid] = {
           nutrient_id: nid,
@@ -669,7 +644,14 @@ export function calculateR7SupplementExposure(options: CalculateExposureOptions)
         };
       }
       const bucket = exposuresByNutrient[nid];
-      const normVal = normalizeNutrientDoseUnit(dietEntry.amount, dietEntry.unit, targetUnit);
+      const normVal = normalizeNutrientDoseUnit(dietEntry.amount, dietEntry.unit, targetUnit, nid);
+      if (!finiteQuantity(normVal) || ulResolution.stageLabel === 'age_unverified') {
+        const reason = `${rawKey}: fortified exposure unit, amount or age-specific UL unverified.`;
+        bucket.is_incomplete_exposure = true;
+        bucket.incomplete_reasons.push(reason);
+        if (!incompleteItems.includes(reason)) incompleteItems.push(reason);
+        if (!finiteQuantity(normVal)) continue;
+      }
       bucket.fortified_diet_daily += normVal;
       bucket.combined_daily =
         bucket.current_approved_daily + bucket.proposed_candidate_daily + bucket.fortified_diet_daily;
@@ -693,6 +675,10 @@ export function calculateR7SupplementExposure(options: CalculateExposureOptions)
     bucket.combined_daily = Number(bucket.combined_daily.toFixed(2));
 
     const def = R7_LIFE_STAGE_UL_REGISTRY[bucket.nutrient_id];
+    // Preserve existing conservative product escalation policy without mislabeling it a population UL.
+    if (bucket.nutrient_id === 'potassium' && (bucket.combined_daily > 99 || bucket.max_single_admin_dose > 99 || (typeof population.age === 'number' && population.age < 14 && bucket.combined_daily > 0))) {
+      safetyBlocks.push('Supplemental potassium requires prescriber reconciliation under the existing conservative product-review policy (not a nutritional UL). Review dose, formulation, renal function, serum potassium and medications.');
+    }
 
     if (bucket.tolerable_upper_limit !== undefined && bucket.combined_daily > bucket.tolerable_upper_limit) {
       bucket.exceeds_ul = true;

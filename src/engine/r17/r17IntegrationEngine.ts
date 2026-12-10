@@ -308,7 +308,7 @@ export function buildR17IntegratedNutritionContract(params: {
     sodium_max_mg: makeSpec(sodiumAuth.is_explicit ? sodiumAuth.value : null, 'mg/day', sodiumAuth.is_explicit ? 'clinician_authorized' : 'missing_unresolved', 'day'),
     fluid_max_ml: makeSpec(fluidAuth.is_explicit ? explicitFluidValue : null, 'mL/day', fluidAuth.is_explicit ? 'clinician_authorized' : 'missing_unresolved', 'day'),
     protein_max_g: makeSpec(isRenalSelected && ['clinician_approved','prescriber_documented'].includes(r5Contract?.nutrient_constraints?.protein_g_per_kg_max_provenance || '') && patient.weight_kg > 0 && typeof r5Contract?.nutrient_constraints?.protein_g_per_kg_max === 'number' ? r5Contract.nutrient_constraints.protein_g_per_kg_max * patient.weight_kg : null, 'g/day', 'clinician_authorized', 'day'),
-    protein_target_g: makeSpec(!isRenalSelected ? proteinAuthKg : null, 'g/day', 'clinician_authorized', 'day'),
+    protein_target_g: makeSpec(!isRenalSelected ? proteinAuthKg : null, 'g/day', 'calculated_candidate_only', 'day'),
     carbohydrate_max_g: makeSpec(['clinician_approved','prescriber_documented'].includes(r5Contract?.nutrient_constraints?.carbohydrate_g_max_provenance || '') ? r5Contract?.nutrient_constraints?.carbohydrate_g_max : null, 'g/day', 'clinician_authorized', 'day'),
   };
 

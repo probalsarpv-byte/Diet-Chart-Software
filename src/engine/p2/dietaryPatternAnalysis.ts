@@ -91,14 +91,7 @@ export function analyzeDietaryPattern(
     }
   }
 
-  // Fallback heuristics if no specific plant items recorded
-  if (answeredCount === 0) {
-    if (patient.dietary_preferences?.is_vegetarian) {
-      plantScore = Math.max(plantScore, 6);
-      answeredCount = Math.max(answeredCount, 7);
-    }
-  }
-
+  // Vegetarian preference is not observed dietary diversity. Keep missing data missing.
   const unansweredCount = PLANT_FOOD_GROUPS.length - answeredCount;
 
   // Completeness status
@@ -112,7 +105,7 @@ export function analyzeDietaryPattern(
 
   if (!dietaryFrequencyAssessment?.summary || plantDiversityRank === 'uncertain') {
     const scoreToEvaluate = dietaryFrequencyAssessment?.summary?.weekly_plant_diversity_score ?? plantScore;
-    if (completenessStatus === 'minimal' && !dietaryFrequencyAssessment?.summary) {
+    if (completenessStatus === 'minimal') {
       plantDiversityRank = 'uncertain';
     } else if (scoreToEvaluate >= 9) {
       plantDiversityRank = 'high';
@@ -141,18 +134,19 @@ export function analyzeDietaryPattern(
     dietaryFrequencyAssessment?.summary?.protein_intake_frequency_rank ?? (dietaryFrequencyAssessment?.summary as any)?.protein_frequency_rank ?? 'moderate';
 
   if (!dietaryFrequencyAssessment?.summary) {
+    const positiveFrequency=(v:unknown)=>typeof v==='string'&& !['','0_times','zero','unknown','not_sure','not_assessed','none','never'].includes(v.trim().toLowerCase());
     const hasFish =
-      (assessmentAnswers['fish_sweetwater_rui_katla'] && assessmentAnswers['fish_sweetwater_rui_katla'] !== '0_times') ||
-      (assessmentAnswers['ffq_fish_seafood'] && assessmentAnswers['ffq_fish_seafood'] !== '0_times');
+      positiveFrequency(assessmentAnswers['fish_sweetwater_rui_katla']) ||
+      positiveFrequency(assessmentAnswers['ffq_fish_seafood']);
     const hasEgg =
-      (assessmentAnswers['eggs_whole'] && assessmentAnswers['eggs_whole'] !== '0_times') ||
-      (assessmentAnswers['ffq_poultry_eggs'] && assessmentAnswers['ffq_poultry_eggs'] !== '0_times');
+      positiveFrequency(assessmentAnswers['eggs_whole']) ||
+      positiveFrequency(assessmentAnswers['ffq_poultry_eggs']);
     const hasMeat =
-      (assessmentAnswers['red_meat_beef_mutton'] && assessmentAnswers['red_meat_beef_mutton'] !== '0_times') ||
-      (assessmentAnswers['ffq_red_meat'] && assessmentAnswers['ffq_red_meat'] !== '0_times');
+      positiveFrequency(assessmentAnswers['red_meat_beef_mutton']) ||
+      positiveFrequency(assessmentAnswers['ffq_red_meat']);
     const hasDal =
-      (assessmentAnswers['lentils_dal_soup'] && assessmentAnswers['lentils_dal_soup'] !== '0_times') ||
-      (assessmentAnswers['ffq_lentils_pulses'] && assessmentAnswers['ffq_lentils_pulses'] !== '0_times');
+      positiveFrequency(assessmentAnswers['lentils_dal_soup']) ||
+      positiveFrequency(assessmentAnswers['ffq_lentils_pulses']);
 
     const proteinSourcesCount = [hasFish, hasEgg, hasMeat, hasDal].filter(Boolean).length;
     if (proteinSourcesCount >= 3) proteinFrequencyRank = 'high';

@@ -543,10 +543,10 @@ export const DietChartTab: React.FC = () => {
   const isApprovalBlocked = hasHardStop || hasIncompleteTargets;
 
   return (
-    <div className="space-y-6 pb-12" data-testid="diet-chart-workspace">
+    <div className="ui03-diet space-y-6 pb-12" data-testid="diet-chart-workspace">
       
       {/* ── Top Clinical Traceability Bar ────────────────────────────────────────── */}
-      <div className="bg-card border border-border rounded-2xl p-5 shadow-subtle space-y-3.5" data-testid="clinical-traceability-bar">
+      <div className="ui03-traceability bg-card border border-border rounded-2xl p-5 space-y-3.5" data-testid="clinical-traceability-bar">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-3.5">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-subtle">
@@ -1358,24 +1358,37 @@ export const DietChartTab: React.FC = () => {
       )}
 
       {/* ── Studio Layout: Main Meal Planner (65%) vs Sticky Inspector Rail (35%) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="ui02-section-links no-print" role="group" aria-label={bn ? 'ডায়েট পরিকল্পনার অংশ' : 'Diet workspace sections'}>
+        <a href="#ui03-meal-planner">{bn ? 'দিন ও খাবার' : 'Meals & days'}</a>
+        <a href="#ui03-weekly-summary">{bn ? 'সাপ্তাহিক সারাংশ' : 'Weekly summary'}</a>
+        <a href="#ui03-nutrient-inspector">{bn ? 'পুষ্টি ও নিরাপত্তা' : 'Nutrition & safety'}</a>
+      </div>
+      <div className="ui03-diet-grid grid grid-cols-1 gap-5 items-start">
         
         {/* ── Left Column: Main Meal Planning Studio (8 cols / ~65%) ── */}
-        <div className="lg:col-span-8 space-y-6">
+        <div id="ui03-meal-planner" tabIndex={-1} className="ui03-meal-planner min-w-0 space-y-6">
           
+          {weeklyDietPlan?.patient_id===patient.id && weeklyDietPlan.p2_handoff_summary?.iciDraftReview?.visitId===weeklyDietPlan.visit_id && !!weeklyDietPlan.p2_handoff_summary?.iciDraftReview?.actions.length && (
+            <details className="rounded-xl border border-border bg-card p-3 no-print" data-testid="ici-d-diet-review">
+              <summary className="cursor-pointer text-sm font-semibold">{bn?'ব্যক্তিকেন্দ্রিক খাদ্য পরিকল্পনার ক্লিনিক্যাল কারণ — পর্যালোচনা':'Individualized diet rationale — review'}</summary>
+              <p className="text-xs text-muted-foreground mt-2">{bn?'খসড়া পর্যালোচনা, অনুমোদিত পুষ্টি লক্ষ্য নয়।':'Draft review only; not a new prescribed nutrient target.'}</p>
+              <ul className="mt-2 space-y-2 text-sm">{(weeklyDietPlan.p2_handoff_summary?.iciDraftReview?.actions||[]).filter(a=>a.channels.includes('diet')||a.channels.includes('food_alternatives')).map(a=><li key={a.ruleId}>{bn?a.review_bn:a.review_en}<span className="block text-xs text-muted-foreground">{a.ruleId}</span></li>)}</ul>
+            </details>
+          )}
+          {weeklyDietPlan?.patient_id===patient.id && !!weeklyDietPlan.p2_handoff_summary?.iciDietReviewNotes?.length && <details className="rounded-lg border border-border p-3 no-print" data-testid="ici-de-adaptive-plan-notes"><summary className="cursor-pointer font-semibold text-sm">{bn?'আগের প্রতিক্রিয়া ও পরিকল্পনা পুনর্মূল্যায়ন':'Previous response & draft review'}</summary>{weeklyDietPlan.p2_handoff_summary.iciDietReviewNotes.map((note,i)=><p key={i} className="text-xs mt-1">{note}</p>)}</details>}
           {/* 7-Day Rotation Rail Tabs */}
           <div className="bg-card border border-border/80 rounded-2xl p-3 shadow-subtle">
             <div className="flex items-center justify-between mb-2.5 px-1">
               <span className="text-xs font-bold text-foreground flex items-center gap-1.5 uppercase tracking-wider">
                 <Calendar className="h-3.5 w-3.5 text-primary" />
-                <span>{bn ? '৭-দিনের সাইক্লিক্যাল ডায়েট রোটেশন' : '7-Day Rotation Rail'}</span>
+                <span>{bn ? '৭ দিনের পরিকল্পনা' : '7-day plan'}</span>
               </span>
               <span className="text-[11px] text-muted-foreground font-mono">
                 {bn ? `সক্রিয় দিন: ${activeDayNumber} / ৭` : `Active: Day ${activeDayNumber} / 7`}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2" role="tablist">
+            <div className="ui03-day-tabs grid gap-2" role="tablist" aria-label={bn ? 'ডায়েটের দিন' : 'Diet plan days'}>
               {[1, 2, 3, 4, 5, 6, 7].map(dayNum => {
                 const dayData = weeklyDietPlan?.days?.find(d => d.day_number === dayNum);
                 const isActive = activeDayNumber === dayNum;
@@ -1514,7 +1527,7 @@ export const DietChartTab: React.FC = () => {
 
                   <button
                     onClick={() => setSelectedMealForAdd(meal.id)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm shadow-emerald-900/20 ring-1 ring-emerald-500/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary hover:bg-primary-hover text-primary-foreground transition-colors"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>{bn ? 'খাবার যুক্ত' : 'Add Food'}</span>
@@ -1555,7 +1568,7 @@ export const DietChartTab: React.FC = () => {
               )}
 
               {/* Items Table */}
-              <div className="overflow-x-auto">
+              <div className="ui03-meal-table overflow-x-auto" tabIndex={0} role="region" aria-label={bn ? meal.title_bn : meal.title_en}>
                 <table className="w-full text-left text-xs">
                   <thead className="bg-secondary/20 text-muted-foreground border-b border-border/60 text-[11px]">
                     <tr>
@@ -1715,7 +1728,7 @@ export const DietChartTab: React.FC = () => {
       </div>
 
       {/* ── 7-Day Nutrition Overview Matrix ─────────────────────────────────────── */}
-      <div className="bg-card border border-border/80 rounded-3xl p-6 shadow-sm hover:shadow-md transition-all space-y-5" data-testid="weekly-overview-matrix">
+      <div className="bg-card border border-border/80 rounded-3xl p-6 shadow-sm hover:shadow-md transition-all space-y-5" id="ui03-weekly-summary" tabIndex={-1} data-testid="weekly-overview-matrix">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-4">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-primary/10 text-primary border border-primary/20">
@@ -1737,7 +1750,7 @@ export const DietChartTab: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-2xl border border-border/60">
+        <div className="ui03-weekly-table overflow-x-auto rounded-2xl border border-border/60" tabIndex={0} role="region" aria-label={bn ? 'সাপ্তাহিক পুষ্টি টেবিল' : 'Weekly nutrition table'}>
           <table className="w-full text-left text-xs" data-testid="weekly-overview-table">
             <thead className="bg-secondary/40 text-muted-foreground border-b border-border/60 text-[11px]">
               <tr>
@@ -1840,7 +1853,7 @@ export const DietChartTab: React.FC = () => {
     </div>
 
     {/* ── Right Column: Sticky Nutrition & Safety Inspector (4 cols / ~35%) ── */}
-    <div className="lg:col-span-4 space-y-5 lg:sticky lg:top-6">
+    <div id="ui03-nutrient-inspector" tabIndex={-1} className="ui03-inspector min-w-0 space-y-5">
       
       {/* Card 1: Macro Targets & Energy Distribution */}
       <div className="bg-card border border-border/80 rounded-2xl p-5 shadow-subtle space-y-4">

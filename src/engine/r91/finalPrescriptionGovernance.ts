@@ -27,6 +27,8 @@ import { evaluateFastingEligibility } from '../../clinical-safety/fastingSafetyE
 import type { LongitudinalPatientRecord } from '../../types/r10Longitudinal';
 import type { EvidenceRevisionEntry, R16UncertaintyAssessment } from '../../types/r16SafetyIntelligence';
 import { loadLivingEvidenceRegistry } from '../r16/livingEvidenceEngine';
+import { populationInputProblems, prescriptionStructureProblems, authorizedFinalActor, validPatientProjection, canonicalClinicalJSON, matchesScope } from '../clinicalCorrection/ca0407Safety';
+import { stageStorage, recoveryRequired } from '../consolidated/verifiedStorage';
 
 export interface FinalApprovalStorageAdapter {
   getItem<T = any>(key: string): T | null;
@@ -183,7 +185,7 @@ export function computeFinalPrescriptionFingerprint(options: {
             raw_g: it.raw_weight_g,
             cooked_g: it.cooked_weight_g,
             recipe: it.recipe_reference
-              ? `${it.recipe_reference.recipe_id}:${it.recipe_reference.version}:${it.recipe_reference.prescribed_servings}`
+              ? it.recipe_reference
               : null
           }))
         }))
@@ -251,6 +253,11 @@ export function computeFinalPrescriptionFingerprint(options: {
     meal_timings: (weeklyDietPlan?.days || []).map(d => (d.meals || []).map(m => `${m.meal_type}:${m.scheduled_time || m.target_time || ''}`).join('|')),
     diet_sig: weeklyDietPlan ? computeDietChartSignature(weeklyDietPlan) : null,
     diet_items_content: dietItemsContent,
+    actual_nutrition_targets: patient.calculated || null,
+    lab_values_and_units: patient.labs || null,
+    verified_lab_observations: r7LabSummary?.observations || null,
+    protocol_content: r4Protocol ? { lifestyle: r4Protocol.lifestyle, exercise: r4Protocol.exercise, sleep: r4Protocol.sleep, hydration: r4Protocol.hydration, supplements: r4Protocol.supplements, chronotherapy: r4Protocol.chronotherapy_timeline, stress_management: r4Protocol.stress_management } : null,
+    flexible_meal_rules: flexiblePrescription?.meal_rules || null,
     flex_id: flexiblePrescription?.prescription_id || null,
     flex_ver: flexiblePrescription?.version || null,
     flex_status: flexiblePrescription?.status || null,
@@ -302,7 +309,7 @@ export function computeFinalPrescriptionFingerprint(options: {
         : null
   };
 
-  return stableHash(JSON.stringify(payload));
+  return stableHash(canonicalClinicalJSON(payload));
 }
 
 export function evaluatePrescriptionReleaseFingerprint(options: {
@@ -475,6 +482,15 @@ export function assembleFinalPatientPrescriptionPackage(options: {
     );
   }
 
+  const additionalBlocks = [
+    ...populationInputProblems(patient),
+    ...prescriptionStructureProblems(rxMode, patient.id, visitId, weeklyDietPlan, flexiblePrescription),
+  ];
+  if (!releaseEligibility?.isEligible) additionalBlocks.push('Current release eligibility must be verified explicitly.');
+  if (r4Protocol && (!matchesScope(r4Protocol, patient.id, visitId) || r4Protocol.invalidated_at)) additionalBlocks.push('Protocol scope mismatch or invalidated protocol.');
+  if (rxMode !== 'structured' && (r5Contract?.nutrient_constraints?.fluid_ml_max != null || r5Contract?.nutrient_constraints?.potassium_mg_max != null || r5Contract?.nutrient_constraints?.phosphorus_mg_max != null || r5Contract?.nutrient_constraints?.sodium_mg_max != null || Object.keys(r5Contract?.meal_carbohydrate_targets || {}).length || Object.keys(patient.clinician_meal_carb_targets || {}).length)) additionalBlocks.push('Flexible combinations under hard clinical bounds require independent all-combination validation before release.');
+  blockingEn.push(...additionalBlocks);
+  if (additionalBlocks.length) blockingBn.push('রোগী-ভিজিট, বিশেষ জনগোষ্ঠী, পরিকল্পনা বা নিরাপত্তা যাচাই অসম্পূর্ণ; প্রেসক্রিপশন প্রকাশ স্থগিত।');
   const dedupEn = Array.from(new Set(blockingEn));
   const dedupBn = Array.from(new Set(blockingBn));
 
@@ -625,7 +641,7 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     compiledPatientProjection = null
   } = options;
 
-  if (!patient?.id || !visitId || !approvingClinician?.name?.trim()) {
+  if (!patient?.id || !visitId || !authorizedFinalActor(approvingClinician)) {
     return { ok: false, error: 'Patient, visit, and licensed clinician identity are required to freeze final approval.' };
   }
 
@@ -636,10 +652,10 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     };
   }
 
-  if (releaseEligibility && !releaseEligibility.isEligible) {
+  if (!releaseEligibility?.isEligible) {
     return {
       ok: false,
-      error: releaseEligibility.blockingReasons[0] || 'Release eligibility checks failed; cannot freeze final prescription.'
+      error: releaseEligibility?.blockingReasons[0] || 'Release eligibility checks failed; cannot freeze final prescription.'
     };
   }
 
@@ -648,6 +664,7 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
     medication_records: (medications as any) ?? patient.medication_records
   });
 
+  if (!validPatientProjection(compiledPatientProjection, patient.id, visitId)) return { ok: false, error: 'A matching patient-facing projection is required before sealing.' };
   const approvalFingerprint = computeFinalPrescriptionFingerprint({
     patient,
     visitId,
@@ -705,7 +722,18 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
   }));
 
   const revListKey = getFinalApprovalRevisionsKey(patient.id, visitId);
-  const existingRevs = storage.getItem<FinalPrescriptionSnapshot[]>(revListKey) || [];
+  const rawRevs = storage.getItem<FinalPrescriptionSnapshot[]>(revListKey);
+  const currentKey = getFinalApprovalSnapshotKey(patient.id, visitId);
+  if (recoveryRequired(currentKey) || recoveryRequired(revListKey) || (rawRevs !== null && !Array.isArray(rawRevs))) return { ok: false, error: 'Approval storage requires recovery; original records preserved.' };
+  const existingRevs = rawRevs || [];
+  const invalidHistory = existingRevs.some(r => {
+    if (!r || !matchesScope(r, patient.id, visitId) || !r.integrity_checksum) return true;
+    const { integrity_checksum, ...rest } = r;
+    return computeSnapshotIntegrityChecksum(rest) !== integrity_checksum;
+  });
+  if (invalidHistory) return { ok: false, error: 'Approval history integrity failed; do not overwrite historical records.' };
+  const previous = storage.getItem<FinalPrescriptionSnapshot>(currentKey);
+  if (previous && !existingRevs.some(r => r.snapshot_id === previous.snapshot_id && canonicalClinicalJSON(r) === canonicalClinicalJSON(previous))) return { ok: false, error: 'Current approval is absent from verified revision history; recover before resealing.' };
   const nextRevisionId = `rev_${patient.id}_${visitId}_${existingRevs.length + 1}_${Date.now()}`;
 
   const unsignedSnapshot: Omit<FinalPrescriptionSnapshot, 'integrity_checksum'> = {
@@ -744,24 +772,14 @@ export function recordFinalPrescriptionApprovalSnapshot(options: {
   };
 
   const key = getFinalApprovalSnapshotKey(patient.id, visitId);
-  const wrote = storage.setItem(key, fullSnapshot);
-  const readBack = wrote ? storage.getItem<FinalPrescriptionSnapshot>(key) : null;
-  if (
-    !wrote ||
-    !readBack ||
-    readBack.snapshot_id !== fullSnapshot.snapshot_id ||
-    readBack.approval_fingerprint !== fullSnapshot.approval_fingerprint ||
-    readBack.integrity_checksum !== fullSnapshot.integrity_checksum
-  ) {
-    return {
-      ok: false,
-      error: 'Durable storage write-verify failed while persisting final approval snapshot.'
-    };
-  }
-
-  // C02: Append-only immutable revision history (never overwrite prior approved revisions)
-  const nextRevs = [...existingRevs, readBack];
-  storage.setItem(revListKey, nextRevs);
+  // Existing verified staged-write infrastructure. Not a database transaction.
+  const staged = stageStorage(storage);
+  staged.storage.setItem(revListKey, [...existingRevs, fullSnapshot]);
+  staged.storage.setItem(key, fullSnapshot);
+  const committed = staged.commit();
+  if (!committed.ok) return { ok: false, error: committed.error || 'Final approval write verification failed.' };
+  const readBack = storage.getItem<FinalPrescriptionSnapshot>(key);
+  if (!readBack || canonicalClinicalJSON(readBack) !== canonicalClinicalJSON(fullSnapshot)) return { ok: false, error: 'Final approval read-back verification failed.' };
 
   return { ok: true, snapshot: readBack };
 }
@@ -779,7 +797,7 @@ export function loadFinalPrescriptionRevisionHistory(
       return { snapshot: raw, integrityValid: false, legacyIncomplete: true };
     }
     const { integrity_checksum, ...rest } = raw;
-    const valid = computeSnapshotIntegrityChecksum(rest) === integrity_checksum;
+    const valid = matchesScope(raw, patientId, visitId) && computeSnapshotIntegrityChecksum(rest) === integrity_checksum;
     return { snapshot: raw, integrityValid: valid, legacyIncomplete: !raw.approved_content_fingerprint };
   });
 }
@@ -797,6 +815,8 @@ export function loadPersistedFinalPrescriptionSnapshot(
     return { snapshot: null, integrityValid: false, corruptionDetected: false };
   }
   const key = getFinalApprovalSnapshotKey(patientId, visitId);
+  const revisionsKey = getFinalApprovalRevisionsKey(patientId, visitId);
+  if (recoveryRequired(key) || recoveryRequired(revisionsKey)) return { snapshot: null, integrityValid: false, corruptionDetected: true };
   const raw = storage.getItem<FinalPrescriptionSnapshot>(key);
   if (!raw) {
     return { snapshot: null, integrityValid: false, corruptionDetected: false };
@@ -826,5 +846,8 @@ export function loadPersistedFinalPrescriptionSnapshot(
       return { snapshot: null, integrityValid: false, corruptionDetected: true };
     }
   }
+  const revisions = storage.getItem<FinalPrescriptionSnapshot[]>(revisionsKey);
+  if (!Array.isArray(revisions) || !revisions.some(r => r?.snapshot_id === raw.snapshot_id && canonicalClinicalJSON(r) === canonicalClinicalJSON(raw))) return { snapshot: null, integrityValid: false, corruptionDetected: true };
+  if (!matchesScope(raw.final_package, patientId, visitId) || !raw.final_package?.is_ready_for_patient_release || !validPatientProjection(raw.patient_projection, patientId, visitId)) return { snapshot: null, integrityValid: false, corruptionDetected: true };
   return { snapshot: raw, integrityValid: true, corruptionDetected: false };
 }

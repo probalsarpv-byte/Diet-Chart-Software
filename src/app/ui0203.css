@@ -1,0 +1,94 @@
+/* UI02/03 — screen only. No clinical calculations or print styles. */
+@media screen {
+  .shuddho-workspace :is(.ui02-patients,.ui02-assessment,.ui03-intelligence,.ui03-diet) {min-width:0;}
+  .shuddho-workspace :is(.ui02-page-heading,.ui03-traceability) {border-top:3px solid hsl(var(--primary));}
+  .shuddho-workspace :is(.ui02-page-heading h1,.ui02-page-heading h2,.ui03-traceability h1) {font-size:clamp(20px,2vw,26px);line-height:1.4;overflow-wrap:anywhere;}
+  .shuddho-workspace :is(.ui02-patients,.ui02-assessment,.ui03-intelligence,.ui03-diet) :is(h2,h3) {line-height:1.45;}
+  .shuddho-workspace :is(.ui02-directory,.ui02-dossier,.ui02-assessment-form,.ui03-meal-planner,.ui03-inspector) > div {min-width:0;}
+  .shuddho-workspace .ui02-section-links {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+  .shuddho-workspace .ui02-section-links a,.shuddho-workspace .ui02-step-jump {display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 14px;border:1px solid hsl(var(--border));border-radius:8px;background:hsl(var(--card));color:hsl(var(--foreground));font-size:13px;font-weight:600;text-decoration:none;}
+  .shuddho-workspace .ui02-section-links a:hover,.shuddho-workspace .ui02-step-jump:hover {background:hsl(var(--secondary));color:hsl(var(--primary));}
+  .shuddho-workspace :is(#ui02-patient-directory,#ui02-patient-dossier,#ui02-active-step,#ui02-desktop-snapshot,#ui03-meal-planner,#ui03-weekly-summary,#ui03-nutrient-inspector) {scroll-margin-top:160px;}
+  .shuddho-workspace .ui02-patient-grid {grid-template-columns:minmax(0,1fr);}
+  .shuddho-workspace .ui02-directory table {min-width:610px;}
+  .shuddho-workspace :is(.ui02-table-scroll,.ui03-meal-table,.ui03-weekly-table) {max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;}
+  .shuddho-workspace :is(.ui02-table-scroll,.ui03-meal-table,.ui03-weekly-table):focus-visible {outline:2px solid hsl(var(--ring));outline-offset:2px;}
+  .shuddho-workspace :is(.ui02-directory,.ui03-meal-table,.ui03-weekly-table) th {white-space:normal;font-weight:600;}
+  .shuddho-workspace .ui02-directory td:first-child {overflow-wrap:anywhere;min-width:165px;}
+  .shuddho-workspace :is(.ui02-directory,.ui02-dossier) button {min-height:36px;}
+  .shuddho-workspace .ui02-assessment-grid {grid-template-columns:minmax(0,1fr);}
+  .shuddho-workspace .ui02-desktop-snapshot, .shuddho-workspace .ui02-section-links .ui02-desktop-snapshot-link {display:none;}
+  .shuddho-workspace .ui02-snapshot-toggle {display:inline-flex;}
+  .shuddho-workspace .ui02-assessment-form :is(h2,h3) {font-size:17px;}
+  .shuddho-workspace .ui02-assessment-form :is(input,select,textarea) {max-width:100%;}
+  .shuddho-workspace .ui02-assessment-form label {overflow-wrap:anywhere;}
+  .shuddho-workspace .ui02-step-buttons {display:grid;grid-template-columns:minmax(0,1fr);gap:5px;}
+  .shuddho-workspace .ui02-step-buttons button {min-width:0;min-height:42px;border:1px solid transparent;gap:6px;}
+  .shuddho-workspace .ui02-step-label {white-space:normal;overflow-wrap:anywhere;min-width:0;}
+  .shuddho-workspace .ui02-step-buttons [aria-current='step'] {background:hsl(var(--primary)/.12);color:hsl(var(--primary));border-color:hsl(var(--primary)/.3);box-shadow:inset 3px 0 hsl(var(--primary));}
+  .shuddho-workspace .ui02-step-buttons [aria-current='step'] svg {color:hsl(var(--primary));}
+  .shuddho-workspace .ui02-step-jump {margin-top:8px;width:100%;}
+  .shuddho-workspace .ui03-analysis-nav {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;}
+  .shuddho-workspace .ui03-analysis-group {min-width:0;}
+  .shuddho-workspace .ui03-group-label {font-size:12px;color:hsl(var(--muted-foreground));font-weight:600;margin:0 0 7px 2px;}
+  .shuddho-workspace .ui03-analysis-buttons {display:flex;flex-wrap:wrap;gap:6px;}
+  .shuddho-workspace .ui03-analysis-buttons button {min-height:38px;min-width:0;white-space:normal;text-align:start;border:1px solid hsl(var(--border));}
+  .shuddho-workspace .ui03-analysis-buttons [aria-pressed='true'] {background:hsl(var(--primary)/.12);border-color:hsl(var(--primary)/.4);color:hsl(var(--primary));box-shadow:none;}
+  .shuddho-workspace .ui03-diet-grid {grid-template-columns:minmax(0,1fr);}
+  .shuddho-workspace .ui03-day-tabs {grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));}
+  .shuddho-workspace .ui03-day-tabs button {min-width:0;min-height:74px;padding:10px;}
+  .shuddho-workspace .ui03-day-tabs button .truncate {overflow:visible;white-space:normal;overflow-wrap:anywhere;}
+  .shuddho-workspace .ui03-day-tabs button > div {flex-wrap:wrap;gap:4px;}
+  .shuddho-workspace .ui03-day-tabs [aria-selected='true'] {box-shadow:inset 0 -3px hsl(var(--primary));}
+  .shuddho-workspace .ui03-meal-table table {min-width:680px;}
+  .shuddho-workspace .ui03-weekly-table table {min-width:720px;}
+  .shuddho-workspace .ui03-meal-planner [data-testid^='meal-card-'] {min-width:0;}
+  .shuddho-workspace .ui03-meal-planner [data-testid^='meal-card-'] > div:first-child > div {min-width:0;flex-wrap:wrap;}
+  .shuddho-workspace .ui03-diet :is([data-testid='clinical-traceability-bar'],[data-testid='diet-authoring-delivery-bar'],[data-testid^='meal-card-']) button {min-height:36px;}
+  .shuddho-workspace .ui03-diet :is([data-testid='clinical-traceability-bar'],[data-testid='diet-authoring-delivery-bar'],[data-testid='live-diet-feedback-strip']) {overflow-wrap:anywhere;}
+  .shuddho-workspace .ui03-diet [data-testid='diet-authoring-delivery-bar'] :is(button,span) {white-space:normal;}
+  .shuddho-workspace .ui03-diet [data-testid='live-diet-feedback-strip'] {border-width:1px;}
+  .shuddho-workspace .ui03-inspector h3 {font-size:16px;}
+  .shuddho-workspace .ui03-inspector :is(.font-mono,.tabular-numbers) {overflow-wrap:anywhere;}
+  .shuddho-workspace :is(.ui02-patients,.ui02-assessment,.ui03-intelligence,.ui03-diet) button:hover {transform:none;}
+  @media (min-width:640px) and (max-width:1279px) {
+    .shuddho-workspace .ui02-step-buttons {grid-template-columns:repeat(2,minmax(0,1fr));}
+  }
+  @media (min-width:1024px) {
+    .shuddho-workspace .ui02-desktop-snapshot {display:block;grid-column:1/-1;}
+    .shuddho-workspace .ui02-section-links .ui02-desktop-snapshot-link {display:inline-flex;}
+    .shuddho-workspace .ui02-desktop-snapshot .ui02-snapshot {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;}
+    .shuddho-workspace .ui02-desktop-snapshot .ui02-snapshot > * {margin-top:0!important;min-width:0;}
+    .shuddho-workspace :is(.ui02-mobile-snapshot,.ui02-snapshot-toggle) {display:none;}
+  }
+  @media (min-width:1280px) {
+    .shuddho-workspace .ui02-patient-grid {grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);}
+    .shuddho-workspace .ui02-assessment-grid {grid-template-columns:minmax(210px,235px) minmax(0,1fr);}
+    .shuddho-workspace .ui02-desktop-snapshot {display:block;grid-column:1/-1;}
+    .shuddho-workspace .ui02-desktop-snapshot .ui02-snapshot {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start;}
+    .shuddho-workspace .ui02-desktop-snapshot .ui02-snapshot > * {margin-top:0!important;min-width:0;}
+    .shuddho-workspace :is(.ui02-mobile-snapshot,.ui02-snapshot-toggle) {display:none;}
+    .shuddho-workspace .ui03-analysis-nav {grid-template-columns:repeat(3,minmax(0,1fr));}
+  }
+  @media (min-width:1440px) {
+    .shuddho-workspace .ui03-diet-grid {grid-template-columns:minmax(0,1fr) minmax(290px,32%);}
+  }
+  @media (min-width:1700px) {
+    .shuddho-workspace .ui02-assessment-grid {grid-template-columns:minmax(210px,235px) minmax(0,1fr) minmax(270px,300px);}
+    .shuddho-workspace .ui02-desktop-snapshot {grid-column:auto;}
+    .shuddho-workspace .ui02-desktop-snapshot .ui02-snapshot {display:block;}
+    .shuddho-workspace .ui02-desktop-snapshot .ui02-snapshot > * + * {margin-top:16px!important;}
+  }
+  @media (max-width:639px) {
+    .shuddho-workspace .ui02-step-buttons {display:flex;overflow-x:auto;scrollbar-width:thin;padding:2px;gap:6px;}
+    .shuddho-workspace .ui02-step-buttons button {flex:0 0 152px;min-height:56px;}
+    .shuddho-workspace .ui02-section-links a {flex:1 1 120px;min-height:44px;}
+    .shuddho-workspace .ui03-day-tabs {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .shuddho-workspace .ui03-analysis-buttons button {min-height:44px;}
+    .shuddho-workspace :is(.ui02-assessment-form,.ui03-diet) :is(input:not([type='checkbox']):not([type='radio']),select,textarea) {font-size:16px;}
+    .shuddho-workspace :is(#ui02-patient-directory,#ui02-patient-dossier,#ui02-active-step,#ui02-desktop-snapshot,#ui03-meal-planner,#ui03-weekly-summary,#ui03-nutrient-inspector) {scroll-margin-top:12px;}
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .shuddho-workspace :is(.ui02-patients,.ui02-assessment,.ui03-intelligence,.ui03-diet) * {transition-duration:.01ms!important;animation-duration:.01ms!important;}
+  }
+}
