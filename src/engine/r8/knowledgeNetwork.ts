@@ -436,7 +436,7 @@ export function queryR8KnowledgeNetwork(params: {
         const meas = extractFoodNutrientMeasurement(food, canonicalId);
         return { food, meas };
       })
-      .filter(x => x.meas.quality === 'measured_numeric' && x.meas.value !== null && x.meas.value > 0)
+      .filter(x => ['measured_numeric', 'estimated_category', 'calculated_estimate'].includes(x.meas.quality) && x.meas.value !== null && x.meas.value > 0)
       .sort((a, b) => (b.meas.value ?? 0) - (a.meas.value ?? 0))
       .slice(0, limit);
 

@@ -227,12 +227,13 @@ test('Phase 5D: FinalPrescriptionFingerprint tracks oil, P, reported_egfr & flui
     setItem: (k: string, v: any) => { mem.set(k, v); return true; },
     removeItem: (k: string) => mem.delete(k)
   };
-  const dummyProj = buildPatientReportProjection({ patient: pt1, dietChart: [] });
+  const dummyProj = buildPatientReportProjection({ patient: { ...pt1, current_visit_id: 'vis_phase5_1' }, dietChart: [] });
   const saved = recordFinalPrescriptionApprovalSnapshot({
     storage,
     patient: pt1,
     visitId: 'vis_phase5_1',
-    approvingClinician: { id: 'dr_1', name: 'Dr. Farhana Rahman' },
+    approvingClinician: { id: 'dr_1', name: 'Dr. Farhana Rahman', role: 'CLINICAL_DIRECTOR' },
+    releaseEligibility: { isEligible: true, blockingReasons: [], blockingReasons_bn: [] },
     compiledPatientProjection: dummyProj
   });
   assert.equal(saved.ok, true);

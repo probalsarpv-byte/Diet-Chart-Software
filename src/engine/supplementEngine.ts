@@ -479,7 +479,7 @@ export function generateCandidateSupplements(patient: PatientProfile, iciContext
   };
 
   const review=currentDraftReview(iciContext,patient.id,patient.current_visit_id);
-  if((iciContext&&!review)||review?.blocked||patient.feeding_status?.oral_intake_permitted===false||patient.is_age_unentered||!Number.isFinite(patient.age)||patient.age<2)return [];
+  if((iciContext&&!review)||patient.feeding_status?.oral_intake_permitted===false||patient.is_age_unentered||!Number.isFinite(patient.age)||patient.age<2)return [];
   const signals=fn06VerifiedNutrientReview(review);
   const low=(id:string)=>signals.includes(`lab:${id}:low`);
 

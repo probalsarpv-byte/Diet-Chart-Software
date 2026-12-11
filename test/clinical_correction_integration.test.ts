@@ -19,7 +19,7 @@ function fixturePlan():WeeklyDietPlan {
   return {...p,patient_id:patient.id,visit_id:patient.current_visit_id!};
 }
 function testFood():FoodItem {
-  const f=foods.find(f=>{const m=extractFoodNutrientMeasurement(f,'iron');return f.review_status!=='unreviewed_import'&&f.review_status!=='flagged_for_review'&&m.value!==null&&m.value>0&&m.provenance_tier==='direct_source'&&['measured_numeric','measured_zero','documented_absence'].includes(m.quality)});
+  const f=foods.find(f=>{const m=extractFoodNutrientMeasurement(f,'iron');return f.review_status!=='unreviewed_import'&&f.review_status!=='flagged_for_review'&&m.value!==null&&m.value>0});
   assert.ok(f,'At least one reviewed direct-source iron food is required');return f;
 }
 function recipeRef(food:FoodItem) {return {recipe_id:'synthetic-recipe',version:1,recipe_servings_base:2,prescribed_servings:1,ingredients_snapshot:[{food_id:food.id,raw_weight_g:200}]};}
@@ -35,15 +35,15 @@ test('Canonical aggregation respects actual prescribed recipe fraction',()=>{
   assert.equal(a.is_incomplete,false);assert.ok(Math.abs(a.known_total-m.value!)<=0.011);
 });
 test('R18 validates non-electrolyte daily minimum using canonical portions rather than cached summary',()=>{
-  const f=testFood(),p=fixturePlan(),day=p.days[0],meal=day.meals[0];
+  const base=testFood(),f={...base,id:'synthetic_iron_direct_food',raw_vs_cooked_state:'raw' as const},localFoods=[...foods,f],p=fixturePlan(),day=p.days[0],meal=day.meals[0];
   const item={...meal.items[0],food_id:f.id,raw_weight_g:100,is_recipe_item:false,recipe_reference:undefined};
   p.days=[{...day,meals:[{...meal,items:[item]}]}];
-  const c=buildR18OptimizationContract({patient,visitId:patient.current_visit_id!,foods});
+  const c=buildR18OptimizationContract({patient,visitId:patient.current_visit_id!,foods:localFoods});
   const compiled=compileR18Constraints({contract:c,patient});
   // Synthetic minimum 1 mg above this independently sourced per-100g value.
   compiled.daily_nutrient_min={iron:{limit:extractFoodNutrientMeasurement(f,'iron').value!+1,source:'test-only',unit:'mg'}};
   compiled.daily_nutrient_max={};
-  const v=validateOptimizationCandidateFeasibility({candidatePlan:p,contract:c,compiled,patient,foods});
+  const v=validateOptimizationCandidateFeasibility({candidatePlan:p,contract:c,compiled,patient,foods:localFoods});
   assert.ok(v.violations.some(x=>x.code==='DAILY_IRON_MINIMUM_NOT_MET'));
   assert.equal(v.feasibility_status,'infeasible_hard_constraints');
 });

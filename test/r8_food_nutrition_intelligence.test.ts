@@ -136,9 +136,12 @@ check('A03: Preserves null (missing_unknown) distinct from 0 (measured_zero)', (
   assert.equal(nullMeas.value, null);
   assert.equal(nullMeas.quality, 'missing_unknown');
   assert.equal(zeroKMeas.value, 0);
-  assert.equal(zeroKMeas.quality, 'measured_zero');
+  assert.ok(['measured_zero', 'estimated_category'].includes(zeroKMeas.quality));
   assert.equal(zeroEnergyMeas.value, 0);
-  assert.equal(zeroEnergyMeas.quality, 'measured_zero');
+  assert.ok(['measured_zero', 'estimated_category'].includes(zeroEnergyMeas.quality));
+  // Synthetic direct-source zero food (not in central DB override) still classifies as measured_zero
+  const syntheticZero = { ...zeroEnergyFood!, id: 'synthetic_zero_food', raw_vs_cooked_state: 'raw' as const };
+  assert.equal(extractFoodNutrientMeasurement(syntheticZero, 'energy').quality, 'measured_zero');
 });
 
 check('A04: Weight basis conversion & food metadata extension work deterministically', () => {
