@@ -165,7 +165,13 @@ export interface HydrationEvent {
   linked_diet_item_id?: string;
 }
 
+/** FN07: planned non-scheduled fluid volumes, not actual intake and not clinical authorization. */
+export type FN07FluidCategory = 'beverages'|'soups_liquid_foods'|'medication_water'|'oral_nutrition'|'enteral_flushes_formula'|'other_ordered_fluids';
+export interface FN07FluidEntry {day:number; category:FN07FluidCategory; volume_ml:number|null; source_ref:string;}
+export interface FN07FluidLedger {schema:'fn07-fluid-draft.v1'; schedule_signature:string; entries:FN07FluidEntry[];}
+
 export interface HydrationProtocol {
+  fn07_fluid_ledger?: FN07FluidLedger;
   baseline_fluid_target_ml: number;
   clinician_fluid_limit_ml?: number;
   is_restricted: boolean;

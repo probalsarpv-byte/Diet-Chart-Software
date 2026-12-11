@@ -29,6 +29,7 @@ interface PathwaySelectorProps {
   isExplicitlyNoPathways?: boolean;
   onChange: (selectedIds: R5ClinicalPathwayId[], isExplicitlyNoPathways: boolean) => void;
   readOnly?: boolean;
+  language?: 'bn' | 'en';
 }
 
 const CATEGORY_LABELS: Record<ClinicalPathwayCategory, { en: string; bn: string; icon: any }> = {
@@ -43,8 +44,10 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
   selectedPathwayIds,
   isExplicitlyNoPathways = false,
   onChange,
-  readOnly = false
+  readOnly = false,
+  language = 'en'
 }) => {
+  const bn = language === 'bn';
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ClinicalPathwayCategory | 'ALL'>('ALL');
 
@@ -101,14 +104,14 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-teal-600" />
             <h3 className="font-semibold text-slate-800 text-base">
-              Clinical Pathways Registry & Matrix (R5)
+              {bn ? "রোগভিত্তিক পরিচর্যার পথ" : "Clinical pathways"}
             </h3>
             <span className="text-xs text-slate-500 font-normal">
-              (ক্লিনিক্যাল পাথওয়ে নির্বাচন)
+              {bn ? "পুষ্টি পরিচর্যা" : "Nutrition care"}
             </span>
           </div>
           <p className="text-xs text-slate-600 mt-0.5">
-            Select one or more active clinical condition pathways, or designate healthy preventive care.
+            {bn ? "প্রযোজ্য এক বা একাধিক রোগভিত্তিক পরিচর্যার পথ বেছে নিন, অথবা সাধারণ প্রতিরোধমূলক পরিচর্যা নির্বাচন করুন।" : "Select one or more active clinical condition pathways, or designate healthy preventive care."}
           </p>
         </div>
 
@@ -117,19 +120,19 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
           {selectionState === 'PATHWAYS_SELECTED' && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 border border-emerald-200">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              {selectedPathwayIds.length} Active Pathway(s) Selected
+              {selectedPathwayIds.length} {bn ? "টি পরিচর্যার পথ নির্বাচিত" : "Active Pathway(s) Selected"}
             </span>
           )}
           {selectionState === 'NO_KNOWN_PATHWAY' && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 border border-blue-200">
               <Shield className="w-3.5 h-3.5" />
-              Healthy Preventive / No Known Disease Pathway
+              {bn ? "প্রতিরোধমূলক পরিচর্যা / জানা রোগের পথ নেই" : "Healthy Preventive / No Known Disease Pathway"}
             </span>
           )}
           {selectionState === 'NOT_ASSESSED' && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
               <AlertCircle className="w-3.5 h-3.5" />
-              Assessment Incomplete / Not Assessed
+              {bn ? "মূল্যায়ন অসম্পূর্ণ / করা হয়নি" : "Assessment Incomplete / Not Assessed"}
             </span>
           )}
 
@@ -137,9 +140,9 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
             <button
               onClick={handleClearAll}
               className="text-xs text-slate-500 hover:text-rose-600 px-2 py-1 rounded border border-slate-200 bg-white hover:bg-rose-50 transition"
-              title="Reset Pathway Selections"
+              title={bn ? 'পরিচর্যার পথ পুনর্নির্ধারণ' : 'Reset pathway selections'}
             >
-              Reset
+              {bn ? 'পুনর্নির্ধারণ' : 'Reset'}
             </button>
           )}
         </div>
@@ -163,14 +166,14 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
             <div className="flex-1">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-slate-800">
-                  No Known Chronic Disease Pathways / General Wellness & Preventive Care
+                  {bn ? "জানা দীর্ঘস্থায়ী রোগের পথ নেই / সাধারণ প্রতিরোধমূলক পরিচর্যা" : "No Known Chronic Disease Pathways / General Wellness & Preventive Care"}
                 </span>
                 <span className="text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-medium">
-                  সুস্থ / প্রতিরোধমূলক পুষ্টি
+                  {bn ? "সাধারণ পুষ্টি" : "General nutrition"}
                 </span>
               </div>
               <p className="text-xs text-slate-600 mt-0.5">
-                Designates that the patient has undergone assessment and currently presents without active chronic multi-system pathology. Enables general life-stage precision nutrition recommendations.
+                {bn ? "মূল্যায়নে সক্রিয় দীর্ঘস্থায়ী রোগের পরিচর্যার পথ পাওয়া না গেলে এটি নির্বাচন করুন। এটি নিজে রোগ না থাকার নিশ্চয়তা নয়।" : "Select when no active chronic disease pathway is known after review; this does not establish absence of disease."}
               </p>
             </div>
           </label>
@@ -180,7 +183,7 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
       {/* Selected Chips */}
       {selectedPathwayIds.length > 0 && (
         <div className="p-3 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-slate-500 mr-1">Active Pathways:</span>
+          <span className="text-xs font-medium text-slate-500 mr-1">{bn ? "সক্রিয় পরিচর্যার পথ:" : "Active Pathways:"}</span>
           {selectedPathwayIds.map(id => {
             const pathway = CLINICAL_PATHWAYS_REGISTRY.find(p => p.id === id);
             if (!pathway) return null;
@@ -189,7 +192,7 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
                 key={id}
                 className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-medium bg-teal-100 text-teal-900 border border-teal-200"
               >
-                <span>{pathway.title_en}</span>
+                <span>{bn ? pathway.title_bn : pathway.title_en}</span>
                 {!readOnly && (
                   <button
                     type="button"
@@ -213,7 +216,7 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search pathways (e.g. diabetes, renal, gut, ডায়াবেটিস, কিডনি)..."
+            placeholder={bn ? 'রোগভিত্তিক পথ খুঁজুন (যেমন ডায়াবেটিস, কিডনি)' : 'Search pathways (e.g. diabetes, renal, gut)'}
             className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition"
             disabled={isExplicitlyNoPathways}
           />
@@ -231,7 +234,7 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             } ${isExplicitlyNoPathways ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
-            All Categories ({CLINICAL_PATHWAYS_REGISTRY.length})
+            {bn ? 'সব বিভাগ' : 'All categories'} ({CLINICAL_PATHWAYS_REGISTRY.length})
           </button>
           {Object.entries(CATEGORY_LABELS).map(([catKey, label]) => {
             const count = CLINICAL_PATHWAYS_REGISTRY.filter(p => p.category === catKey).length;
@@ -248,7 +251,7 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 } ${isExplicitlyNoPathways ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
-                <span>{label.en}</span>
+                <span>{bn ? label.bn : label.en}</span>
                 <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
                   isSelected ? 'bg-teal-800 text-teal-100' : 'bg-slate-200 text-slate-700'
                 }`}>
@@ -285,7 +288,7 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
                   <div className="flex items-center gap-1.5">
                     <IconComp className={`w-4 h-4 ${isSelected ? 'text-teal-600' : 'text-slate-400'}`} />
                     <span className="text-xs font-semibold text-slate-800 leading-tight">
-                      {pathway.title_en}
+                      {bn ? pathway.title_bn : pathway.title_en}
                     </span>
                   </div>
                   <input
@@ -296,21 +299,19 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
                     disabled={readOnly}
                   />
                 </div>
-                <div className="text-[11px] text-teal-800 font-medium mt-0.5">
-                  {pathway.title_bn}
-                </div>
+                {/* FN-09: one localized title, not a duplicate bilingual heading. */}
                 <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                  {pathway.description_en}
+                  {bn ? pathway.description_bn : pathway.description_en}
                 </p>
               </div>
 
               <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
                 <span className="uppercase tracking-wider font-semibold">
-                  {catMeta?.en || pathway.category}
+                  {bn ? (catMeta?.bn || 'অন্যান্য') : (catMeta?.en || pathway.category)}
                 </span>
                 {pathway.relevant_conditions_map && pathway.relevant_conditions_map.length > 0 && (
                   <span className="text-slate-500 font-medium flex items-center gap-0.5">
-                    {pathway.relevant_conditions_map.length} Condition Match(es)
+                    {pathway.relevant_conditions_map.length} {bn ? "টি সম্পর্কিত রোগ" : "Condition Match(es)"}
                   </span>
                 )}
               </div>
@@ -320,7 +321,7 @@ export const PathwaySelector: React.FC<PathwaySelectorProps> = ({
 
         {filteredPathways.length === 0 && (
           <div className="col-span-full py-8 text-center text-slate-400 text-xs">
-            No clinical pathways match the search filter "{searchQuery}".
+            {bn ? `“${searchQuery}” দিয়ে কোনো পরিচর্যার পথ পাওয়া যায়নি।` : `No clinical pathways match “${searchQuery}”.`}
           </div>
         )}
       </div>

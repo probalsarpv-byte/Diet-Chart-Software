@@ -18,9 +18,9 @@ import { analyzeCombinedDiabetesMedications, analyzeInsulinRegimen } from '../r5
 import { parseTimeString } from '../../clinical-safety/mealTimingEngine';
 import { calculateR7SupplementExposure } from '../r7/supplementIntelligence';
 import { reconcileFluidCeilings, warfarinReviewCandidate } from '../clinicalCorrection/ca0203Safety';
-import { aggregateMealItemsNutrients, R8_BASELINE_FOODS } from '../r8/foodFoundation';
+import { aggregateMealItemsNutrients, R8_BASELINE_FOODS, fn05PortionPresentation } from '../r8/foodFoundation';
+import { fn07FluidLedgerReview } from '../hydrationEngine';
 import { evaluatePatientFoodEligibility } from '../r8/knowledgeNetwork';
-import { isEligibleCanonicalScalarObservation } from '../r7/labFoundation';
 import { checkBound, convertKnownUnit, validRecipeBasis, mealSlotProblems, validNonnegative } from '../clinicalCorrection/constraintAudit';
 
 export type ClinicalSafetyTier =
@@ -308,13 +308,11 @@ export function evaluateCrossProtocolSafetyGate(options: {
 
   for (const [nid, bucket] of Object.entries(r7Exposure.exposures_by_nutrient)) {
     if (!bucket.exceeds_ul) continue;
-    const ferritinObservation = r7LabSummary?.observations?.ferritin;
-    const ferritin = ferritinObservation && isEligibleCanonicalScalarObservation(ferritinObservation) ? ferritinObservation.normalized_value : null;
-    const isIronOnlyReview = nid === 'iron' && bucket.combined_daily <= 65 && typeof ferritin === 'number' && Number.isFinite(ferritin) && ferritin < 30;
+    // FN08: no single-marker exception to a population UL. Therapeutic use needs a separate verified authority pathway.
     findings.push({
       code: ulCodeByNutrient[nid] || `CROSS_SUPP_UL_${nid.toUpperCase()}`,
       domain: 'supplement_ul_interaction',
-      severity: isIronOnlyReview ? 'CLINICAL_REVIEW_REQUIRED' : 'HARD_STOP',
+      severity: 'HARD_STOP',
       message_en: `Cumulative ${bucket.nutrient_name} (${bucket.combined_daily} ${bucket.unit}/day = approved ${bucket.current_approved_daily} + candidate ${bucket.proposed_candidate_daily}) exceeds ${bucket.ul_life_stage} Tolerable Upper Limit (${bucket.tolerable_upper_limit} ${bucket.unit}/day).`,
       message_bn: `সম্মিলিত ${bucket.nutrient_name} (${bucket.combined_daily} ${bucket.unit}/দিন) রোগীর বয়স/অবস্থা (${bucket.ul_life_stage}) অনুযায়ী সর্বোচ্চ নিরাপদ সীমা (${bucket.tolerable_upper_limit} ${bucket.unit}/দিন) অতিক্রম করেছে।`
     });
@@ -353,26 +351,32 @@ export function evaluateCrossProtocolSafetyGate(options: {
     r5NutritionContract?.nutrient_constraints?.fluid_ml_max,
     patient.fluid_prescription?.total_fluid_limit_ml,
     patient.clinical_safety?.fluid_restriction?.is_restricted ? patient.clinical_safety.fluid_restriction.limit_ml : undefined
-  ], Boolean(patient.clinical_safety?.fluid_restriction?.is_restricted));
+  ], Boolean(patient.clinical_safety?.fluid_restriction?.is_restricted||patient.fluid_prescription?.is_restricted||r4Protocol?.hydration?.is_restricted));
   const fluidCeilingMl = fluidReconciliation.limit;
   if (fluidReconciliation.invalid || fluidReconciliation.conflict) {
     findings.push({code:'CROSS_FLUID_LIMIT_RECONCILIATION',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Invalid or conflicting fluid ceilings require reconciliation with the prescriber.',message_bn:'তরলের সীমা অনির্ধারিত বা পরস্পরবিরোধী; চিকিৎসকের সঙ্গে যাচাই করুন।'});
   }
   if (fluidCeilingMl !== null) {
     const protoHydration = r4Protocol && !r4Protocol.reviewed_not_indicated ? r4Protocol.hydration : undefined;
-    const events = protoHydration?.hydration_events || [];
-    const eventVolumesValid = events.every(e=>validNonnegative(e.volume_ml));
-    const scheduledHydrationMl = Math.max(
-      protoHydration?.total_scheduled_ml || 0,
-      protoHydration?.baseline_fluid_target_ml || 0,
-      eventVolumesValid ? events.reduce((sum,e)=>sum+e.volume_ml,0) : 0
-    );
-    if (eventVolumesValid && Number.isFinite(scheduledHydrationMl) && scheduledHydrationMl > fluidCeilingMl) {
+    const rawEvents=protoHydration?.hydration_events;
+    const events=Array.isArray(rawEvents)?rawEvents:[];
+    const validEvents=events.filter(e=>e&&validNonnegative(e.volume_ml));
+    const eventVolumesValid=Array.isArray(rawEvents)&&validEvents.length===events.length;
+    const knownVolumes=[protoHydration?.total_scheduled_ml,protoHydration?.baseline_fluid_target_ml,validEvents.reduce((sum,e)=>sum+e.volume_ml,0)].filter((n):n is number=>validNonnegative(n));
+    const scheduledHydrationMl=Math.max(0,...knownVolumes);
+    if(protoHydration&&(!eventVolumesValid||!validNonnegative(protoHydration.total_scheduled_ml)||!validNonnegative(protoHydration.baseline_fluid_target_ml)))findings.push({code:'CROSS_FLUID_SCHEDULE_INVALID',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Malformed or unverified fluid schedule; reconcile recorded mL before release.',message_bn:'তরল শিডিউল অসম্পূর্ণ বা অবৈধ; পরিমাপ যাচাই প্রয়োজন।'});
+    if (Number.isFinite(scheduledHydrationMl) && scheduledHydrationMl > fluidCeilingMl) {
       findings.push({code:'CROSS_FLUID_LIMIT_EXCEEDED',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:`Recorded scheduled fluids (${scheduledHydrationMl} mL) exceed the current fluid ceiling (${fluidCeilingMl} mL).`,message_bn:`নথিভুক্ত তরল (${scheduledHydrationMl} মি.লি.) নির্ধারিত সীমা (${fluidCeilingMl} মি.লি.) অতিক্রম করেছে।`});
     }
-    // Current protocol has no verified, day-scoped total-fluid ledger. Raw grams are not volume;
+    // FN07 arithmetic uses only explicitly documented mL outside scheduled events. Draft ledger cannot authorize release.
+    if(protoHydration?.fn07_fluid_ledger){
+      const ledger=fn07FluidLedgerReview(protoHydration,fluidCeilingMl);
+      for(const day of ledger.days)if(day.exceeds_ceiling)findings.push({code:'CROSS_FLUID_LEDGER_EXCEEDED',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:`Day ${day.day}: documented draft total ${day.known_total_ml} mL exceeds recorded ceiling ${fluidCeilingMl} mL.`,message_bn:`দিন ${day.day}: নথিভুক্ত খসড়া তরল নির্ধারিত সীমা অতিক্রম করেছে।`});
+      if(!ledger.complete)findings.push({code:'CROSS_FLUID_LEDGER_INCOMPLETE',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Day-scoped draft fluid ledger is incomplete, overlapping or stale.',message_bn:'দিনভিত্তিক তরল খসড়া অসম্পূর্ণ বা পুরোনো।'});
+    }
+    // A draft ledger is not an independently validated, patient/visit/plan-bound authorization. Raw grams are not volume;
     // includes_dietary_fluids alone is not measurement or proof. A known excess is preserved above.
-    findings.push({code:'CROSS_FLUID_TOTAL_UNVERIFIED',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Restricted total-fluid exposure cannot be independently verified with the current protocol schema. Reconcile measured beverage, medication, recipe and feeding-route volumes before release; a verified total-fluid ledger is required.',message_bn:'বর্তমান প্রোটোকলে মোট তরলের নির্ভরযোগ্য হিসাব যাচাই করা যাচ্ছে না। পানীয়, ওষুধ, রেসিপি ও ফিডিংয়ের পরিমাপসহ মোট তরল যাচাই ছাড়া প্রকাশ করা যাবে না।'});
+    findings.push({code:'CROSS_FLUID_TOTAL_UNVERIFIED',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Restricted total-fluid exposure requires independent patient/visit/plan-bound validation and prescriber authorization. The FN07 draft ledger is not a release authorization.',message_bn:'বর্তমান প্রোটোকলে মোট তরলের নির্ভরযোগ্য হিসাব যাচাই করা যাচ্ছে না। পানীয়, ওষুধ, রেসিপি ও ফিডিংয়ের পরিমাপসহ মোট তরল যাচাই ছাড়া প্রকাশ করা যাবে না।'});
   } else if (fluidReconciliation.active) {
     findings.push({code:'CROSS_FLUID_LIMIT_MISSING',domain:'hydration_fluid_limit',severity:'HARD_STOP',message_en:'Active fluid restriction has no valid numeric ceiling.',message_bn:'তরল সীমাবদ্ধতা সক্রিয়, কিন্তু বৈধ পরিমাণ নির্ধারিত নেই।'});
   }
@@ -423,6 +427,7 @@ export function evaluateCrossProtocolSafetyGate(options: {
           continue;
         }
         if (!recipe && (!validNonnegative(item.raw_weight_g) || item.raw_weight_g===0)) block('CROSS_INVALID_FOOD_PORTION',`${label}: invalid portion ${item.food_id}.`,`${label}: খাবারের পরিমাণ অবৈধ।`);
+        if(!recipe){const source=foodMap.get(item.food_id);if(!source||!fn05PortionPresentation(source,item.raw_weight_g).known)block('CROSS_FOOD_PORTION_BASIS_UNVERIFIED',`${label}: ${item.food_id} cooking/composition basis requires review.`,`${label}: খাবারের পরিমাণ ও রান্নার ভিত্তি যাচাই প্রয়োজন।`);}
         // Existing direct-food gates remain authoritative; this check also reaches recipe ingredients.
         const ids = recipe ? (item.recipe_reference?.ingredients_snapshot || []).map(i=>i.food_id) : [item.food_id];
         for (const id of ids) {

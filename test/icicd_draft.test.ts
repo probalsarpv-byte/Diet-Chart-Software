@@ -32,6 +32,8 @@ test('no verified evidence prevents automatic preference',()=>assert.equal(build
 test('individualized safety restrictions override candidate priority',()=>assert.equal(buildDraftReview({...base,eligibleForFoodPreference:false}).foodPriority,'none'));
 test('blocking red flags override all cues',()=>{const r=buildDraftReview({...base,blockingReasons:['red flag']});assert.equal(r.blocked,true);assert.equal(r.foodPriority,'none');assert.equal(protocolExerciseReview(r),true);});
 test('draft cue never grants prescription authority',()=>assert.equal(review.authorization,'draft_only'));
+test('FN04: unrelated source cannot unlock an accepted hypothesis food preference',()=>{const x=link('ICIB-14',{uniqueSourceIds:['a','unrelated']});assert.equal(buildDraftReview({...base,links:[x]}).foodPriority,'none');});
+test('FN06: direct verified lab signals are separate from exploratory and reported signals',()=>{const x=link('ICIB-03',{supporting:[{...evidence,signals:['lab:vitamin_b12:low','fn03:optimal:vitamin_b12:low']},{...evidence,id:'y',reliability:'reported',signals:['lab:magnesium:low'],sourceIds:['b']}]});const r=buildDraftReview({...base,links:[x]});assert.deepEqual(r.actions[0].verifiedLabSignals,['lab:vitamin_b12:low']);});
 test('scope mismatch rejects review',()=>{assert.equal(currentDraftReview(review,'q','v'),undefined);assert.equal(currentDraftReview(review,'p','q'),undefined);assert.equal(currentDraftReview(review,'p',undefined),undefined);assert.equal(currentDraftReview(review,'p','v'),review);});
 test('protein priority only within qualified draft',()=>assert.equal(review.foodPriority,'protein'));
 test('fiber priority available with relevant rule',()=>assert.equal(buildDraftReview({...base,links:[link('ICIB-07')]}).foodPriority,'fiber'));

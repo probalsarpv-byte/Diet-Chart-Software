@@ -5,6 +5,8 @@ import { usePractice } from '@/context/PracticeContext';
 import { useAssessment } from '@/context/AssessmentContext';
 import { prepareP2Handoff } from '@/engine/assessment/p2HandoffAdapter';
 import { ICIAdditionalContext } from './ICIAdditionalContext';
+import { hospitalValueLabel, canonicalHospitalPathway } from '@/engine/questionEngine';
+import { CLINICAL_PATHWAYS_REGISTRY } from '@/engine/r5PathwayRegistry';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -91,7 +93,7 @@ export const StepAssessmentReview: React.FC = () => {
             {bn ? 'ধাপ ১১: ক্লিনিক্যাল অ্যাসেসমেন্ট পর্যালোচনা ও P2 হ্যান্ডঅফ' : 'Step 11: Clinical Assessment Review & P2 Handoff'}
           </h3>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-            {completionPercentage}% {bn ? 'সম্পন্ন' : 'Completed'}
+            {completionPercentage}% {bn ? 'দৃশ্যমান প্রশ্নের উত্তর' : 'Visible questions answered'}
           </span>
         </div>
         <p className="text-xs text-muted-foreground mt-0.5">
@@ -152,19 +154,19 @@ export const StepAssessmentReview: React.FC = () => {
           <div className="text-xs space-y-1">
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'নাম ও বয়স:' : 'Name & Age:'}</span>
-              <span className="font-bold text-foreground">{patient.name} ({patient.age}y, {patient.gender})</span>
+              <span className="font-bold text-foreground">{patient.name} ({patient.is_age_unentered ? (bn ? 'বয়স জানা নেই' : 'Age unknown') : `${patient.age} ${bn?'বছর':'years'}`}, {patient.gender==='female'?(bn?'নারী':'Female'):patient.gender==='male'?(bn?'পুরুষ':'Male'):(bn?'লিঙ্গ জানা নেই':'Sex unknown')})</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'উচ্চতা ও ওজন:' : 'Height & Weight:'}</span>
               <span className="font-semibold text-foreground">{patient.height_cm} cm, {patient.weight_kg} kg</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">BMI & WHtR:</span>
+              <span className="text-muted-foreground">{bn ? "দেহভর ও কোমর-উচ্চতার অনুপাত:" : "BMI & WHtR:"}</span>
               <span className="font-semibold text-foreground">{patient.calculated.bmi} (WHtR {patient.calculated.whtr})</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'জনসংখ্যা গ্রুপ:' : 'Population Group:'}</span>
-              <span className="font-bold text-primary">{patient.population_group}</span>
+              <span className="font-bold text-primary">{hospitalValueLabel(patient.is_population_unentered ? undefined : patient.population_group,language)}</span>
             </div>
           </div>
         </div>
@@ -200,19 +202,19 @@ export const StepAssessmentReview: React.FC = () => {
               <span className="text-muted-foreground">{bn ? 'ওষুধ রিকনসিলিয়েশন:' : 'Med Reconciliation:'}</span>
               <span className={`font-semibold ${completionStatus.medication_reconciliation_completed ? 'text-emerald-600' : 'text-amber-500'} truncate max-w-[160px]`}>
                 {completionStatus.medication_reconciliation_completed
-                  ? (patient.active_medications.length > 0 ? `${patient.active_medications.length} active (Reconciled)` : 'No meds verified')
+                  ? ((patient.active_medications || []).length > 0 ? (bn ? `${patient.active_medications.length}টি সক্রিয় ওষুধ যাচাই করা হয়েছে` : `${patient.active_medications.length} active (Reconciled)`) : (bn?'ওষুধ না নেওয়ার তথ্য যাচাই করা হয়েছে':'No medicines verified'))
                   : (bn ? 'অসম্পূর্ণ' : 'Incomplete details')}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'ইনসুলিন স্ট্যাটাস:' : 'Insulin Therapy:'}</span>
               <span className="font-semibold text-foreground">
-                {data.answers['safety_insulin_active'] === 'yes' ? 'Active Insulin' : 'No'}
+                {hospitalValueLabel(data.answers['safety_insulin_active'],language)}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'ফিডিং রুট:' : 'Feeding Route:'}</span>
-              <span className="font-semibold text-foreground">{patient.feeding_status?.route || 'oral_standard'}</span>
+              <span className="font-semibold text-foreground">{hospitalValueLabel(data.answers['safety_hospital_feeding_route'] || patient.feeding_status?.route,language)}</span>
             </div>
           </div>
         </div>
@@ -244,12 +246,12 @@ export const StepAssessmentReview: React.FC = () => {
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'প্রক্রিয়াজাত খাবারের মাত্রা:' : 'Ultra-Processed Burden:'}</span>
-              <span className="font-bold text-foreground">{ffqAnalysis.summary.ultra_processed_burden}</span>
+              <span className="font-bold text-foreground">{hospitalValueLabel(ffqAnalysis.summary.ultra_processed_burden,language)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'টেবিলে বাড়তি কাঁচা লবণ:' : 'Raw Table Salt Added:'}</span>
               <span className="font-semibold text-foreground">
-                {ffqAnalysis.summary.sodium_risk_flag ? 'Yes (High Sodium Risk)' : 'No'}
+                {ffqAnalysis.summary.sodium_risk_flag ? (bn?'ঝুঁকির সংকেত আছে':'Risk signal present') : (bn?'ঝুঁকির সংকেত পাওয়া যায়নি':'No risk signal recorded')}
               </span>
             </div>
           </div>
@@ -275,11 +277,11 @@ export const StepAssessmentReview: React.FC = () => {
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'জন্মগত প্রকৃতি:' : 'Prakriti Constitution:'}</span>
               <span className="font-bold text-primary">
-                {prakritiResult.primary_constitution.replace('_', '-').toUpperCase()}
+                {hospitalValueLabel(prakritiResult.primary_constitution,language)}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Vata / Pitta / Kapha:</span>
+              <span className="text-muted-foreground">{bn ? "বাত / পিত্ত / কফ:" : "Vata / Pitta / Kapha:"}</span>
               <span className="font-semibold text-foreground">
                 {prakritiResult.vata_score}% / {prakritiResult.pitta_score}% / {prakritiResult.kapha_score}%
               </span>
@@ -287,12 +289,12 @@ export const StepAssessmentReview: React.FC = () => {
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'বর্তমান বিকৃতি:' : 'Active Vikriti Imbalance:'}</span>
               <span className="font-semibold text-amber-500">
-                {vikritiResult.active_aggravations.length > 0 ? vikritiResult.active_aggravations.join(', ') : 'Balanced'}
+                {vikritiResult.active_aggravations.length > 0 ? vikritiResult.active_aggravations.map(v=>hospitalValueLabel(v,language)).join(', ') : (bn?'ভারসাম্যপূর্ণ':'Balanced')}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{bn ? 'পরিপাক অগ্নি:' : 'Digestive Agni:'}</span>
-              <span className="font-bold text-foreground">{agniResult.name_en.split(' ')[0]}</span>
+              <span className="font-bold text-foreground">{bn ? agniResult.name_bn : agniResult.name_en}</span>
             </div>
           </div>
         </div>
@@ -304,7 +306,7 @@ export const StepAssessmentReview: React.FC = () => {
           <span className="font-bold text-foreground">
             {masanumasikaAssessment
               ? (bn ? `গর্ভাবস্থা: মাস ${masanumasikaAssessment.pregnancy_month} (${masanumasikaAssessment.gestational_age_weeks} সপ্তাহ)` : `Pregnancy Month ${masanumasikaAssessment.pregnancy_month} (${masanumasikaAssessment.gestational_age_weeks} weeks)`)
-              : (bn ? `সক্রিয় পাথওয়ে: ${patient.clinical_pathways?.join(', ')}` : `Active Pathways: ${patient.clinical_pathways?.join(', ')}`)}
+              : (bn ? 'সক্রিয় পরিচর্যার পথ: ' : 'Active pathways: ') + (patient.clinical_pathways || []).map(id=>{const p=CLINICAL_PATHWAYS_REGISTRY.find(x=>x.id===canonicalHospitalPathway(id));return p?(bn?p.title_bn:p.title_en):hospitalValueLabel(id,language);}).join(', ')}
           </span>
           <p className="text-[11px] text-muted-foreground mt-0.5">
             {bn ? `ল্যাবরেটরি রিপোর্ট এন্ট্রি: ${testedLabsCount}টি টেস্ট সম্পন্ন` : `Laboratory intake: ${testedLabsCount} biomarker test(s) documented`}

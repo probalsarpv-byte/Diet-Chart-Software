@@ -18,7 +18,7 @@ import {
   coreQuestions
 } from "../questionnaire/registry";
 import { usePractice } from "./PracticeContext";
-import { filterVisibleQuestions } from "../engine/questionEngine";
+import { filterHospitalAssessmentQuestions, normalizeHospitalMode, hasHospitalAnswer } from "../engine/questionEngine";
 import { safeStorage } from "../utils/storageManager";
 import {
   AssessmentMode,
@@ -173,7 +173,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
   const stableAssessmentId = useMemo(() => `asmt_${patientId}_${visitId}`, [patientId, visitId]);
 
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
-  const [mode, setModeState] = useState<AssessmentMode>('quick');
+  const [mode, setModeState] = useState<AssessmentMode>('standard');
   const [currentStep, setCurrentStep] = useState<AssessmentStepId>('step_category');
   const [activeDomain, setActiveDomain] = useState<AssessmentDomainId>('clinical_history');
   const [clinicianSafetyAcknowledged, setClinicianSafetyAcknowledged] = useState<boolean>(false);
@@ -215,7 +215,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     if (parsed) {
       try {
         if (parsed.patientId === patientId && (!parsed.visitId || parsed.visitId === visitId)) {
-          setModeState(parsed.mode || 'quick');
+          setModeState(normalizeHospitalMode(parsed.mode));
           setCurrentStep(parsed.currentStep || 'step_category');
           setFunctionalAnswers(parsed.answers || {});
           setFfqItems(parsed.ffqItems || {});
@@ -238,7 +238,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
     }
 
     // Initialize fresh baseline if not found
-    setModeState('quick');
+    setModeState('standard');
     setCurrentStep('step_category');
     setFunctionalAnswers({});
     setFfqItems({});
@@ -356,13 +356,18 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
   }, [invalidateP2Approval]);
 
   const setMode = useCallback((newMode: AssessmentMode) => {
-    setModeState(newMode);
-    // Crucial requirement: Switching modes preserves ALL answers intact!
-  }, []);
+    const next = normalizeHospitalMode(newMode);
+    if (next === mode) return;
+    setModeState(next);
+    // Do not discard responses. A changed assessment scope must be reviewed again.
+    setCompleted(false);
+    setClinicianSafetyAcknowledged(false);
+    invalidateP2Approval('Assessment scope changed; review retained answers and new questions.');
+  }, [mode, invalidateP2Approval]);
 
   const setIsQuickMode = useCallback((quick: boolean) => {
-    setModeState(quick ? 'quick' : 'comprehensive');
-  }, []);
+    setMode(quick ? 'quick' : 'comprehensive');
+  }, [setMode]);
 
   const markCompleted = useCallback((isComp: boolean) => {
     setCompleted(isComp);
@@ -506,17 +511,15 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
 
   // 4. Completion & Metric Calculations
   const visibleQuestions = useMemo(() => {
-    return filterVisibleQuestions(functionalAnswers, coreQuestions, {
-      isQuickMode: mode === 'quick',
+    return filterHospitalAssessmentQuestions(functionalAnswers, coreQuestions, {
+      mode,
       populationGroup: patient?.population_group,
       clinicalPathways: patient?.clinical_pathways
     });
   }, [functionalAnswers, mode, patient?.population_group, patient?.clinical_pathways]);
 
   const totalAnsweredCount = useMemo(() => {
-    const countFunctional = Object.keys(functionalAnswers).filter(
-      k => functionalAnswers[k] !== undefined && functionalAnswers[k] !== null && functionalAnswers[k] !== ""
-    ).length;
+    const countFunctional = Object.keys(functionalAnswers).filter(k => hasHospitalAnswer(functionalAnswers[k])).length;
     const countFFQ = Object.keys(ffqItems).filter(
       k => ffqItems[k]?.frequency && ffqItems[k].frequency !== '0_times' && ffqItems[k].frequency !== 'not_sure'
     ).length;
@@ -529,9 +532,7 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
 
   const completionPercentage = useMemo(() => {
     if (visibleQuestions.length === 0) return 0;
-    const answeredVisible = visibleQuestions.filter(
-      q => functionalAnswers[q.id] !== undefined && functionalAnswers[q.id] !== null && functionalAnswers[q.id] !== ""
-    ).length;
+    const answeredVisible = visibleQuestions.filter(q => hasHospitalAnswer(functionalAnswers[q.id])).length;
     return Math.min(100, Math.round((answeredVisible / visibleQuestions.length) * 100));
   }, [visibleQuestions, functionalAnswers]);
 
@@ -548,7 +549,8 @@ export const AssessmentProvider = ({ children }: { children: ReactNode }) => {
       if (qId === 'safety_hospital_feeding_route' && (functionalAnswers[qId] || patient?.feeding_status?.route)) {
         return false;
       }
-      return functionalAnswers[qId] === undefined || functionalAnswers[qId] === null || functionalAnswers[qId] === "";
+      // An explicit unknown is useful recorded data, but is not completed safety verification.
+      return !['yes','no'].includes(functionalAnswers[qId]);
     });
 
     // 1. Allergies Reconciled Check

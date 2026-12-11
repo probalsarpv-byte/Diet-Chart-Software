@@ -576,7 +576,7 @@ describe('R9.1-E Part 1 — Remaining R9 Fixes (W09) & Cross-Protocol Final Safe
     assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_SUPP_UNKNOWN_ELEMENTAL_DOSE'));
     assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_SUPP_UL_MAGNESIUM'), '90mg Mg exceeds toddler age-3 UL (65mg)');
     assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_INSULIN_EXERCISE_HYPO_RISK'), 'Structured false flag must override keyword match');
-    assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_FLUID_LIMIT_EXCEEDED'), '800mL protocol + 500mL dietary milk > 1200mL ceiling');
+    assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_FLUID_TOTAL_UNVERIFIED'), 'Unmeasured milk mass is not fluid volume; unverified total remains blocked');
     assert.ok(gateUnknownAndPediatric.findings.some(f => f.code === 'CROSS_DIET_DIRTY_STATE'));
   });
 

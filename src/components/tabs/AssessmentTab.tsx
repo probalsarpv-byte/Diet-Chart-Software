@@ -67,8 +67,8 @@ export const AssessmentTab: React.FC = () => {
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               {bn
-                ? `রোগী: ${patient.name || 'Anonymous'} (${patient.age} বছর, ${patient.gender === 'female' ? 'নারী' : 'পুরুষ'}) • উত্তর প্রদান: ${totalAnsweredCount} টি`
-                : `Patient: ${patient.name || 'Anonymous'} (${patient.age}y, ${patient.gender}) • Answered: ${totalAnsweredCount} fields`}
+                ? `রোগী: ${patient.name || 'নামহীন'} (${patient.is_age_unentered?'বয়স জানা নেই':patient.age+' বছর'}, ${patient.gender==='female'?'নারী':patient.gender==='male'?'পুরুষ':'লিঙ্গ জানা নেই'}) • উত্তর: ${totalAnsweredCount} টি`
+                : `Patient: ${patient.name || 'Anonymous'} (${patient.is_age_unentered?'age unknown':patient.age+' years'}, ${patient.gender==='female'?'female':patient.gender==='male'?'male':'sex unknown'}) • Answered: ${totalAnsweredCount} fields`}
             </p>
           </div>
         </div>

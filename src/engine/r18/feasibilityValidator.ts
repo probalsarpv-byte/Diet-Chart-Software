@@ -15,7 +15,7 @@ import type {
   R18OptimizationCandidate,
   R18OptimizationContract,
 } from '../../types/r18PrecisionOptimization';
-import { aggregateMealItemsNutrients, resolveR8NutrientId } from '../r8/foodFoundation';
+import { aggregateMealItemsNutrients, resolveR8NutrientId, fn05PortionPresentation } from '../r8/foodFoundation';
 import { checkBound, convertKnownUnit, validRecipeBasis, mealSlotProblems, validNonnegative } from '../clinicalCorrection/constraintAudit';
 import { calculateWeeklyPlanMarketCost } from '../r9/affordabilityOptimizer';
 
@@ -91,6 +91,7 @@ export function validateOptimizationCandidateFeasibility(params: {
           // A recipe wrapper is not a canonical food; every actual ingredient is.
           if (!recipe || id !== item.food_id || ingredients.some(ing=>ing.food_id===id)) {
             const food = canonicalFoodMap.get(id);
+            if(food&&!recipe&&!fn05PortionPresentation(food,item.raw_weight_g).known)indeterminateCeilings.add(`portion_basis:${id}:${scopeId}`);
             if (!food || food.review_status === 'unreviewed_import' || food.review_status === 'flagged_for_review') indeterminateCeilings.add(`food_review:${id}`);
           }
           if (compiled.excluded_food_ids.has(id)) violations.push({

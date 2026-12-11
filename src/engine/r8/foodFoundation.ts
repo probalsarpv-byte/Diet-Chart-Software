@@ -640,6 +640,27 @@ export function convertR8NutrientUnit(
 /**
  * Infers food preparation state conservatively from existing FCTB V6 food record without altering foods.json.
  */
+/** FN05: preserve database composition basis. Never silently repair a contradictory row. */
+export function fn05FoodBasisConflict(food: Pick<FoodItem,'name_en'|'raw_vs_cooked_state'>): boolean {
+ const name=food.name_en.trim().toLowerCase();const state=food.raw_vs_cooked_state;
+ const rawLabel=/\braw\s*\*?\s*(?:\([^)]*\))?\s*(?:,.*)?$/.test(name);
+ const cookedLabel=/\b(?:boiled|steamed|roasted|fried|grilled|baked|cooked)\s*\*?\s*(?:\([^)]*\))?\s*$/.test(name)&&!/\buncooked\b/.test(name);
+ return (rawLabel&&state==='cooked')||(cookedLabel&&['raw','dry'].includes(state||''));
+}
+export function fn05FoodReviewReason(food:Pick<FoodItem,'name_en'|'raw_vs_cooked_state'|'review_status'>):string|undefined {
+ if(fn05FoodBasisConflict(food))return 'Conflicting source preparation label and composition state; verify source row.';
+ if(food.raw_vs_cooked_state==='unknown')return 'Composition state unknown; reconcile source basis.';
+ if(food.review_status==='flagged_for_review'||food.review_status==='unreviewed_import')return 'Source composition requires clinical curation; values are not independently verified.';
+ return undefined;
+}
+/** A numeric cooked weight is required by legacy types: zero is an unknown sentinel ONLY when explicit review text is emitted and release gate fails. */
+export function fn05PortionPresentation(food:FoodItem,grams:number):{weight:number;en:string;bn:string;known:boolean}{
+ const c=fn05FoodReviewReason(food)?null:convertFoodWeightBasis(food,grams,'raw_edible');
+ if(!c)return {weight:0,en:'Cooked weight unverified — reconcile composition basis/yield',bn:'রান্না করা ওজন যাচাই হয়নি — উৎস ও ইয়েল্ড যাচাই করুন',known:false};
+ const prepared=c.state==='cooked'||c.state==='ready_to_eat';
+ return {weight:c.cooked_edible_g,en:prepared?`${c.cooked_edible_g} g on prepared composition basis (not raw weight)`:`${c.cooked_edible_g} g estimated cooked`,bn:prepared?`${c.cooked_edible_g} গ্রাম প্রস্তুত খাবারের ভিত্তিতে (কাঁচা ওজন নয়)`:`${c.cooked_edible_g} গ্রাম আনুমানিক রান্না করা`,known:true};
+}
+
 export function deriveFoodMetadataExtension(food: FoodItem): R8FoodMetadataExtension {
   const n = `${food.name_en} ${food.name_bn}`.toLowerCase();
   let state: R8FoodState =
@@ -688,6 +709,7 @@ export function extractFoodNutrientMeasurement(
   const cid = resolveR8NutrientId(nutrientId);
   const def = NUTRIENT_BY_ID.get(cid);
   const meta = deriveFoodMetadataExtension(food);
+  if(fn05FoodBasisConflict(food)||food.raw_vs_cooked_state==='unknown')return {canonical_nutrient_id:cid,value:null,unit:def?.canonical_unit||'mg',quality:'missing_unknown',basis:meta.measurement_basis,food_state:meta.food_state,source:food.source_reference||'Central DB V7.2',provenance_tier:'unknown',uncertainty_note_en:'Conflicting composition basis; source verification required.'};
   const advancedId = (Object.prototype.hasOwnProperty.call(ADVANCED_COMPONENTS, cid) ? cid : null) as AdvancedId | null;
   if (advancedId || cid === 'epa_dha') {
     const input = { food_id: food.id, central_source_code: food.central_source_code };
@@ -772,6 +794,7 @@ export function extractFoodNutrientMeasurement(
   }
 
   if (centralFoodProv && provenanceTier === 'direct_source' && importedValueIsUnverified(centralStatus)) { quality = 'estimated_category'; provenanceTier = 'estimated'; uncertaintyNote = 'Published or legacy value; analytical method not verified.'; }
+  if(fn05FoodReviewReason(food)&&provenanceTier==='direct_source'){quality='estimated_category';provenanceTier='estimated';uncertaintyNote=fn05FoodReviewReason(food);}
   return {
     canonical_nutrient_id: cid,
     value: rawVal,
@@ -830,17 +853,17 @@ export function convertFoodWeightBasis(
     return null;
   }
   const meta = deriveFoodMetadataExtension(food);
+  if(fn05FoodBasisConflict(food)||food.raw_vs_cooked_state==='unknown')return null;
   if (basis === 'as_purchased' && !validEdibleFactor(food.edible_portion_factor)) return null;
   const rawEdibleG = basis === 'as_purchased' ? inputGrams * (food.edible_portion_factor as number) : inputGrams;
   const alreadyPrepared = meta.food_state === 'cooked' || meta.food_state === 'ready_to_eat';
   if (!alreadyPrepared && !validYield(food.raw_to_cooked_ratio)) return null;
   const yieldRatio = alreadyPrepared ? 1 : food.raw_to_cooked_ratio as number;
 
-  return {
-    raw_edible_g: Math.round(rawEdibleG * 10) / 10,
-    cooked_edible_g: Math.round(rawEdibleG * yieldRatio * 10) / 10,
-    state: meta.food_state
-  };
+  const rawRounded=Math.round(rawEdibleG*10)/10;
+  const cookedRounded=Math.round(rawEdibleG*yieldRatio*10)/10;
+  if(!Number.isFinite(rawRounded)||!Number.isFinite(cookedRounded)||rawRounded<=0||cookedRounded<=0)return null;
+  return {raw_edible_g:rawRounded,cooked_edible_g:cookedRounded,state:meta.food_state};
 }
 
 /**

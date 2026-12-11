@@ -34,6 +34,7 @@ import {
   R8_CANONICAL_NUTRIENTS,
   R8ResolvableMealItem,
   resolveR8NutrientId,
+  fn05FoodBasisConflict, fn05FoodReviewReason, fn05PortionPresentation,
 } from './foodFoundation';
 import { evaluatePatientFoodEligibility } from './knowledgeNetwork';
 
@@ -509,6 +510,19 @@ export function evaluateDailyPlanConstraints(options: {
   const indeterminateReasons: string[] = [];
   const reviewAdvisories: string[] = [];
 
+  // FN05: source-state/yield and missing core nutrition cannot be verified as a complete day.
+  for(const id of ['energy','protein','available_carbohydrate','total_fat']){
+   const sub=daily_totals[id];if(!sub||sub.is_incomplete)indeterminateReasons.push(`Unresolved core nutrient ${id}; reconcile food source and portions.`);
+  }
+  const fn05Pool=new Map(pool.map(f=>[f.id,f]));
+  for(const item of options.daily_items){
+   if(item.is_recipe_item||item.recipe_reference){
+    for(const ing of item.recipe_reference?.ingredients_snapshot||[]){const f=fn05Pool.get(ing.food_id);if(f&&fn05FoodReviewReason(f))reviewAdvisories.push(`${f.id}: ${fn05FoodReviewReason(f)}`);}continue;
+   }
+   const f=fn05Pool.get(item.food_id);if(!f||!fn05PortionPresentation(f,item.raw_weight_g).known)indeterminateReasons.push(`Unverified portion or composition basis: ${item.food_id}.`);
+   if(f&&fn05FoodReviewReason(f))reviewAdvisories.push(`${f.id}: ${fn05FoodReviewReason(f)}`);
+  }
+
   const acuteBlocked = Boolean(
     r5Contract.acute_escalation?.block_release || options.r7_lab_summary?.blocks_patient_release
   );
@@ -886,8 +900,10 @@ export function evaluateFoodSubstitutions(
   const foods = foodPool || R8_BASELINE_FOODS;
   const origFood = foods.find(f => f.id === request.original_food_id);
   const mode: R8SubstitutionMode = request.mode || 'energy_matched';
-  const tolerancePct = request.tolerance_pct ?? R8_DEFAULT_MATCH_TOLERANCE_PCT;
-  const maxResults = request.max_results ?? 6;
+  const requestedTolerance=request.tolerance_pct ?? R8_DEFAULT_MATCH_TOLERANCE_PCT;
+  const tolerancePct=Number.isFinite(requestedTolerance)&&requestedTolerance>=0&&requestedTolerance<=100?requestedTolerance:R8_DEFAULT_MATCH_TOLERANCE_PCT;
+  const requestedResults=request.max_results ?? 6;
+  const maxResults=Number.isFinite(requestedResults)&&requestedResults>=0?Math.min(20,Math.floor(requestedResults)):0;
   const r5Contract =
     request.r5_nutrition_contract ||
     buildR5NutritionAdjustmentContract({ patient: request.patient });
@@ -908,6 +924,9 @@ export function evaluateFoodSubstitutions(
     if (cand.id === origFood.id) continue;
     if (!areGroupsCompatible(origFood, cand, mode)) continue;
 
+    if(fn05FoodReviewReason(origFood)||fn05FoodReviewReason(cand)||!fn05PortionPresentation(origFood,request.original_raw_grams).known){
+      excludedSummary.push({food_id:cand.id,name_en:cand.name_en,reason_en:'Source composition or preparation basis requires review; not an automatic equivalent.',is_contraindicated:false});continue;
+    }
     // Dietary preference & disallowed check
     const prefExclusion = checkDietaryPreferenceExclusion(cand, request.patient);
     if (prefExclusion) {
@@ -1093,19 +1112,21 @@ export function evaluateFoodSubstitutions(
       matchStatus = 'clinically_contraindicated';
     } else if (
       !isPrimaryWithinTol ||
-      (mode === 'multinutrient_balanced' && !isMultinutrientWithinTol) ||
+      !isMultinutrientWithinTol ||
       eligibility.traffic_status === 'YELLOW' ||
       eligibility.traffic_status === 'UNCLASSIFIED' ||
       missingSafetyCritical
     ) {
       matchStatus = 'partially_equivalent_review';
     }
-    if (!hasHardConstraintViolation && mode === 'clinical_restriction_aware' && !isPrimaryWithinTol) {
+    if (!hasHardConstraintViolation && !impact.acute_release_blocked && mode === 'clinical_restriction_aware' && !isPrimaryWithinTol) {
       matchStatus = 'non_equivalent_clinical_alternative';
     }
 
-    const cookedGrams = Math.round(proposedRawG * (cand.raw_to_cooked_ratio || 1));
-    const display = formatCookedPortionDisplay(cand, proposedRawG, cookedGrams);
+    const portion=fn05PortionPresentation(cand,proposedRawG);
+    if(!portion.known){excludedSummary.push({food_id:cand.id,name_en:cand.name_en,reason_en:portion.en,is_contraindicated:false});continue;}
+    const cookedGrams=portion.weight;
+    const display = cand.raw_vs_cooked_state==='cooked'?{en:portion.en,bn:portion.bn}:formatCookedPortionDisplay(cand, proposedRawG, cookedGrams);
 
     const rankingReasons: string[] = [
       `${mode.replace(/_/g, ' ')}: scaled to ${proposedRawG}g raw (${display.en})`,
@@ -1121,12 +1142,12 @@ export function evaluateFoodSubstitutions(
       proposed_cooked_grams: cookedGrams,
       household_portion_bn: display.bn,
       household_portion_en: display.en,
-      basis_note_en: `FCTB V6 raw edible weight (${proposedRawG}g raw -> ~${cookedGrams}g cooked, ratio ${cand.raw_to_cooked_ratio || 1})`,
+      basis_note_en: `Composition-basis portion ${proposedRawG} g; ${portion.en}. Source ${cand.source_reference || 'Central DB V7.2'}.`,
       matching_mode: mode,
       match_status: matchStatus,
       nutritional_similarity_score: score,
       similarity_label_en:
-        score >= 85 ? 'High Equivalence' : score >= 65 ? 'Moderate Equivalence' : 'Partial / Clinical Alternative',
+        matchStatus!=='equivalent_within_tolerance'?'Partial / Clinical Alternative':score >= 85 ? 'High Equivalence' : score >= 65 ? 'Moderate Equivalence' : 'Partial / Clinical Alternative',
       traffic_status: eligibility.traffic_status,
       nutrient_deltas: deltas,
       missing_nutrient_ids: missingNutrientIds,

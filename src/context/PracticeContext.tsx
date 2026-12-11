@@ -455,12 +455,12 @@ export interface PracticeContextType {
   setDietDeliveryMode: (mode: ClinicalDeliveryMode) => void;
   createManualWeeklyPlan: () => WeeklyDietPlan | null;
   initializeHybridWorkspace: (strategy: HybridInitializationStrategy) => WeeklyDietPlan | null;
-  confirmResetActiveWorkspace: () => WeeklyDietPlan | null;
+  confirmResetActiveWorkspace: (varietyMode?:WeeklyDietPlan['food_variety_mode']) => WeeklyDietPlan | null;
   recoverPreviousActiveWorkspaceRevision: () => WeeklyDietPlan | null;
   selectPrescriptionWorkspaceForReport: (mode: ClinicalAuthoringMode) => boolean;
   activeDayNumber: number;
   setActiveDayNumber: (dayNumber: number) => void;
-  generateWeeklyPlan: (forceRegenerate?: boolean) => WeeklyDietPlan | null;
+  generateWeeklyPlan: (forceRegenerate?: boolean,varietyMode?:WeeklyDietPlan['food_variety_mode']) => WeeklyDietPlan | null;
   regenerateDay: (dayNumber: number, preserveLocks?: boolean) => WeeklyDietPlan | null;
   updateDayMealItemRawGrams: (dayNumber: number, mealId: string, itemId: string, rawGrams: number) => void;
   swapDayMealItemAlternative: (dayNumber: number, mealId: string, itemId: string, alt: FoodExchangeItem) => FoodSwapResult;
@@ -2267,7 +2267,7 @@ function createTypedPlanningContextFallback(
   };
 }
 
-  const generateWeeklyPlan = useCallback((forceRegenerate: boolean = false): WeeklyDietPlan | null => {
+  const generateWeeklyPlan = useCallback((forceRegenerate: boolean = false,varietyMode?:WeeklyDietPlan['food_variety_mode']): WeeklyDietPlan | null => {
     if (!patient?.id) return null;
     const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
     const container = getActiveWorkspaceContainer(patient.id, targetVisitId);
@@ -2298,7 +2298,7 @@ function createTypedPlanningContextFallback(
       trafficLight,
       effectiveP3Context,
       forceRegenerate ? existingForMode : null,
-      { preserveLocks: true, forceRegenerate }
+      { preserveLocks: true, forceRegenerate, varietyMode }
     );
     const now = new Date().toISOString();
     const taggedPlan: WeeklyDietPlan = {
@@ -2517,7 +2517,7 @@ function createTypedPlanningContextFallback(
     return scopedUpdated;
   }, [weeklyDietPlan, patient, dietAuthoringMode, dietDeliveryMode, currentVisit, r5NutritionContract, p2AnalysisResult?.p3PlanningContext, trafficLight, allFoods, persistWeeklyPlan]);
 
-  const confirmResetActiveWorkspace = useCallback((): WeeklyDietPlan | null => {
+  const confirmResetActiveWorkspace = useCallback((varietyMode?:WeeklyDietPlan['food_variety_mode']): WeeklyDietPlan | null => {
     if (!patient?.id) return null;
     const targetVisitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';
     const curWs = getActiveWorkspaceContainer(patient.id, targetVisitId);
@@ -2529,7 +2529,7 @@ function createTypedPlanningContextFallback(
     if (dietAuthoringMode === 'manual_assisted') {
       return createManualWeeklyPlan();
     }
-    return generateWeeklyPlan(true);
+    return generateWeeklyPlan(true,varietyMode);
   }, [patient?.id, patient?.current_visit_id, currentVisit, dietAuthoringMode, createManualWeeklyPlan, generateWeeklyPlan, getActiveWorkspaceContainer]);
 
   const recoverPreviousActiveWorkspaceRevision = useCallback((): WeeklyDietPlan | null => {
@@ -3455,7 +3455,7 @@ function createTypedPlanningContextFallback(
     const recordedResponse=p2AnalysisResult?.patientId===patient.id&&p2AnalysisResult.visitId===visitId?p2AnalysisResult.iciResponseReview:undefined;
     const liveResponse=buildICIResponseReview(safeStorage.getItem<LongitudinalPatientRecord>(getR10LongitudinalStorageKey(patient.id)),patient.id,visitId,getDhakaTodayDateString());
     const response=(liveResponse.status==='available'||recordedResponse?.status==='available')&&responseSignature(liveResponse)!==responseSignature(recordedResponse)?{...liveResponse,status:'invalid' as const,reviewReasons:[...liveResponse.reviewReasons,'Re-run current integrated assessment before using updated response context.']}:liveResponse;
-    const draft = generateAutomaticProtocolDraft({...patient,current_visit_id:visitId}, currentClinician || undefined, undefined, safeICIReview,response);
+    const draft = generateAutomaticProtocolDraft({...patient,current_visit_id:visitId}, currentClinician || undefined, undefined, safeICIReview,response,weeklyDietPlan);
     setR4Protocol(draft);
     const ws = loadOrInitializeProtocolSectionWorkspaces(patient.id, visitId, draft, safeStorage);
     // Persist each automatic section into section workspaces without erasing manual/hybrid backups
@@ -3474,7 +3474,7 @@ function createTypedPlanningContextFallback(
       console.warn('Failed to auto-save R4 draft:', e);
     }
     return draft;
-  }, [patient, currentVisit, currentClinician, p2AnalysisResult]);
+  }, [patient, currentVisit, currentClinician, p2AnalysisResult,weeklyDietPlan]);
 
   const createManualR4Protocol = useCallback(async (): Promise<R4ProtocolStudioData> => {
     const visitId = patient.current_visit_id || currentVisit?.visit_id || currentVisit?.id || 'default_visit';

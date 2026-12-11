@@ -6,6 +6,7 @@ import { useAssessment } from '@/context/AssessmentContext';
 import { PopulationGroup, ClinicalConditionId } from '@/types/index';
 import { PathwaySelector } from '@/components/r5/PathwaySelector';
 import { DISEASE_RULES } from '@/engine/diseaseRules';
+import { HOSPITAL_POPULATIONS } from '@/engine/questionEngine';
 import {
   Users,
   Activity,
@@ -25,10 +26,10 @@ interface PopulationOption {
 const PRIMARY_POPULATIONS: PopulationOption[] = [
   {
     id: 'adult_standard',
-    title_en: 'Adult / Metabolic Health',
-    title_bn: 'প্রাপ্তবয়স্ক ও মেটাবলিক স্বাস্থ্য',
-    desc_en: 'Standard adult population, weight management, insulin resistance, dyslipidemia, metabolic syndrome.',
-    desc_bn: 'সাধারণ প্রাপ্তবয়স্ক, ওজন নিয়ন্ত্রণ, ইনসুলিন রেজিস্ট্যান্স ও মেটাবলিক সিন্ড্রোম।'
+    title_en: 'Adult (18–64 years)',
+    title_bn: 'প্রাপ্তবয়স্ক (১৮–৬৪ বছর)',
+    desc_en: 'Adult life stage. Record any conditions in clinical pathways and diagnoses below.',
+    desc_bn: 'প্রাপ্তবয়স্ক জীবনপর্যায়। রোগ থাকলে নিচের রোগভিত্তিক পরিচর্যা ও রোগনির্ণয় অংশে লিখুন।'
   },
   {
     id: 'pediatric',
@@ -39,14 +40,14 @@ const PRIMARY_POPULATIONS: PopulationOption[] = [
   },
   {
     id: 'adolescent',
-    title_en: 'Adolescent (12 - 18 Years)',
-    title_bn: 'কৈশোর ও বয়ঃসন্ধিকাল (১২ - ১৮ বছর)',
+    title_en: 'Adolescent (12–17 years)',
+    title_bn: 'কৈশোর (১২–১৭ বছর)',
     desc_en: 'Pubertal growth, sports nutrition, body image considerations, menstrual onset.',
     desc_bn: 'বয়ঃসন্ধিকালীন বৃদ্ধি, খেলাধুলার পুষ্টি এবং হরমোনজনিত ভারসাম্য।'
   },
   {
     id: 'pregnancy',
-    title_en: 'Pregnancy (Garbhini)',
+    title_en: 'Pregnancy',
     title_bn: 'গর্ভাবস্থা (গর্ভিণী পরিচর্যা)',
     desc_en: 'Gestational nutritional adequacy, Masanumasika month-wise care, nausea, zero hypocaloric restriction.',
     desc_bn: 'গর্ভকালীন পর্যাপ্ত পুষ্টি, মাসানুমাসিক গর্ভিণী পরিচর্যা, ক্যালোরি ঘাটতি নিষিদ্ধ।'
@@ -86,11 +87,21 @@ export const StepCategoryPathways: React.FC = () => {
   const { setCurrentStep } = useAssessment();
   const bn = language === 'bn';
 
-  const selectedPrimary = patient.population_group || 'adult_standard';
+  const selectedPrimary = patient.is_population_unentered ? undefined : patient.population_group;
+  const populationOptions = PRIMARY_POPULATIONS.filter(p => (HOSPITAL_POPULATIONS as readonly string[]).includes(p.id));
+  const legacyDisease = patient.population_group === 'renal' || patient.population_group === 'oncology' || patient.population_group === 'malnutrition_risk';
+  const requiredLegacyPath = patient.population_group === 'malnutrition_risk' ? 'underweight_malnutrition' : patient.population_group === 'renal' ? 'renal_electrolyte' : patient.population_group === 'oncology' ? 'oncology' : undefined;
   const confirmedDiagnosisIds = (patient.selected_conditions || []) as ClinicalConditionId[];
 
   const handleSelectPrimary = (group: PopulationGroup) => {
-    updatePatient({ population_group: group });
+    if (!(HOSPITAL_POPULATIONS as readonly string[]).includes(group)) return;
+    // Do not silently erase an existing clinical context when reclassifying a legacy record.
+    if (legacyDisease && !r5Pathways.selected_pathways.some(p => p === requiredLegacyPath)) {
+      window.alert(bn ? 'পুরোনো রোগভিত্তিক তথ্য অক্ষত রাখতে আগে সংশ্লিষ্ট পরিচর্যার পথ নির্বাচন করুন।' : 'Select the corresponding clinical pathway before changing the legacy population category.');
+      return;
+    }
+    if (legacyDisease && !window.confirm(bn ? 'রোগের তথ্য ও পরিচর্যার পথ যাচাই করে জীবনপর্যায় পরিবর্তন করবেন?' : 'Reclassify the life stage after reconciling the existing diagnosis and clinical pathway?')) return;
+    updatePatient({ population_group: group, is_population_unentered: false });
   };
 
   return (
@@ -115,12 +126,12 @@ export const StepCategoryPathways: React.FC = () => {
             {bn ? '১. প্রাথমিক জনসংখ্যা গ্রুপ (বাধ্যতামূলক)' : '1. Primary Population Group (Select One)'}
           </label>
           <span className="text-[11px] font-semibold text-primary">
-            {bn ? 'বর্তমান: ' : 'Active: '} {selectedPrimary}
+            {bn ? 'বর্তমান: ' : 'Active: '} {populationOptions.find(p=>p.id===selectedPrimary)?.[bn?'title_bn':'title_en'] || (legacyDisease ? (bn?'পুরোনো রোগভিত্তিক শ্রেণি—যাচাই প্রয়োজন':'Legacy disease category—review required') : (bn?'নির্বাচিত নয়':'Not selected'))}
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {PRIMARY_POPULATIONS.map((pop) => {
+          {populationOptions.map((pop) => {
             const isSelected = selectedPrimary === pop.id;
             return (
               <div
@@ -174,6 +185,7 @@ export const StepCategoryPathways: React.FC = () => {
         </p>
 
         <PathwaySelector
+          language={language}
           selectedPathwayIds={r5Pathways.selected_pathways}
           isExplicitlyNoPathways={r5Pathways.status === 'NO_KNOWN_PATHWAY'}
           onChange={updateR5Pathways}

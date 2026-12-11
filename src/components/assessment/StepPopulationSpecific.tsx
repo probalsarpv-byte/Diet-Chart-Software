@@ -330,7 +330,7 @@ export const StepPopulationSpecific: React.FC = () => {
       )}
 
       {/* R9.1-D Optional Menstrual Cycle Calendar & Uncertainty-Aware Tracker (Conditional on female reproductive context) */}
-      {patient.gender === 'female' && !isPregnancy && (
+      {patient.gender === 'female' && !patient.is_age_unentered && patient.age >= 12 && !isPregnancy && (
         <div className="bg-card border border-rose-500/20 rounded-2xl p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
@@ -360,14 +360,14 @@ export const StepPopulationSpecific: React.FC = () => {
                 }}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-medium"
               >
-                <option value="unknown">Unknown / Not Recorded</option>
-                <option value="regular">Regular (Observed Length Only)</option>
-                <option value="irregular">Irregular / Unpredictable</option>
-                <option value="pcos_pattern">PCOS / Ovulatory Variability</option>
-                <option value="amenorrhea_absent">Amenorrhea / Absent Menses</option>
-                <option value="frequent_short_cycles">Frequent / Short Cycles</option>
-                <option value="perimenopause">Perimenopause</option>
-                <option value="postmenopausal">Postmenopausal</option>
+                <option value="unknown">{bn ? "জানা নেই / লিখিত নয়" : "Unknown / Not Recorded"}</option>
+                <option value="regular">{bn ? "নিয়মিত (পর্যবেক্ষিত দৈর্ঘ্য)" : "Regular (Observed Length Only)"}</option>
+                <option value="irregular">{bn ? "অনিয়মিত" : "Irregular / Unpredictable"}</option>
+                <option value="pcos_pattern">{bn ? "পলিসিস্টিক ওভারি বা ডিম্বস্ফোটনে অনিয়ম" : "PCOS / Ovulatory Variability"}</option>
+                <option value="amenorrhea_absent">{bn ? "মাসিক অনুপস্থিত" : "Amenorrhea / Absent Menses"}</option>
+                <option value="frequent_short_cycles">{bn ? "ঘন ঘন বা ছোট চক্র" : "Frequent / Short Cycles"}</option>
+                <option value="perimenopause">{bn ? "রজঃনিবৃত্তির পূর্বপর্যায়" : "Perimenopause"}</option>
+                <option value="postmenopausal">{bn ? "রজঃনিবৃত্তির পর" : "Postmenopausal"}</option>
               </select>
             </div>
             <div>
@@ -378,7 +378,7 @@ export const StepPopulationSpecific: React.FC = () => {
                 type="number"
                 min={18}
                 max={60}
-                placeholder="No 28d default assumed"
+                placeholder={bn ? 'পর্যবেক্ষিত দিন লিখুন' : 'Enter observed days'}
                 value={patient.menstrual_cycle_profile?.cycle_length_days || ''}
                 onChange={(e) => {
                   const val = e.target.value ? Number(e.target.value) : undefined;
@@ -429,10 +429,10 @@ export const StepPopulationSpecific: React.FC = () => {
         </h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
           {[
-            { key: 'eating_disorder_history', en: 'History of Eating Disorder / Restriction / Purging' },
-            { key: 'emotional_eating_or_binge_restrict_pattern', en: 'Emotional Eating or Binge-Restrict Cycle Risk' },
-            { key: 'severe_psychosocial_stress_or_burnout', en: 'Severe Psychosocial Stress, Insomnia or Burnout' },
-            { key: 'hypoglycemia_like_delay_symptoms', en: 'Shakiness / Dizziness When Meals Are Delayed' }
+            { key: 'eating_disorder_history', en: 'History of Eating Disorder / Restriction / Purging', bn: 'খাদ্যগ্রহণজনিত ব্যাধি, খাদ্য সীমিত করা বা বমি করানোর ইতিহাস' },
+            { key: 'emotional_eating_or_binge_restrict_pattern', en: 'Emotional Eating or Binge-Restrict Cycle Risk', bn: 'আবেগের কারণে অতিরিক্ত খাওয়া বা পরে খাবার সীমিত করা' },
+            { key: 'severe_psychosocial_stress_or_burnout', en: 'Severe Psychosocial Stress, Insomnia or Burnout', bn: 'তীব্র মানসিক চাপ, অনিদ্রা বা অবসাদ' },
+            { key: 'hypoglycemia_like_delay_symptoms', en: 'Shakiness / Dizziness When Meals Are Delayed', bn: 'খাবার দেরি হলে কাঁপুনি বা মাথা ঘোরা' }
           ].map(item => (
             <label key={item.key} className="flex items-center gap-2 p-2 rounded-lg border border-border/60 bg-secondary/20 cursor-pointer">
               <input
@@ -447,7 +447,7 @@ export const StepPopulationSpecific: React.FC = () => {
                   });
                 }}
               />
-              <span>{item.en}</span>
+              <span>{bn ? item.bn : item.en}</span>
             </label>
           ))}
         </div>

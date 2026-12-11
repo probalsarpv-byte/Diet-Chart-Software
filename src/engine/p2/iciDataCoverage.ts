@@ -50,7 +50,9 @@ export function inventoryClinicalSources(patient:unknown,assessment:unknown,answ
  return domains.map(([id,domain,p,a,q])=>{const sources:string[]=[];
  for(const k of p)if((id==='IL-01'&&k==='labs')?labSourceRecorded(get(patient,k)):present(get(patient,k)))sources.push('patient.'+k);
  for(const k of a)if((id==='IL-01'&&k==='labs.entries')?labSourceRecorded(get(assessment,k)):present(get(assessment,k)))sources.push('assessment.'+k);
+ const fn04DomainQuestions:Record<string,string[]>={"IL-02": ["fn04_low_appetite", "fn04_early_satiety", "fn04_exercise_intolerance"], "IL-03": ["fn04_gi_surgery"], "IL-05": ["fn04_food_avoidance"], "IL-06": ["fn04_food_avoidance"], "IL-07": ["fn04_fatty_stool"], "IL-10": ["fn04_muscle_loss"], "IL-11": ["fn04_edema"], "IL-12": ["fn04_medication_change"], "IL-13": ["fn04_supplement_adverse"], "IL-17": ["fn04_shift_work"], "IL-18": ["fn04_reproductive_context"], "IL-19": ["fn04_family_metabolic"], "IL-20": ["fn04_alcohol", "fn04_smoking"], "IL-22": ["fn04_ayurveda_preference"], "IL-23": ["fn04_food_access", "fn04_cooking_access"], "IL-24": ["fn04_food_preference"], "IL-25": ["fn04_diet_adverse", "fn04_supplement_adverse"]};
  for(const k of [...q,'ici_context_'+id])if(present(get(answers,k)))sources.push('answers.'+k);
+ for(const k of fn04DomainQuestions[id]||[]){const v=get(answers,k);if(v===true||v===false||v==='yes'||v==='no')sources.push('answers.'+k);}
  return {id,domain,sources,status:sources.length?'source_present_needs_review':'not_located'};
  });
 }

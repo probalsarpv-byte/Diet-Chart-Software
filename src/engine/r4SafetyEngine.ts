@@ -79,8 +79,9 @@ export function evaluateR4ProtocolSafety(
 
   // ── 2. Fluid Restriction Safety Gate ──────────────────────────────
   if (hydration.is_restricted) {
-    const limit = hydration.clinician_fluid_limit_ml || hydration.baseline_fluid_target_ml;
-    if (hydration.total_scheduled_ml > limit) {
+    const recordedLimit=hydration.clinician_fluid_limit_ml;
+    const limit=typeof recordedLimit==='number'&&Number.isFinite(recordedLimit)&&recordedLimit>0?recordedLimit:undefined;
+    if (limit!==undefined && hydration.total_scheduled_ml > limit) {
       hard_stops.push({
         code: 'FLUID_RESTRICTION_EXCEEDED',
         severity: 'critical',
@@ -94,7 +95,7 @@ export function evaluateR4ProtocolSafety(
     }
   }
 
-  if (hydration.requires_individualized_fluid_review) {
+  if (hydration.requires_individualized_fluid_review || (hydration.is_restricted && !(typeof hydration.clinician_fluid_limit_ml==='number'&&Number.isFinite(hydration.clinician_fluid_limit_ml)&&hydration.clinician_fluid_limit_ml>0))) {
     reviews_required.push({
       code: 'FLUID_INDIVIDUALIZED_PRESCRIPTION_REVIEW',
       severity: 'high',

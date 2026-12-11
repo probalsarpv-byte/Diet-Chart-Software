@@ -602,6 +602,33 @@ runSection('Scenario G: Visit Switching Isolation (Visit 1 vs Visit 2)', () => {
 });
 
 // ===================================================================
+// FN-09 native hospital-mode regression: exact UI projection and registry, not synthetic copies.
+runSection('FN-09: shared hospital assessment modes and ownership', () => {
+  const qe = require('../src/engine/questionEngine') as typeof import('../src/engine/questionEngine');
+  const bank = (require('../src/questionnaire/registry') as typeof import('../src/questionnaire/registry')).coreQuestions;
+  const answers: Record<string, unknown> = {};
+  const get = (mode: 'quick'|'standard'|'comprehensive', populationGroup='adult_standard', clinicalPathways:string[]=['metabolic']) =>
+    qe.filterHospitalAssessmentQuestions(answers,bank,{mode,populationGroup,clinicalPathways});
+  const rapid=get('quick'), standard=get('standard'), full=get('comprehensive');
+  assert(rapid.length < standard.length && standard.length < full.length,'Rapid, standard and comprehensive have distinct scope');
+  assert(rapid.every(q=>standard.some(s=>s.id===q.id)) && standard.every(q=>full.some(s=>s.id===q.id)),'Scope is nested without losing screening');
+  assert(full.every(q=>!qe.HOSPITAL_DEDICATED_QUESTIONS.has(q.id)),'Dedicated fields are not rendered twice');
+  assert(new Set(full.map(q=>q.id)).size===full.length,'Projection has unique question IDs');
+  assert(bank.some(q=>q.id==='safety_hospital_feeding_route'),'Dedicated clinical inputs remain in the registry');
+  assert(get('quick','adult_standard',['renal']).some(q=>q.id==='renal_dialysis_status'),'Renal pathway activates without disease population');
+  assert(get('quick','adult_standard',['oncology']).some(q=>q.id==='oncology_treatment_phase'),'Oncology pathway activates without disease population');
+  assert(get('quick','adult_standard',['renal_electrolyte']).some(q=>q.id==='renal_dialysis_status'),'Expanded renal pathway activates the same assessment');
+  assert(qe.canonicalHospitalPathway('underweight_restoration')==='underweight_malnutrition','Legacy nutrition pathway is resolved to the actual R5 identifier');
+  assert(qe.canonicalHospitalPathway('surgical')==='surgical_postoperative','Historical surgical questionnaire key resolves to the actual R5 identifier');
+  assert(get('quick','adult_standard',['surgical_postoperative']).some(q=>q.applicablePathways?.includes('surgical')),'Surgical-specific questions retained in abbreviated modes');
+  assert(get('quick','renal',[]).some(q=>q.id==='renal_dialysis_status'),'Legacy renal data retains applicability');
+  assert(!get('comprehensive','adult_standard',[]).some(q=>q.id==='renal_dialysis_status'),'Unselected renal context not inferred');
+  assert(qe.normalizeHospitalMode(undefined)==='standard' && qe.normalizeHospitalMode('quick')==='quick','Default and old mode migration are safe');
+  assert(qe.hasHospitalAnswer(0) && qe.hasHospitalAnswer(false) && !qe.hasHospitalAnswer([]) && !qe.hasHospitalAnswer(NaN),'Missing and zero/false remain distinct');
+  assert(bank.every(q=>!!q.label_bn && !!q.label_en && (q.options||[]).every(o=>!!o.label_bn&&!!o.label_en)),'Core questions and choices have both language labels');
+  assert(qe.HOSPITAL_POPULATIONS.length===6 && !(qe.HOSPITAL_POPULATIONS as readonly string[]).includes('renal'),'Life-stage choices exclude diseases');
+});
+
 // SCENARIO H: Quick vs Comprehensive Mode Switching Preserves Answers
 // ===================================================================
 runSection('Scenario H: Quick / Comprehensive Mode Switching Answer Preservation', () => {

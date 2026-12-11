@@ -22,7 +22,8 @@ export const StepDemographicsVitals: React.FC = () => {
   const { setCurrentStep, setAnswer, functionalAnswers } = useAssessment();
   const bn = language === 'bn';
 
-  const isPediatric = patient.age < 12;
+  const isPediatric = !patient.is_age_unentered && Number.isFinite(patient.age) && patient.age < 18;
+  const adultAnthropometry = !patient.is_age_unentered && Number.isFinite(patient.age) && patient.age >= 18 && patient.population_group !== 'pregnancy';
 
   const handleNumChange = (field: string, val: string) => {
     const num = parseFloat(val);
@@ -84,7 +85,7 @@ export const StepDemographicsVitals: React.FC = () => {
               {bn ? 'বয়স ও লিঙ্গ' : 'Age & Gender'}
             </div>
             <div className="text-xs font-bold text-foreground mt-1 capitalize">
-              {patient.age} {bn ? 'বছর' : 'years'} • {patient.gender === 'female' ? (bn ? 'নারী' : 'Female') : (bn ? 'পুরুষ' : 'Male')}
+              {patient.is_age_unentered ? (bn ? 'বয়স জানা নেই' : 'Age unknown') : `${patient.age} ${bn ? 'বছর' : 'years'}`} • {patient.gender === 'female' ? (bn ? 'নারী' : 'Female') : patient.gender === 'male' ? (bn ? 'পুরুষ' : 'Male') : (bn ? 'লিঙ্গ জানা নেই' : 'Sex not recorded')}
             </div>
           </div>
 
@@ -202,46 +203,46 @@ export const StepDemographicsVitals: React.FC = () => {
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
           <div className="p-3 rounded-xl bg-muted/60 border">
-            <div className="text-[10px] text-muted-foreground font-semibold">BMI (kg/m²)</div>
+            <div className="text-[10px] text-muted-foreground font-semibold">{bn ? "দেহভর সূচক (কেজি/মি²)" : "BMI (kg/m²)"}</div>
             <div className={`text-base font-bold mt-0.5 ${
               patient.calculated.bmi >= 25 ? 'text-rose-500' : 'text-emerald-500'
             }`}>
               {patient.calculated.bmi}
             </div>
             <div className="text-[10px] text-muted-foreground mt-0.5">
-              {patient.calculated.bmi >= 25 ? 'Overweight / Obese' : 'Normal Range'}
+              {!adultAnthropometry || !Number.isFinite(patient.calculated.bmi) || patient.calculated.bmi <= 0 ? (bn ? 'বয়স ও অবস্থা অনুযায়ী যাচাই প্রয়োজন' : 'Population-specific review required') : patient.calculated.bmi < 18.5 ? (bn ? 'কম দেহভর' : 'Underweight range') : patient.calculated.bmi >= 25 ? (bn ? 'উচ্চ দেহভর' : 'Higher BMI range') : (bn ? 'সাধারণ প্রাপ্তবয়স্ক সীমা' : 'General adult reference range')}
             </div>
           </div>
 
           <div className="p-3 rounded-xl bg-muted/60 border">
-            <div className="text-[10px] text-muted-foreground font-semibold">WHtR (Waist/Height)</div>
+            <div className="text-[10px] text-muted-foreground font-semibold">{bn ? "কোমর ও উচ্চতার অনুপাত" : "WHtR (Waist/Height)"}</div>
             <div className={`text-base font-bold mt-0.5 ${
               patient.calculated.whtr >= 0.5 ? 'text-amber-500' : 'text-emerald-500'
             }`}>
               {patient.calculated.whtr}
             </div>
             <div className="text-[10px] text-muted-foreground mt-0.5">
-              {patient.calculated.whtr >= 0.5 ? 'Central Adiposity' : 'Healthy Ratio'}
+              {!adultAnthropometry || !Number.isFinite(patient.calculated.whtr) || patient.calculated.whtr <= 0 ? (bn ? 'যাচাই প্রয়োজন' : 'Review required') : patient.calculated.whtr >= 0.5 ? (bn ? 'উচ্চ কোমর–উচ্চতা অনুপাত' : 'Higher waist-to-height ratio') : (bn ? 'সাধারণ তুলনামূলক সীমা' : 'Lower waist-to-height ratio')}
             </div>
           </div>
 
           <div className="p-3 rounded-xl bg-muted/60 border">
-            <div className="text-[10px] text-muted-foreground font-semibold">Estimated BMR</div>
+            <div className="text-[10px] text-muted-foreground font-semibold">{bn ? "আনুমানিক মৌলিক বিপাকের শক্তি" : "Estimated BMR"}</div>
             <div className="text-base font-bold text-foreground mt-0.5">
               {patient.calculated.bmr} kcal
             </div>
             <div className="text-[10px] text-muted-foreground mt-0.5">
-              Mifflin-St Jeor Floor
+              {bn ? "মিফলিন–সেন্ট জিওর সূত্রের হিসাব" : "Mifflin-St Jeor Floor"}
             </div>
           </div>
 
           <div className="p-3 rounded-xl bg-muted/60 border">
-            <div className="text-[10px] text-muted-foreground font-semibold">Target Energy</div>
+            <div className="text-[10px] text-muted-foreground font-semibold">{bn ? "শক্তির লক্ষ্য" : "Target Energy"}</div>
             <div className="text-base font-bold text-primary mt-0.5">
               {patient.calculated.target_calories} kcal
             </div>
             <div className="text-[10px] text-muted-foreground mt-0.5">
-              PAL adjusted
+              {bn ? "শারীরিক সক্রিয়তা অনুযায়ী সমন্বিত" : "PAL adjusted"}
             </div>
           </div>
         </div>

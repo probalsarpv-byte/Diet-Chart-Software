@@ -23,7 +23,7 @@ import {
   R7ReferenceProvenance
 } from '@/types/r7Laboratory';
 import { R5PopulationProfile } from '@/types/r5Systems';
-import { adultReviewContext, exploratoryRangeApplicable, validReferenceBounds, referenceDirection, comparableLabs, thyroidDiscordance, a1cReliabilityReasons } from './iciLabContext';
+import { adultReviewContext, exploratoryRangeApplicable, validReferenceBounds, referenceDirection, comparableLabs, thyroidDiscordance, a1cReliabilityReasons, fn03NutritionRange, fn03CrossPanel, fn03ReviewOnlyRows, fn03ExtendedReferenceReview } from './iciLabContext';
 import { PatientProfile, StructuredLabEntry } from '@/types';
 import {
   resolveCanonicalMarker,
@@ -1786,6 +1786,14 @@ export function evaluateR7LaboratoryIntelligence(options: {
   const evaluations = reconciled.allObservations.map(obs =>
     evaluateBiomarkerObservation(obs, reconciled.population, reconciled.latestByCanonical)
   );
+  // FN-03: independent nutrition-review layer. Do not replace reference/clinical status.
+  const fn03Refs = Object.fromEntries(evaluations.filter(e => reconciled.latestByCanonical[e.observation.canonical_marker_id]?.observation_id === e.observation.observation_id).map(e => [e.observation.canonical_marker_id, e.layer1_reference_interval]));
+  for (const e of evaluations) {
+    const o=e.observation;
+    if (reconciled.latestByCanonical[o.canonical_marker_id]?.observation_id !== o.observation_id) continue;
+    const review=fn03NutritionRange(o,reconciled.population,reconciled.latestByCanonical,fn03Refs);
+    if(review){e.contextual_nutrition_review=review;e.insight_en += ` Nutrition review (${review.boundary}): ${review.note_en}`;e.insight_bn += ` পুষ্টি পর্যালোচনা (${review.boundary}): ${review.note_bn}`;}
+  }
   const derived_indices = computeR7DerivedBiomarkers({
     observations: reconciled.latestByCanonical,
     patient: options.patient,
@@ -1798,6 +1806,34 @@ export function evaluateR7LaboratoryIntelligence(options: {
     population: reconciled.population,
     patient: options.patient
   });
+  // FN-03: selected extended raw entries are compared locally, never promoted to scalar inputs.
+  const fn03Extended=fn03ReviewOnlyRows(reconciled.recordedObservations,options.patient.id||'',options.visitId||options.patient.current_visit_id);
+  for(const e of evaluations){
+    const ext=fn03Extended[e.observation.canonical_marker_id];if(!ext||ext.observation_id!==e.observation.observation_id)continue;
+    const review=fn03ExtendedReferenceReview(ext,reconciled.population);
+    if(review){e.contextual_nutrition_review=review;e.insight_en+=` Report context (${review.boundary}): ${review.note_en}`;e.insight_bn+=` রিপোর্ট প্রেক্ষাপট (${review.boundary}): ${review.note_bn}`;}
+  }
+  const fn03Titles: Record<string, [string,string]> = {
+    fn03_renal_anemia:['Renal and anemia context','কিডনি ও অ্যানিমিয়া'],
+    fn03_mineral_pth:['PTH and mineral context','পিটিএইচ ও খনিজ'],
+    fn03_hemoglobin_fraction:['Hemoglobin fraction and CBC review','হিমোগ্লোবিন ফ্র্যাকশন ও সিবিসি'],
+    fn03_trace_minerals:['Trace mineral review','ট্রেস মিনারেল'],
+    fn03_hepatic_metabolic:['Hepatic and metabolic context','লিভার ও মেটাবলিক সূচক'],
+    fn03_thyroid_iron:['Thyroid and iron context','থাইরয়েড ও আয়রন'],
+    fn03_electrolyte_context:['Electrolyte context','ইলেক্ট্রোলাইট প্রেক্ষাপট'],
+    fn03_renal_comparison:["Renal marker comparison","কিডনি সূচক তুলনা"],
+    fn03_rbc_vitamin:["Red-cell vitamin context","রক্তকণিকা ও ভিটামিন"],
+    fn03_iron_availability:["Iron availability","আয়রনের প্রাপ্যতা"],
+    fn03_gi_serology:["GI serology and nutrients","জিআই পরীক্ষা ও পুষ্টি"],
+    fn03_reproductive_metabolic:["Reproductive metabolic context","প্রজনন ও মেটাবলিক প্রেক্ষাপট"],
+    fn03_glycated_protein_reliability:["Glycated protein reliability","গ্লাইকেটেড প্রোটিন নির্ভরযোগ্যতা"],
+    fn03_fat_soluble_context:["Fat-soluble nutrient context","চর্বিতে দ্রবণীয় পুষ্টি"],
+    fn03_total_thyroid_context:["Total thyroid context","মোট থাইরয়েড হরমোন"]
+  };
+  for (const r of fn03CrossPanel(reconciled.latestByCanonical,fn03Extended,fn03Refs,reconciled.population)) {
+    const title=fn03Titles[r.id]; if(!title)continue;
+    patterns.push({pattern_id:r.id as R7BiomarkerPatternFinding['pattern_id'],title_en:title[0],title_bn:title[1],supporting_observation_ids:r.ids,contradictory_observation_ids:[],missing_relevant_markers:r.missing,applicable_population:'adult, nonpregnant, nonlactating review',verification_state:'verified',evidence_certainty:'clinical_review_indicated',clinical_interpretation_en:r.en,clinical_interpretation_bn:r.bn,possible_nutrition_implications_en:['Review relevant intake, history and documented treatment constraints; no automatic target or dose.'],possible_nutrition_implications_bn:['খাদ্যগ্রহণ, ইতিহাস ও অনুমোদিত সীমা যাচাই করুন; স্বয়ংক্রিয় ডোজ নয়।'],relevant_functional_systems:r.id==='fn03_gi_serology'||r.id==='fn03_fat_soluble_context'?['assimilation','transport']:r.id==='fn03_reproductive_metabolic'||r.id==='fn03_total_thyroid_context'?['communication','energy']:r.id==='fn03_renal_comparison'?['biotransformation','transport']:r.id==='fn03_mineral_pth'?['communication','transport']:r.id==='fn03_hepatic_metabolic'?['energy','communication']:r.id==='fn03_thyroid_iron'?['communication','energy','transport']:r.id==='fn03_electrolyte_context'?['transport','communication']:['transport','energy'],monitoring_considerations_en:['Reconcile assay, collection episode and missing context before intervention.', 'Source: '+r.source],recommended_review_action_en:r.en,recommended_review_action_bn:r.bn,evidence_ids:[]});
+  }
   const critical_findings = evaluateCriticalLabFindings({
     observations: reconciled.latestByCanonical,
     evaluations,

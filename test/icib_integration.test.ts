@@ -22,3 +22,35 @@ test('unreliable HbA1c alone does not trigger dysglycemia classification',()=>{c
 test('gut input absent or mixed is not assumed normal',()=>{assert.equal(analyzeGutHealth(p,[],{}).transitTimeEstimate,'uncertain');assert.equal(analyzeGutHealth(p,[obs('constipation'),obs('diarrhea')],{}).transitTimeEstimate,'uncertain');});
 test('P2 links pass to existing P3 context without granting approval',()=>{const result=runP2Analysis({patient:{...p,active_medications:['insulin glargine']},visitId:p.current_visit_id,assessmentAnswers:{meal_skipping:'yes'}});assert.ok(result.iciClinicalLinks?.some(x=>x.ruleId==='ICIB-09'));assert.deepEqual(result.p3PlanningContext.iciClinicalLinks,result.iciClinicalLinks);assert.equal(result.p3PlanningContext.clinicalAssessmentApproved,false);});
 test('foreign R4 protocol cannot contribute supplement evidence',()=>{const protocol={id:'foreign',patient_id:'different',visit_id:p.current_visit_id,status:'active',supplements:[{id:'x',generic_nutrient:'iron',approval_status:'draft_candidate'}]} as unknown as R4ProtocolStudioData;const q={...p,active_medications:['levothyroxine']};assert.ok(!links(q,[],{},protocol).some(x=>x.ruleId==='ICIB-12'));});
+// FN-03 native integration: clinical review is separate from reference status and authorization.
+test('FN03 verified borderline total B12 reaches nutrition review and distinct cross-domain link',()=>{
+ const e={...b12,numeric_value:300,specimen_type:'serum' as const};
+ const r=labs(p,[e]);assert.ok(r.evaluations.find(x=>x.observation.canonical_marker_id==='vitamin_b12')?.contextual_nutrition_review);
+ const x=links(p,[obs('fatigue')],{},undefined,[e]).find(x=>x.ruleId==='FN03-01');assert.ok(x);assert.equal(x.authorization,'review_only');
+});
+test('FN03 unverified borderline B12 cannot trigger new review link',()=>{
+ const e={...b12,numeric_value:300,specimen_type:'serum' as const,verification_status:'unverified' as const};assert.ok(!links(p,[obs('fatigue')],{},undefined,[e]).some(x=>x.ruleId==='FN03-01'));
+});
+test('FN03 fasting glucose exploratory high signal is separate from reference high',()=>{
+ const e={...entry('fasting_glucose',94,'mg/dL','glycemic'),fasting_status:'fasting' as const,specimen_type:'plasma' as const};
+ const x=links(p,[],{high_refined_carbs:'yes'},undefined,[e]).find(x=>x.ruleId==='FN03-02');assert.ok(x);assert.ok(x.supporting.some(a=>a.signals.includes('fn03:optimal:fasting_glucose:high')));assert.ok(!x.supporting.some(a=>a.signals.includes('lab:fasting_glucose:high')));
+});
+test('FN03 renal/PTH review uses a current exact reviewed raw marker without scalar promotion',()=>{
+ const ph={...entry('phosphorus',6,'mg/dL','electrolytes'),specimen_type:'serum' as const,lab_ref_low:2.5,lab_ref_high:4.5,ref_interval_provenance:'laboratory_provided' as const};
+ const pth={...entry('pth',120,'pg/mL','vitamins_minerals'),specimen_type:'serum' as const,lab_ref_low:15,lab_ref_high:65,ref_interval_provenance:'laboratory_provided' as const};
+ const r=labs(p,[ph,pth]);assert.ok(r.patterns.some(x=>x.pattern_id==='fn03_mineral_pth'));assert.ok(!r.observations.pth?.is_interpretable);
+ const wrong={...pth,test_date:'2026-11-25',lab_report_id:'other'};assert.ok(!labs(p,[ph,wrong]).patterns.some(x=>x.pattern_id==='fn03_mineral_pth'));
+ const inequality={...pth,inequality_operator:'>' as const};assert.ok(!labs(p,[ph,inequality]).patterns.some(x=>x.pattern_id==='fn03_mineral_pth'));
+});
+
+test('FN04 food access and low appetite are advisory only',()=>{const out=links(p,[],{fn04_food_access:'yes',fn04_low_appetite:'yes'});const x=out.find(x=>x.ruleId==='FN04-01');assert.ok(x);assert.equal(x.authorization,'review_only');assert.equal(x.temporal_status,'not_established');});
+test('FN04 unknown, negative and same-domain inputs do not create positive review',()=>{assert.ok(!links(p,[],{fn04_food_access:'no',fn04_low_appetite:'yes'}).some(x=>x.ruleId==='FN04-01'));assert.ok(!links(p,[],{fn04_food_access:'unknown',fn04_low_appetite:'yes'}).some(x=>x.ruleId==='FN04-01'));assert.ok(!links(p,[],{fn04_food_access:'yes',fn04_cooking_access:'yes'}).some(x=>x.ruleId==='FN04-01'));});
+test('FN04 medication change and reported symptoms do not authorize treatment',()=>{const x=links(p,[obs('fatigue')],{fn04_medication_change:'yes'}).find(x=>x.ruleId==='FN04-11');assert.ok(x);assert.equal(x.relationship,'safety_review');assert.equal(x.authorization,'review_only');});
+test('FN04 negative context is tracked with distinct positive evidence',()=>{const x=links(p,[],{fn04_food_access:'yes',fn04_cooking_access:'no',fn04_low_appetite:'yes'}).find(x=>x.ruleId==='FN04-01');assert.ok(x);assert.ok(x.contradictory.some(a=>a.signals.includes('no_cooking_barrier')));});
+
+test('FN04 timeline evidence remains chronology, not cause',()=>{const events=[{id:'on',kind:'symptom_onset',role:'context',date:'2026-11-01',topic:'fatigue',note:'synthetic'},{id:'event',kind:'medication_start',role:'trigger_candidate',date:'2026-11-10',topic:'fatigue',note:'synthetic'}];const x=links(p,[obs('fatigue')],{fn04_medication_change:'yes',ici_atm_events:events}).find(x=>x.ruleId==='FN04-11');assert.ok(x);assert.equal(x.temporal_status,'not_established');assert.ok(x.reviewRequirements.some(s=>s.includes('followed_onset')));assert.ok(x.alternativeExplanations.some(s=>s.includes('after symptom onset')));});
+
+test('FN03 expanded active B12 and macrocytosis cross-panel review preserves review-only source',()=>{const mcv={...entry('mcv',105,'fL','hematology_iron'),specimen_type:'whole_blood' as const,lab_ref_low:80,lab_ref_high:100,ref_interval_provenance:'laboratory_provided' as const};const active={...entry('active_b12',20,'pmol/L','vitamins_minerals'),specimen_type:'serum' as const,lab_ref_low:25,lab_ref_high:165,ref_interval_provenance:'laboratory_provided' as const};const r=labs(p,[mcv,active]);assert.ok(r.patterns.some(x=>x.pattern_id==='fn03_rbc_vitamin'));assert.equal(r.observations.active_b12?.is_interpretable,false);assert.ok(r.evaluations.find(x=>x.observation.canonical_marker_id==='active_b12')?.contextual_nutrition_review);});
+test('FN03 Lp(a) mass-unit risk review does not convert to molar concentration',()=>{const e={...entry('lpa',55,'mg/dL','lipid'),specimen_type:'serum' as const};const r=labs(p,[e]);assert.equal(r.observations.lpa.canonical_unit,'mg/dL');assert.equal(r.evaluations.find(x=>x.observation.canonical_marker_id==='lpa')?.contextual_nutrition_review?.direction,'high');});
+test('FN04 full P2 handoff carries review context without approving a prescription',()=>{const q=runP2Analysis({patient:p,visitId:p.current_visit_id,assessmentAnswers:{fn04_food_access:'yes',fn04_low_appetite:'yes'}});assert.ok(q.iciClinicalLinks?.some(x=>x.ruleId==='FN04-01'));assert.deepEqual(q.p3PlanningContext.iciClinicalLinks,q.iciClinicalLinks);assert.equal(q.p3PlanningContext.clinicalAssessmentApproved,false);});
+

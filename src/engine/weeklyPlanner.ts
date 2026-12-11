@@ -31,7 +31,8 @@ import {
   getCookedDisplay, 
   detectIncompatibleCombinations, 
   generateExchangesForFood, 
-  selectSafeMealCandidate 
+  selectSafeMealCandidate, createFoodRotationLedger, rankRotationCandidates, normalizeRotationMode,
+  type RotationDay, type FoodRotationMode
 } from './mealScaler';
 import { P3NutritionPlanningContext } from './p2/types';
 import {currentDraftReview,channelNotes,rankGreenDraftCandidates} from './p2/iciPrescriptionReview';
@@ -241,7 +242,7 @@ function computeDynamicFastingSlotTimes(eatingWindowStart: string, eatingWindowE
     lastMealTime: formatMinutesAs12h(pStart.totalMinutes + lastOffset)
   };
 }
-import { aggregateMealItemsNutrients, getPreferredCookingFatKeywords } from './r8/foodFoundation';
+import { aggregateMealItemsNutrients, getPreferredCookingFatKeywords, fn05PortionPresentation } from './r8/foodFoundation';
 import { evaluateDailyPlanConstraints } from './r8/substitutionEngine';
 import {
   InsulinAdministrationEvent,
@@ -442,8 +443,9 @@ export function createPlanMealItem(
   yellowIds: Set<string>,
   trafficStatus: 'GREEN' | 'YELLOW' = 'GREEN'
 ): DietChartMealItem {
-  const cookedG = Math.round(rawG * (food.raw_to_cooked_ratio || 1));
-  const display = getCookedDisplay(food, rawG, cookedG);
+  const portion=fn05PortionPresentation(food,rawG);
+  const cookedG=portion.weight;
+  const display=portion.known&&food.raw_vs_cooked_state!=='cooked'?getCookedDisplay(food,rawG,cookedG):{en:portion.en,bn:portion.bn};
   const multiplier = rawG / 100;
   return {
     id: `item_${food.id}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -660,7 +662,8 @@ export function generateMealsForDay(
   lockedMeals?: Record<string, boolean>,
   lockedItems?: Record<string, boolean>,
   p3Context?: P3NutritionPlanningContext | null,
-  dayCalendarDate?: string
+  dayCalendarDate?: string,
+  rotation?: {history:readonly RotationDay[];previousDay?:RotationDay;mode:FoodRotationMode;onRotation?:()=>void}
 ): DietChartMeal[] {
   const templateIndex = (dayNumber - 1) % DAY_ROTATION_TEMPLATES.length;
   const tmpl = DAY_ROTATION_TEMPLATES[templateIndex];
@@ -672,9 +675,27 @@ export function generateMealsForDay(
   // Never override locked items, prescribed exclusions or the original eligibility algorithm.
   const iciResponse=currentICIResponse(p3Context?.iciResponseReview,patient.id,patient.current_visit_id);
   const previousSymptomIds=iciResponse?.deprioritizeFoodIds||[];
+  const avoidedFoods=new Set(previousSymptomIds);
+  const blockedFoods=new Set(redFoods.map(f=>f.id));
+  const rotationPriority=p3Context?.clinicalAssessmentApproved&&!p3Context.analysisInvalidatedAt?iciReview?.foodPriority||'none':'none';
+  const rotationLedger=rotation ? createFoodRotationLedger(allFoods,rotation.history,dayNumber,rotation.previousDay,rotation.mode) : undefined;
+  // A clinically constrained warfarin schedule needs vitamin K consistency, not automatic rotation.
+  // Other clinically constrained days still pass the existing daily/weekly clinical validators.
+  const warfarinActive=resolveUnifiedPatientMedications(patient).active_records.some(m=>
+    `${m.generic_name||''} ${m.brand_name||''} ${(m.active_ingredients||[]).join(' ')}`.toLowerCase().includes('warfarin'));
+  let activeRotationMeal:string|undefined;
   const selectICIMealCandidate=(...args:Parameters<typeof selectSafeMealCandidate>):ReturnType<typeof selectSafeMealCandidate>=>{
     const original=selectSafeMealCandidate(...args);
-    return preferPreviouslyTolerated(original,previousSymptomIds,()=>selectSafeMealCandidate(args[0],args[1],args[2],args[3],args[4].filter(f=>!previousSymptomIds.includes(f.id)),args[5].filter(f=>!previousSymptomIds.includes(f.id)),args[6],args[7]));
+    const baseline=preferPreviouslyTolerated(original,previousSymptomIds,()=>selectSafeMealCandidate(args[0],args[1],args[2],args[3],args[4].filter(f=>!avoidedFoods.has(f.id)),args[5].filter(f=>!avoidedFoods.has(f.id)),args[6],args[7]));
+    if(!rotationLedger||!activeRotationMeal||warfarinActive||!baseline.food||baseline.trafficStatus!=='GREEN'||avoidedFoods.has(baseline.food.id))return baseline;
+    const candidates=rankRotationCandidates(baseline.food,args[4],args[1],args[2],rotationLedger,activeRotationMeal,avoidedFoods,blockedFoods,rotationPriority);
+    // Re-use the native selector for every shortlisted candidate, including all preference/category checks.
+    // No relaxation of RED exclusion, no change of traffic tier, no unreviewed alternative.
+    for(const candidate of candidates){
+      const checked=selectSafeMealCandidate(args[0],args[1],args[2],args[3],[candidate],[],args[6],args[7]);
+      if(checked.food?.id===candidate.id&&checked.trafficStatus==='GREEN'){rotation?.onRotation?.();return checked;}
+    }
+    return baseline;
   };
   const greenIds = new Set(greenFoods.map(f => f.id));
   const yellowIds = new Set(yellowFoods.map(f => f.id));
@@ -824,7 +845,7 @@ export function generateMealsForDay(
   }
 
   // Helper to re-use or generate a meal slot with coordinated medication metadata
-  function buildSlot(
+  function buildSlotCore(
     mealType: 'morning_protocol' | 'breakfast' | 'lunch' | 'evening_snack' | 'dinner',
     titleBn: string,
     titleEn: string,
@@ -901,6 +922,21 @@ export function generateMealsForDay(
       target_provenance: carbSpec?.provenance,
       coordinated_medication_events: coordinatedIds.length > 0 ? coordinatedIds : undefined
     };
+  }
+
+  // Only emitted, non-skipped meals contribute to same-day history. Partial locks use the native
+  // selection path to avoid introducing a different item for an already locked role.
+  function buildSlot(...args:Parameters<typeof buildSlotCore>):DietChartMeal {
+    const type=args[0];
+    const included=type==='lunch'||type==='dinner'||(type==='breakfast'&&structure!=='intermittent_fasting_16_8')||
+      (type==='evening_snack'&&structure!=='3_meals')||(type==='morning_protocol'&&structure==='5_meals_traditional');
+    const old=existingMealMap.get(type);
+    const partialLock=Boolean(old?.items.some(i=>i.is_locked||lockedItems?.[i.id]));
+    activeRotationMeal=included&&!partialLock?type:undefined;
+    const result=buildSlotCore(...args);
+    activeRotationMeal=undefined;
+    if(included)rotationLedger?.record(result);
+    return result;
   }
 
   // Helper: subtract all non-grain canonical carbs (veg, protein, legumes, dairy, oil) before sizing grain to match targetMealCarbG!
@@ -1300,7 +1336,8 @@ export function buildDayPlan(
   existingDayPlan?: DayPlan,
   preserveLocks: boolean = true,
   p3Context?: P3NutritionPlanningContext,
-  intendedStartDate?: string
+  intendedStartDate?: string,
+  rotation?: {history:readonly RotationDay[];previousDay?:RotationDay;mode:FoodRotationMode;onRotation?:()=>void}
 ): DayPlan {
   const dayName = DAY_NAMES[(dayNumber - 1) % DAY_NAMES.length];
   const dayCalendarDate = existingDayPlan?.calendar_date || resolvePlanDayCalendarDate(intendedStartDate || patient.fasting_regimen?.intended_start_date || patient.visit_date, dayNumber);
@@ -1346,7 +1383,8 @@ export function buildDayPlan(
     lockedMeals,
     lockedItems,
     p3Context,
-    dayCalendarDate
+    dayCalendarDate,
+    rotation
   );
 
   // Compute daily totals
@@ -1853,13 +1891,48 @@ export function recalculateDayPlan(
  * Generates an authoritative 7-day personalized weekly nutrition plan.
  * Connects P2->P3 handoff, enforces clinical precedence, and respects locks.
  */
+/** FN-02: bounded day search. A varied draft is never promoted over a safer native draft.
+ * Existing R8 daily constraint evaluator stays authoritative, with no invented nutrient values.
+ * No assertion that a failed bounded search proves clinical infeasibility.
+ */
+function buildRotationAwareDay(dayNumber:number,patient:PatientProfile,allFoods:FoodItem[],traffic:TrafficLightResult,
+  macros:WeeklyDietPlan['target_macros'],existing:DayPlan|undefined,preserveLocks:boolean,p3:P3NutritionPlanningContext|undefined,
+  startDate:string|undefined,history:readonly RotationDay[],previousDay:RotationDay|undefined,mode:FoodRotationMode):DayPlan {
+  let changed=false;
+  const varied=buildDayPlan(dayNumber,patient,allFoods,traffic,macros,existing,preserveLocks,p3,startDate,{history,previousDay,mode,onRotation:()=>{changed=true;}});
+  if(preserveLocks&&existing?.is_locked)return varied;
+  const quantitative=(d:DayPlan)=>evaluateDailyPlanConstraints({
+    daily_items:d.meals.flatMap(m=>m.items.map(it=>({item_id:it.id,meal_id:m.id,food_id:it.food_id,raw_weight_g:it.raw_weight_g,is_recipe_item:it.is_recipe_item,recipe_reference:it.recipe_reference}))),
+    patient,r5_nutrition_contract:p3?.r5NutritionConstraints,foodPool:allFoods});
+  const checks=quantitative(varied);
+  const rank=(d:DayPlan,q:ReturnType<typeof quantitative>)=>d.safety_decision==='HARD_STOP'||q.hard_limit_violations_en.length||q.indeterminate_reasons_en.length||q.acute_release_blocked?2:d.safety_decision==='CLINICAL_REVIEW_REQUIRED'||q.requires_safety_review?1:0;
+  // Most ordinary days need only one build. A second bounded candidate is generated for flagged days.
+  const variedRank=rank(varied,checks);
+  let selected=varied,selectedChecks=checks;
+  if(changed&&(variedRank!==0||varied.nutritional_adequacy?.is_adequate===false)){
+    const baseline=buildDayPlan(dayNumber,patient,allFoods,traffic,macros,existing,preserveLocks,p3,startDate);
+    const baselineChecks=quantitative(baseline),baseRank=rank(baseline,baselineChecks);
+    // Do not choose a fallback which reintroduces an unreviewed food-associated symptom.
+    const prior=currentICIResponse(p3?.iciResponseReview,patient.id,patient.current_visit_id);
+    const adverse=(d:DayPlan)=>pendingFoodReviewIds(d.meals.flatMap(m=>m.items.map(i=>i.food_id)),prior);
+    const variedAdverse=new Set(adverse(varied));
+    if(baseRank<variedRank&&adverse(baseline).every(id=>variedAdverse.has(id))){selected=baseline;selectedChecks=baselineChecks;}
+  }
+  const hard=[...selectedChecks.hard_limit_violations_en,...selectedChecks.indeterminate_reasons_en];
+  if(selectedChecks.acute_release_blocked&&!hard.length)hard.push('Acute clinical restriction requires review.');
+  if(hard.length)return {...selected,safety_decision:'HARD_STOP',safety_notes:[...new Set([...(selected.safety_notes||[]),...hard])],
+    safety_notes_bn:[...new Set([...(selected.safety_notes_bn||[]),'দৈনিক পুষ্টিগত সীমা অথবা অসম্পূর্ণ ডাটা যাচাই না হওয়ায় প্ল্যান প্রকাশ করা যাবে না।'])]};
+  // Existing R8 advisory remains advisory: do not invent a new hard threshold.
+  return selected;
+}
+
 export function generateWeeklyDietPlan(
   patient: PatientProfile,
   allFoods: FoodItem[],
   trafficLightResult: TrafficLightResult,
   p3Context?: P3NutritionPlanningContext | null,
   existingPlan?: WeeklyDietPlan | null,
-  options?: { preserveLocks?: boolean; forceRegenerate?: boolean; intendedStartDate?: string }
+  options?: { preserveLocks?: boolean; forceRegenerate?: boolean; intendedStartDate?: string; varietyMode?:FoodRotationMode }
 ): WeeklyDietPlan {
   // A foreign handoff must not leak prescriptions or recommendations into a different patient's diet.
   if(p3Context&&(p3Context.patientId!==patient.id||(patient.current_visit_id&&p3Context.visitId!==patient.current_visit_id)))throw new Error('P2/P3 clinical context belongs to a different patient or visit. Re-run assessment.');
@@ -1903,19 +1976,13 @@ export function generateWeeklyDietPlan(
     }
   }
 
+  const varietyMode=normalizeRotationMode(options?.varietyMode??existingPlan?.food_variety_mode);
   for (let dayNum = 1; dayNum <= 7; dayNum++) {
     const existingDay = existingDaysMap.get(dayNum);
-    const dayPlan = buildDayPlan(
-      dayNum,
-      patient,
-      allFoods,
-      trafficLightResult,
-      targetMacros,
-      existingDay,
-      preserveLocks,
-      p3Context || undefined,
-      intendedStartDate
-    );
+    // Include future locked days/meals/items as actual planned usage, without counting unlocked old draft items twice.
+    const futureLocked:RotationDay[]=preserveLocks?Array.from(existingDaysMap.values()).filter(d=>d.day_number>dayNum).map(d=>({day_number:d.day_number,meals:d.is_locked?d.meals:d.meals.flatMap(m=>m.is_locked||d.locked_meals?.[m.id]?[m]:[{...m,items:m.items.filter(i=>i.is_locked||d.locked_items?.[i.id])}]).filter(m=>m.items.length>0)})):[];
+    const dayPlan=buildRotationAwareDay(dayNum,patient,allFoods,trafficLightResult,targetMacros,existingDay,preserveLocks,
+      p3Context||undefined,intendedStartDate,[...days,...futureLocked],options?.forceRegenerate?existingDay:undefined,varietyMode);
     days.push(dayPlan);
   }
 
@@ -2032,6 +2099,7 @@ export function generateWeeklyDietPlan(
     approval_metadata: existingPlan?.approval_metadata,
     previous_approval: existingPlan?.previous_approval,
     historical_approvals: existingPlan?.historical_approvals,
+    food_variety_mode: varietyMode,
     meal_structure: days[0]?.meal_structure || '3_meals_1_snack',
     fasting_schedule: days[0]?.fasting_schedule,
     nutritional_adequacy: weeklyNutritionalAdequacy,
@@ -2043,7 +2111,7 @@ export function generateWeeklyDietPlan(
   };
 
   if(existingPlan&&(existingPlan.status==='approved'||existingPlan.is_approved)&&((iciReview&&(iciReview.blocked||JSON.stringify(existingPlan.p2_handoff_summary?.iciDraftReview)!==JSON.stringify(iciReview)))||responseSignature(existingPlan.p2_handoff_summary?.iciResponseReview)!==responseSignature(iciResponse)))return invalidateWeeklyPlanApproval(rawPlan,'ICI draft clinical/longitudinal context changed; review required');
-  if (existingPlan && (existingPlan.status === 'approved' || existingPlan.is_approved) && options?.forceRegenerate) {
+  if (existingPlan && (existingPlan.status === 'approved' || existingPlan.is_approved)) {
     return invalidateWeeklyPlanApproval(rawPlan, 'Regenerated full 7-day plan');
   }
 
@@ -2527,7 +2595,7 @@ export function evaluateWeeklyPlanClinicalSafety(
       effectiveR5Contract?.nutrient_constraints?.fluid_ml_max,
       mergedPatient.fluid_prescription?.total_fluid_limit_ml,
       mergedPatient.clinical_safety?.fluid_restriction?.is_restricted ? mergedPatient.clinical_safety.fluid_restriction.limit_ml : undefined
-    ], Boolean(mergedPatient.clinical_safety?.fluid_restriction?.is_restricted));
+    ], Boolean(mergedPatient.clinical_safety?.fluid_restriction?.is_restricted||mergedPatient.fluid_prescription?.is_restricted));
     if (fluid.active) {
       const msg = `Day ${day.day_number}: Restricted total fluid exposure unverified; measured day-specific fluid ledger and prescriber reconciliation required.`;
       dayNotes.push(msg);
@@ -2589,20 +2657,14 @@ export function regenerateDayInWeeklyPlan(
   p3Context?: P3NutritionPlanningContext | null,
   preserveLocks: boolean = true
 ): WeeklyDietPlan {
+  if(currentPlan.patient_id!==patient.id||(patient.current_visit_id&&currentPlan.visit_id!==patient.current_visit_id)||
+    (p3Context&&(p3Context.patientId!==patient.id||p3Context.visitId!==currentPlan.visit_id)))throw new Error('FN-02: regeneration patient/visit mismatch.');
   const updatedDays = currentPlan.days.map(d => {
     if (d.day_number !== dayNumber) {
       return d; // Completely untouched
     }
-    return buildDayPlan(
-      dayNumber,
-      patient,
-      allFoods,
-      trafficLightResult,
-      currentPlan.target_macros,
-      d,
-      preserveLocks,
-      p3Context || undefined
-    );
+    return buildRotationAwareDay(dayNumber,patient,allFoods,trafficLightResult,currentPlan.target_macros,d,preserveLocks,
+      p3Context||undefined,currentPlan.intended_start_date,currentPlan.days.filter(other=>other.day_number!==dayNumber),d,normalizeRotationMode(currentPlan.food_variety_mode));
   });
 
   // Recheck overall safety

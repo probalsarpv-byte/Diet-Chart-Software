@@ -9,7 +9,7 @@ import {
   coreQuestions,
   QuestionDefinition
 } from '@/questionnaire/registry';
-import { filterVisibleQuestions } from '@/engine/questionEngine';
+import { filterHospitalAssessmentQuestions, hasHospitalAnswer, HOSPITAL_MODE_LABELS } from '@/engine/questionEngine';
 import { MedicationReconciliationEditor } from '@/components/reconciliation/MedicationReconciliationEditor';
 import {
   Stethoscope,
@@ -44,8 +44,8 @@ export const StepFunctionalDomains: React.FC = () => {
   // Questions for active domain
   const questionsForDomain = useMemo(() => {
     const rawDomainQuestions = coreQuestions.filter(q => q.domain === activeDomain);
-    return filterVisibleQuestions(functionalAnswers, rawDomainQuestions, {
-      isQuickMode: mode === 'quick',
+    return filterHospitalAssessmentQuestions(functionalAnswers, rawDomainQuestions, {
+      mode,
       populationGroup: patient?.population_group,
       clinicalPathways: patient?.clinical_pathways
     });
@@ -76,7 +76,7 @@ export const StepFunctionalDomains: React.FC = () => {
             {bn ? 'ধাপ ৪: অ্যাডাপ্টিভ ফাংশনাল নিউট্রিশন মূল্যায়ন' : 'Step 4: Adaptive Functional Nutrition Domains'}
           </h3>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-            {mode === 'quick' ? (bn ? 'কুইক মোড' : 'Quick Mode') : (bn ? 'বিস্তারিত মোড' : 'Comprehensive')}
+            {HOSPITAL_MODE_LABELS[mode][bn ? 'bn' : 'en']}
           </span>
         </div>
         <p className="text-xs text-muted-foreground mt-0.5">
@@ -91,9 +91,9 @@ export const StepFunctionalDomains: React.FC = () => {
         {ASSESSMENT_DOMAINS.map((domain, idx) => {
           const isActive = domain.id === activeDomain;
           // Count answered in this domain
-          const domainQs = coreQuestions.filter(q => q.domain === domain.id);
+          const domainQs = filterHospitalAssessmentQuestions(functionalAnswers, coreQuestions.filter(q => q.domain === domain.id), {mode,populationGroup:patient?.population_group,clinicalPathways:patient?.clinical_pathways});
           const answeredInDomain = domainQs.filter(
-            q => functionalAnswers[q.id] !== undefined && functionalAnswers[q.id] !== null && functionalAnswers[q.id] !== ""
+            q => hasHospitalAnswer(functionalAnswers[q.id])
           ).length;
 
           return (
@@ -178,7 +178,7 @@ export const StepFunctionalDomains: React.FC = () => {
                   </div>
                   {q.hint_en && (
                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {bn && q.hint_bn ? q.hint_bn : q.hint_en}
+                      {bn ? (q.hint_bn || 'নির্দেশনার অনুবাদ যাচাই প্রয়োজন।') : q.hint_en}
                     </p>
                   )}
                 </div>
@@ -320,7 +320,7 @@ export const StepFunctionalDomains: React.FC = () => {
                     <input
                       type="number"
                       value={currentVal || ''}
-                      onChange={(e) => setAnswer(q.id, parseFloat(e.target.value) || 0)}
+                      onChange={(e) => setAnswer(q.id, e.target.value.trim() === '' || !Number.isFinite(Number(e.target.value)) ? undefined : Number(e.target.value))}
                       className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
                     />
                     {q.unit && (

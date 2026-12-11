@@ -56,15 +56,16 @@ export const StepHistorySafety: React.FC = () => {
               {bn ? 'সমস্যা কতদিন ধরে চলছে?' : 'Symptom Duration / Onset'}
             </label>
             <select
-              value={functionalAnswers['symptom_onset_timeline'] || '1_to_6_months'}
+              value={functionalAnswers['symptom_onset_timeline'] ?? ''}
               onChange={(e) => setAnswer('symptom_onset_timeline', e.target.value)}
               className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
             >
-              <option value="less_than_1_month">&lt; 1 month (Acute)</option>
-              <option value="1_to_6_months">1 to 6 months</option>
-              <option value="6_to_12_months">6 months to 1 year</option>
-              <option value="1_to_3_years">1 to 3 years</option>
-              <option value="chronic_over_3_years">&gt; 3 years (Chronic)</option>
+              <option value="">{bn ? 'উত্তর দেওয়া হয়নি' : 'Not recorded'}</option>
+              <option value="less_than_1_month">{bn ? 'এক মাসের কম' : 'Less than one month'}</option>
+              <option value="1_to_6_months">{bn ? "১ থেকে ৬ মাস" : "1 to 6 months"}</option>
+              <option value="6_to_12_months">{bn ? "৬ মাস থেকে ১ বছর" : "6 months to 1 year"}</option>
+              <option value="1_to_3_years">{bn ? "১ থেকে ৩ বছর" : "1 to 3 years"}</option>
+              <option value="chronic_over_3_years">{bn ? 'তিন বছরের বেশি' : 'More than three years'}</option>
             </select>
           </div>
 
@@ -73,16 +74,17 @@ export const StepHistorySafety: React.FC = () => {
               {bn ? 'লক্ষণ শুরুর আগে বিশেষ কোনো ঘটনা ঘটেছিল?' : 'Triggering Antecedent Event'}
             </label>
             <select
-              value={functionalAnswers['trigger_event_history'] || 'none_apparent'}
+              value={functionalAnswers['trigger_event_history'] ?? ''}
               onChange={(e) => setAnswer('trigger_event_history', e.target.value)}
               className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
             >
-              <option value="none_apparent">No obvious triggering event</option>
-              <option value="severe_infection">Severe infection / Typhoid / Food poisoning</option>
-              <option value="heavy_antibiotics">Heavy antibiotic course</option>
-              <option value="major_stress">Severe psychological stress or grief</option>
-              <option value="pregnancy_childbirth">Postpartum / Pregnancy</option>
-              <option value="surgical_procedure">Major surgery or hospitalization</option>
+              <option value="">{bn ? 'উত্তর দেওয়া হয়নি' : 'Not recorded'}</option>
+              <option value="none_apparent">{bn ? 'নির্দিষ্ট কোনো ঘটনা নেই' : 'No obvious triggering event'}</option>
+              <option value="severe_infection">{bn ? "তীব্র সংক্রমণ, টাইফয়েড বা খাদ্যে বিষক্রিয়া" : "Severe infection / Typhoid / Food poisoning"}</option>
+              <option value="heavy_antibiotics">{bn ? "দীর্ঘ বা নিবিড় অ্যান্টিবায়োটিক সেবন" : "Heavy antibiotic course"}</option>
+              <option value="major_stress">{bn ? "তীব্র মানসিক চাপ বা শোক" : "Severe psychological stress or grief"}</option>
+              <option value="pregnancy_childbirth">{bn ? "গর্ভাবস্থা বা প্রসবোত্তর সময়" : "Postpartum / Pregnancy"}</option>
+              <option value="surgical_procedure">{bn ? "বড় অস্ত্রোপচার বা হাসপাতালে ভর্তি" : "Major surgery or hospitalization"}</option>
             </select>
           </div>
         </div>
@@ -263,7 +265,7 @@ export const StepHistorySafety: React.FC = () => {
             </label>
             <select
               data-testid="safety-feeding-route"
-              value={functionalAnswers['safety_hospital_feeding_route'] || patient.feeding_status?.route || 'oral_standard'}
+              value={functionalAnswers['safety_hospital_feeding_route'] || patient.feeding_status?.route || 'unknown'}
               onChange={(e) => {
                 const route = e.target.value as FeedingRouteType;
                 setAnswer('safety_hospital_feeding_route', route);
@@ -278,11 +280,11 @@ export const StepHistorySafety: React.FC = () => {
               className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
             >
               <option value="unknown">{bn ? 'অজানা / যাচাই বাকি (Unknown / Pending Verification)' : 'Unknown / Pending Verification'}</option>
-              <option value="oral_standard">Oral Standard (Normal oral diet)</option>
-              <option value="modified_texture_soft">Oral Modified Texture (Soft / Pureed)</option>
-              <option value="npo_nil_per_os">NPO Strict (Nothing by mouth)</option>
-              <option value="enteral_tube_nasogastric">Enteral Tube (NG Tube / PEG)</option>
-              <option value="parenteral_total_tpn">Parenteral Nutrition (TPN / IV)</option>
+              <option value="oral_standard">{bn ? "মুখে স্বাভাবিক খাবার" : "Oral Standard (Normal oral diet)"}</option>
+              <option value="modified_texture_soft">{bn ? "মুখে নরম বা মিহি করা খাবার" : "Oral Modified Texture (Soft / Pureed)"}</option>
+              <option value="npo_nil_per_os">{bn ? "মুখে খাবার বা পানীয় নিষিদ্ধ" : "NPO Strict (Nothing by mouth)"}</option>
+              <option value="enteral_tube_nasogastric">{bn ? "নাক বা পাকস্থলীর নল দিয়ে খাদ্য" : "Enteral Tube (NG Tube / PEG)"}</option>
+              <option value="parenteral_total_tpn">{bn ? "শিরাপথে পুষ্টি" : "Parenteral Nutrition (TPN / IV)"}</option>
             </select>
           </div>
 
@@ -357,7 +359,12 @@ export const StepHistorySafety: React.FC = () => {
                     : 'border-border bg-card text-muted-foreground hover:bg-muted'
                 }`}
               >
-                {bn ? 'না (স্বাভাবিক)' : 'No'}
+                {bn ? 'না (সীমা নেই বলে জানা গেছে)' : 'No recorded restriction'}
+              </button>
+              <button type="button" aria-pressed={functionalAnswers['safety_prescribed_fluid_limit'] === 'not_sure'}
+                onClick={() => setAnswer('safety_prescribed_fluid_limit', 'not_sure')}
+                className={`py-1.5 px-3 text-xs font-semibold rounded-lg border ${functionalAnswers['safety_prescribed_fluid_limit'] === 'not_sure' ? 'border-amber-600 bg-amber-500/20' : 'border-border bg-card'}`}>
+                {bn ? 'জানা নেই / যাচাই বাকি' : 'Unknown / review pending'}
               </button>
             </div>
             {functionalAnswers['safety_prescribed_fluid_limit'] === 'yes' && (
@@ -369,7 +376,7 @@ export const StepHistorySafety: React.FC = () => {
                   type="number"
                   value={functionalAnswers['safety_prescribed_fluid_limit_ml'] || ''}
                   onChange={(e) => setAnswer('safety_prescribed_fluid_limit_ml', e.target.value)}
-                  placeholder="e.g. 1500"
+                  placeholder={bn ? 'যেমন: ১৫০০' : 'e.g. 1500'}
                   className="w-36 px-2.5 py-1.5 text-xs rounded-xl border bg-background text-foreground font-bold focus:ring-1 focus:ring-primary outline-none"
                 />
               </div>

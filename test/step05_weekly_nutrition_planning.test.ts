@@ -55,6 +55,8 @@ import {
   DayPlanSummary
 } from '../src/types';
 import { P3NutritionPlanningContext } from '../src/engine/p2/types';
+import type {EvaluatedFoodItem} from '../src/types';
+import {createFoodRotationLedger,rankRotationCandidates,foodRotationKey,comparableRotationFood,summarizeWeeklyFoodRotation} from '../src/engine/mealScaler';
 
 const allFoods = foodsData as FoodItem[];
 const allMedicines = medicinesData as MedicineItem[];
@@ -1713,5 +1715,54 @@ function runAcceptanceSuite() {
   console.log(`STEP 05 ACCEPTANCE SUITE RESULTS: ${passedAssertions}/${totalAssertions} PASSED (0 FAILED)`);
   console.log('=====================================================================');
 }
+
+
+// FN-02 focused synthetic assertions: no patient data, no clinical certification.
+export function runFN02RotationAssertions() {
+  const food=(id:string,name:string,extra:Partial<EvaluatedFoodItem>={}):EvaluatedFoodItem=>({
+    id,name_en:name,name_bn:name,category:'protein',exchange_group:'lean_protein',raw_vs_cooked_state:'raw',
+    raw_to_cooked_ratio:1,review_status:'central_reviewed',nutrient_provenance:{baseline_source:'synthetic'},
+    per_100g:{kcal:110,protein_g:20,carbs_g:0,fat_g:3,fiber_g:0},tags:[],prep_note_en:'',prep_note_bn:'',traffic_status:'GREEN',reasons:[],...extra});
+  const a=food('a','Rohu raw'),b=food('b','Katla raw'),c=food('c','Tilapia raw'),alias=food('a2','Rohu boiled'),
+    red=food('red','Red fish',{traffic_status:'RED'}),yellow=food('yellow','Yellow fish',{traffic_status:'YELLOW'}),
+    blocked=food('blocked','Blocked fish',{hard_blocked:true}),unreviewed=food('u','Unknown fish',{review_status:'unreviewed_import'}),
+    unknown=food('unknown','Missing macro',{per_100g:{...a.per_100g,protein_g:null}});
+  const pool=[a,b,c,alias,red,yellow,blocked,unreviewed,unknown];
+  const meal=(ids:string[],type:'lunch'|'dinner'='lunch')=>({meal_type:type,items:ids.map(food_id=>({food_id}))} as unknown as DietChartMeal);
+  const history=[{day_number:1,meals:[meal(['a'])]}];
+  const ledger=createFoodRotationLedger(pool,history,2);
+  const rank=rankRotationCandidates(a,pool,'protein',['fish','katla'],ledger,'lunch',new Set(['c']),new Set(['red']));
+  assert(rank.map(f=>f.id).join(',')==='b','FN02: repeated food replaced by eligible comparable GREEN, no alias/red/yellow/blocked/unknown/adverse');
+  assert(foodRotationKey(a)===foodRotationKey(alias),'FN02: preparation aliases do not inflate diversity');
+  assert(rankRotationCandidates(a,[a,red,yellow],'protein',[],ledger,'lunch',new Set(),new Set(['red'])).length===0,'FN02: no unsafe fallback for scarce candidates');
+  ledger.record(meal(['b'],'dinner'));
+  assert(ledger.cost(b,'lunch')>0,'FN02: same-day use is recorded');
+  const previous={day_number:2,meals:[meal(['b'])]};
+  const regen=createFoodRotationLedger(pool,history,2,previous,'maximum');
+  assert(regen.cost(b,'lunch')>regen.cost(c,'lunch'),'FN02: regeneration avoids old same-slot item when feasible');
+  assert(!comparableRotationFood(a,food('d','Different basis',{raw_vs_cooked_state:'cooked'}),'protein'),'FN02: raw/cooked basis mismatch excluded');
+  assert(!comparableRotationFood(a,food('d','Lower protein',{per_100g:{...a.per_100g,protein_g:18}}),'protein','protein'),'FN02: evidence-bound nutrient priority is preserved');
+  const week=summarizeWeeklyFoodRotation([{day_number:1,meals:[meal(['a'])]},{day_number:2,meals:[meal(['a2'])]},{day_number:3,meals:[meal(['b'])]}],pool);
+  assert(week.uniqueProtein===2&&week.identicalDayPairs===1,'FN02: live diversity summary counts canonical preparation variants once');
+  const nextA=rankRotationCandidates(a,[c,b,a],'protein',[],createFoodRotationLedger(pool,history,2),'lunch',new Set(),new Set()).map(f=>f.id).join(',');
+  const nextB=rankRotationCandidates(a,[a,b,c],'protein',[],createFoodRotationLedger(pool,history,2),'lunch',new Set(),new Set()).map(f=>f.id).join(',');
+  assert(nextA===nextB&&nextA==='b,c','FN02: deterministic candidate ranking under pool ordering');
+  const emitted: {day_number:number;meals:DietChartMeal[]}[]=[];
+  for(let day=1;day<=7;day++){
+    const l=createFoodRotationLedger([a,b,c],emitted,day,undefined,'balanced');
+    const pick=rankRotationCandidates(a,[a,b,c],'protein',[],l,'lunch',new Set(),new Set())[0]||a;
+    emitted.push({day_number:day,meals:[meal([pick.id])]});
+  }
+  assert(summarizeWeeklyFoodRotation(emitted,[a,b,c]).uniqueProtein===3,'FN02: seven-day usage memory uses all three available safe protein foods');
+  assert(emitted.slice(1).every((d,i)=>d.meals[0].items[0].food_id!==emitted[i].meals[0].items[0].food_id),'FN02: adjacent days differ in controlled three-food pool');
+  assert(!comparableRotationFood(a,food('bad','Invalid yield',{raw_to_cooked_ratio:0}),'protein'),'FN02: invalid conversion ratio never selected for rotation');
+  assert(!comparableRotationFood(a,food('organ','Chicken liver raw'),'protein'),'FN02: organ meat not introduced as routine rotation');
+  const rice=food('rice','Rice raw',{category:'grain',exchange_group:'grain',scientific_name:'Oryza sativa'});
+  const riceCooked=food('ricec','Rice boiled without salt',{category:'grain',exchange_group:'grain',scientific_name:'Oryza sativa'});
+  assert(foodRotationKey(rice)===foodRotationKey(riceCooked),'FN02: source species groups preparation variants');
+  // Native selector still verifies categories and preference restrictions; this suite also exercises
+  // native seven-day generation, locks, allergy blocking, regeneration and approval invalidation.
+}
+runFN02RotationAssertions();
 
 runAcceptanceSuite();

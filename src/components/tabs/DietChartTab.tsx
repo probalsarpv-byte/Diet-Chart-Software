@@ -37,6 +37,7 @@ import {
 import { FoodExchangeItem, FoodItem } from '@/types';
 import { evaluateFoodSubstitutions } from '@/engine/r8/substitutionEngine';
 import { foodBelongsToCategory } from '@/engine/r8/foodFoundation';
+import { normalizeRotationMode,summarizeWeeklyFoodRotation,type FoodRotationMode } from '@/engine/mealScaler';
 import { R8SubstitutionMode } from '@/types/r8FoodKnowledge';
 import {
   evaluateRealTimeDietFeedback,
@@ -111,6 +112,10 @@ export const DietChartTab: React.FC = () => {
   } = usePractice();
 
   const bn = language === 'bn';
+  const [varietyChoice,setVarietyChoice]=useState<FoodRotationMode|undefined>(undefined);
+  const varietyMode=varietyChoice??normalizeRotationMode(weeklyDietPlan?.food_variety_mode);
+  useEffect(()=>{setVarietyChoice(undefined);},[patient?.id,patient?.current_visit_id,dietAuthoringMode]);
+  const foodVariety=useMemo(()=>summarizeWeeklyFoodRotation(weeklyDietPlan?.days||[],allFoods),[weeklyDietPlan?.days,allFoods]);
   const [isClientMounted, setIsClientMounted] = useState(false);
   useEffect(() => {
     setIsClientMounted(true);
@@ -620,6 +625,20 @@ export const DietChartTab: React.FC = () => {
           </div>
         </div>
 
+        {/* FN-02: live variety review; mode affects only the next explicit weekly regeneration. */}
+        <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-xl border border-border bg-card text-xs" data-testid="fn02-variety-review">
+          <label className="flex items-center gap-2 font-semibold">
+            {bn?'খাবারের বৈচিত্র্য':'Food variety'}
+            <select value={varietyMode} disabled={dietAuthoringMode==='manual_assisted'} data-testid="fn02-variety-mode"
+              onChange={e=>setVarietyChoice(normalizeRotationMode(e.target.value))} className="rounded-md border border-border bg-background text-foreground px-2 py-1">
+              <option value="simple">{bn?'সহজ':'Simple'}</option><option value="balanced">{bn?'ভারসাম্যপূর্ণ':'Balanced'}</option><option value="maximum">{bn?'সর্বাধিক':'Maximum'}</option>
+            </select>
+          </label>
+          <span className="text-muted-foreground">{bn?'পরবর্তী ৭ দিনের তৈরিতে প্রযোজ্য':'Applies on next weekly generation'}</span>
+          {weeklyDietPlan&&<span>{bn?'প্রোটিনের উৎস':'Protein foods'}: {foodVariety.uniqueProtein} · {bn?'সবজি':'Vegetables'}: {foodVariety.uniqueVegetable} · {bn?'ফল':'Fruits'}: {foodVariety.uniqueFruit} · {bn?'একই মেনুর জোড়া':'Identical day pairs'}: {foodVariety.identicalDayPairs}</span>}
+          {weeklyDietPlan&&foodVariety.identicalDayPairs>0&&<span className="text-muted-foreground">{bn?'নিরাপদ বিকল্প সীমিত হলে খাবার পুনরাবৃত্তি হতে পারে।':'Repetition may be necessary when safe options are limited.'}</span>}
+          {foodVariety.unresolvedItems>0&&<span className="text-muted-foreground">{bn?'অমীমাংসিত খাদ্য আইডি':'Unresolved food IDs'}: {foodVariety.unresolvedItems}</span>}
+        </div>
         {/* Action Controls & Governance Buttons */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -651,7 +670,7 @@ export const DietChartTab: React.FC = () => {
                 if (weeklyDietPlan && (weeklyDietPlan.days?.some(d => d.meals.some(m => m.items.length > 0)) || weeklyDietPlan.is_approved)) {
                   setPendingConfirmResetAction('regenerate_auto');
                 } else {
-                  generateWeeklyPlan(true);
+                  generateWeeklyPlan(true,varietyMode);
                 }
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-sm ${
@@ -1080,7 +1099,7 @@ export const DietChartTab: React.FC = () => {
                       if (pendingConfirmResetAction === 'blank_manual') {
                         createManualWeeklyPlan();
                       } else {
-                        confirmResetActiveWorkspace();
+                        confirmResetActiveWorkspace(varietyMode);
                       }
                       setPendingConfirmResetAction(null);
                     }}
@@ -1340,7 +1359,7 @@ export const DietChartTab: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             <button
               type="button"
-              onClick={() => generateWeeklyPlan(true)}
+              onClick={() => generateWeeklyPlan(true,varietyMode)}
               className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:opacity-90 transition flex items-center gap-1.5 shadow-sm"
             >
               <RefreshCw className="h-3.5 w-3.5" />

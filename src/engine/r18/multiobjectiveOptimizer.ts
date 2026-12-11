@@ -6,6 +6,7 @@
  * non-blocking async execution suitable for 8 GB RAM hardware.
  */
 
+import { foodRotationKey } from '../mealScaler';
 import foodsData from '../../data/foods.json';
 import type { FoodItem, PatientProfile } from '../../types';
 import type {
@@ -313,9 +314,11 @@ export function runPrecisionOptimization(
         foods,
       });
 
-      const uniqueFoodIds = new Set(
-        plan.days.flatMap(d => d.meals.flatMap(m => m.items.map(i => i.food_id)))
-      );
+      const byId=new Map(foods.map(f=>[f.id,f]));
+      const uniqueFoodIds=new Set(plan.days.flatMap(d=>d.meals.flatMap(m=>m.items.flatMap(i=>{
+        const ids=i.recipe_reference?.ingredients_snapshot.map(x=>x.food_id)||[i.food_id];
+        return ids.flatMap(id=>{const f=byId.get(id);return f? [foodRotationKey(f)]:[];});
+      }))));
 
       const rawCandidate: Omit<R18OptimizationCandidate, 'trade_off_explanation_en' | 'trade_off_explanation_bn'> = {
         candidate_id: `cand_${cfg.profile}_${contract.patient_id}_${iterationsExecuted}`,
@@ -361,7 +364,7 @@ export function runPrecisionOptimization(
 
     if (bestForProfile) {
       const sig = JSON.stringify(
-        bestForProfile.weekly_plan?.days[0]?.meals.map(m => m.items.map(i => `${i.food_id}:${i.raw_weight_g}`))
+        bestForProfile.weekly_plan?.days.map(d=>[d.day_number,d.meals.map(m=>[m.meal_type,m.items.map(i=>[i.food_id,i.raw_weight_g,i.recipe_reference||null])])])
       );
       if (!seenPlanSignatures.has(sig) || bestForProfile.profile === 'clinical_priority') {
         seenPlanSignatures.add(sig);

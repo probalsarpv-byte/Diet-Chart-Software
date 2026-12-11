@@ -14,7 +14,8 @@ import type {
   R18OptimizationContract,
   R18ScoredFoodCandidate,
 } from '../../types/r18PrecisionOptimization';
-import { convertFoodWeightBasis, extractFoodNutrientMeasurement } from '../r8/foodFoundation';
+import { extractFoodNutrientMeasurement, fn05PortionPresentation, fn05FoodReviewReason } from '../r8/foodFoundation';
+import { comparableRotationFood, foodRotationKey } from '../mealScaler';
 import { resolveConflicts } from '../conflictResolver';
 import { generateWeeklyDietPlan } from '../weeklyPlanner';
 
@@ -33,7 +34,12 @@ export function roundToPracticalGrams(rawGrams: number, category: string): numbe
   return Math.max(10, Math.round(rawGrams / 10) * 10);
 }
 
+/** FN08: reject incomplete macro data and invalid conversion before replacing identity or quantities. */
+function fn08CanRecalculate(food:FoodItem|undefined,grams:number):food is FoodItem{
+ return !!food&&Number.isFinite(grams)&&grams>0&&!fn05FoodReviewReason(food)&&fn05PortionPresentation(food,grams).known&&(['kcal','protein_g','carbs_g','fat_g','fiber_g'] as const).every(k=>{const n=food.per_100g[k];return typeof n==='number'&&Number.isFinite(n)&&n>=0&&Number.isFinite(n*grams/100);});
+}
 export function recalculateMealItemMetrics(item: DietChartMealItem, food: FoodItem | undefined, newRawGrams: number): DietChartMealItem {
+  if(item.is_locked||item.is_recipe_item||item.recipe_reference||!fn08CanRecalculate(food,newRawGrams))return item;
   if (!food) {
     const ratio = item.raw_weight_g > 0 ? newRawGrams / item.raw_weight_g : 1;
     return {
@@ -48,8 +54,8 @@ export function recalculateMealItemMetrics(item: DietChartMealItem, food: FoodIt
     };
   }
 
-  const conv = convertFoodWeightBasis(food, newRawGrams, 'raw_edible');
-  const cookedGrams = conv?.cooked_edible_g ?? Math.round(newRawGrams * (food.raw_to_cooked_ratio || 1));
+  const portion=fn05PortionPresentation(food,newRawGrams);
+  const cookedGrams=portion.weight;
   const mult = newRawGrams / 100;
   const kcal = Math.round(((food.per_100g.kcal ?? 0) * mult) * 10) / 10;
   const protein = Math.round(((food.per_100g.protein_g ?? 0) * mult) * 10) / 10;
@@ -61,8 +67,9 @@ export function recalculateMealItemMetrics(item: DietChartMealItem, food: FoodIt
     ...item,
     raw_weight_g: newRawGrams,
     cooked_weight_g: cookedGrams,
-    cooked_display_en: `${cookedGrams}g cooked`,
-    cooked_display_bn: `${cookedGrams} গ্রাম রান্না`,
+    cooked_display_en: portion.en,
+    cooked_display_bn: portion.bn,
+    alternatives: [], // changed portions require fresh scoped exchange validation
     kcal,
     protein_g: protein,
     carbs_g: carbs,
@@ -183,12 +190,12 @@ export function buildCandidatePlanForProfile(params: {
     if (day.is_locked) continue;
 
     for (const meal of day.meals || []) {
-      if (meal.is_locked) continue;
+      if (meal.is_locked || day.locked_meals?.[meal.id]) continue;
 
       const updatedItems: DietChartMealItem[] = [];
       for (const item of meal.items || []) {
         // Strictly preserve clinician-locked items in ALL modes
-        if (item.is_locked) {
+        if (item.is_locked || day.locked_items?.[item.id] || day.locked_meals?.[meal.id] || item.is_recipe_item || item.recipe_reference) {
           updatedItems.push(item);
           continue;
         }
@@ -203,11 +210,13 @@ export function buildCandidatePlanForProfile(params: {
 
         // In Automatic / Hybrid unlocked items: pick best profile-aligned safe candidate from same category
         // Respecting K+/P ceilings and meal carb caps
-        const catPool = rankedByCategory.get(item.category) || [];
-        let chosenFood = foodMap.get(item.food_id);
+        const original=foodMap.get(item.food_id);
+        const catPool = (rankedByCategory.get(item.category) || []).filter(sc=>original&&(!fn05FoodReviewReason(sc.food))&&fn05PortionPresentation(sc.food,100).known&&(sc.food.id===original.id||comparableRotationFood(original,sc.food,item.category)));
+        let chosenFood = original;
         if (catPool.length > 0 && (!chosenFood || !candMap.has(chosenFood.id) || profile === 'budget_priority' || profile === 'clinical_priority')) {
-          const offset = (day.day_number - 1) % Math.min(3, catPool.length);
-          chosenFood = catPool[offset].food;
+          const seen=new Set<string>();const distinct=catPool.filter(sc=>{const k=foodRotationKey(sc.food);if(seen.has(k))return false;seen.add(k);return true;});
+          const offset = (day.day_number - 1) % Math.min(3, distinct.length);
+          chosenFood = distinct[offset].food;
         }
 
         const baseGrams = item.raw_weight_g * scaleFactor;
@@ -231,6 +240,7 @@ export function buildCandidatePlanForProfile(params: {
           }
         }
 
+        if(!fn08CanRecalculate(chosenFood,nextRaw)){updatedItems.push(item);continue;}
         const updated = recalculateMealItemMetrics(
           chosenFood
             ? {
@@ -259,10 +269,10 @@ export function buildCandidatePlanForProfile(params: {
       if (currentDayCal > 0 && currentDayCal < energyFloor) {
         const boost = Math.min(1.6, (energyFloor * 1.05) / currentDayCal);
         for (const meal of day.meals) {
-          if (meal.is_locked) continue;
+          if (meal.is_locked || day.locked_meals?.[meal.id]) continue;
           const mealCarbCap = compiled.meal_carb_max_g[meal.meal_type];
           meal.items = meal.items.map(it => {
-            if (it.is_locked || (mealCarbCap !== undefined && it.category === 'grain')) return it;
+            if (it.is_locked || day.locked_items?.[it.id] || it.is_recipe_item || it.recipe_reference || (mealCarbCap !== undefined && it.category === 'grain')) return it;
             const f = foodMap.get(it.food_id);
             const nextRaw = roundToPracticalGrams(it.raw_weight_g * boost, it.category);
             return recalculateMealItemMetrics(it, f, nextRaw);

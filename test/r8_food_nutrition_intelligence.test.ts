@@ -1274,4 +1274,33 @@ check('E02 / G07: Nutrient provenance separates direct FCTB measurements from su
   assert.equal(summary.has_estimated_essential, true);
 });
 
+check('FN05: conflicting raw/cooked label does not produce verified nutrient or weight',()=>{
+ const f={...(foodsData as unknown as FoodItem[])[0],name_en:'Synthetic rice, raw',raw_vs_cooked_state:'cooked' as const};
+ assert.equal(convertFoodWeightBasis(f,100,'raw_edible'),null);
+ assert.equal(extractFoodNutrientMeasurement(f,'energy').value,null);
+});
+check('FN05: prepared food uses composition-basis mass without multiplying yield again',()=>{
+ const f={...(foodsData as unknown as FoodItem[])[0],name_en:'Synthetic rice, cooked',raw_vs_cooked_state:'cooked' as const,raw_to_cooked_ratio:3};
+ assert.equal(convertFoodWeightBasis(f,100,'raw_edible')?.cooked_edible_g,100);
+});
+check('FN05 extended: explicit unknown state cannot produce a cooking conversion',()=>{
+ const f={...(foodsData as unknown as FoodItem[])[0],raw_vs_cooked_state:'unknown' as const};
+ assert.equal(convertFoodWeightBasis(f,100,'raw_edible'),null);
+});
+check('FN08: unknown composition and overflow cannot yield a verified serving',()=>{
+ const f=(foodsData as unknown as FoodItem[])[0];
+ assert.equal(convertFoodWeightBasis({...f,raw_vs_cooked_state:'unknown'},100,'raw_edible'),null);
+ assert.equal(convertFoodWeightBasis({...f,raw_vs_cooked_state:'raw',raw_to_cooked_ratio:10},Number.MAX_VALUE,'raw_edible'),null);
+});
+check('FN08 independent synthetic arithmetic: two edible portions, canonical units and one missing nutrient',()=>{
+ const template=(foodsData as unknown as FoodItem[])[0];
+ const first:FoodItem={...template,id:'fn08-arithmetic-a',name_en:'Synthetic food A, raw',raw_vs_cooked_state:'raw',review_status:'verified_legacy',per_100g:{...template.per_100g,kcal:200,protein_g:20,carbs_g:25,fat_g:5,fiber_g:4},raw_to_cooked_ratio:2};
+ const second:FoodItem={...first,id:'fn08-arithmetic-b',name_en:'Synthetic food B, raw',per_100g:{...first.per_100g,kcal:100,protein_g:10,carbs_g:12,fat_g:2,fiber_g:2}};
+ const out=aggregateFoodNutrients([{food:first,raw_edible_g:50},{food:second,raw_edible_g:75}],['energy','protein','available_carbohydrate','total_fat']);
+ // Independently hand-calculated: 0.5*A + 0.75*B. Yield does not multiply the composition intake.
+ assert.equal(out.energy.known_total,175);assert.equal(out.protein.known_total,17.5);assert.equal(out.available_carbohydrate.known_total,21.5);assert.equal(out.total_fat.known_total,4);
+ assert.ok(Object.values(out).every(x=>!x.is_incomplete));
+ const missing=aggregateFoodNutrients([{food:first,raw_edible_g:50},{food:{...second,per_100g:{...second.per_100g,protein_g:null}},raw_edible_g:75}],['protein']);
+ assert.equal(missing.protein.known_total,10);assert.equal(missing.protein.is_incomplete,true);assert.ok(missing.protein.missing_food_ids.includes(second.id));
+});
 console.log(`\nALL R8 UNIT & INTEGRATION CHECKS PASSED (${passed}/${passed})\n`);

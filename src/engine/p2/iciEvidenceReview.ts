@@ -18,7 +18,7 @@ export function evidenceUsable(o:ReviewObservation):boolean {
  return true;
 }
 export function verifiedEvidence(o:ReviewObservation):boolean {
- return evidenceUsable(o)&&['lab_confirmed','clinician_verified'].includes(o.verificationStatus)&&o.dataSource!=='patient_reported'&&!/legacy_unprovenanced|legacy_scalar_migration/.test(o.provenance||'');
+ return evidenceUsable(o)&&['lab_confirmed','clinician_verified'].includes(o.verificationStatus)&&o.dataSource!=='patient_reported'&&o.dataSource!=='calculated'&&!/legacy_unprovenanced|legacy_scalar_migration/.test(o.provenance||'');
 }
 export function matchesEvidenceTag(o:ReviewObservation,t:string):boolean {
  if(!evidenceUsable(o))return false;

@@ -11,14 +11,48 @@
  */
 
 import { PatientProfile } from '@/types';
-import { HydrationProtocol, HydrationEvent } from '@/types/r4Protocol';
+import { HydrationProtocol, HydrationEvent, FN07FluidCategory, FN07FluidLedger } from '@/types/r4Protocol';
+import { reconcileFluidCeilings } from './clinicalCorrection/ca0203Safety';
+import { buildR5PopulationProfile } from './r5PopulationEngine';
+
+/** FN07: bounded arithmetic for a draft weekly total-fluid ledger. No g→mL inference. */
+export const FN07_FLUID_CATEGORIES:readonly FN07FluidCategory[]=['beverages','soups_liquid_foods','medication_water','oral_nutrition','enteral_flushes_formula','other_ordered_fluids'];
+export function fn07ScheduleSignature(events:readonly HydrationEvent[]):string{
+ return Array.isArray(events)&&events.every(e=>e&&typeof e.id==='string')?JSON.stringify(events.map(e=>[e.id,e.time,e.volume_ml,e.type,e.linked_diet_item_id??null]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))):'invalid-schedule';
+}
+export function fn07FluidLedgerReview(hydration:Pick<HydrationProtocol,'hydration_events'|'total_scheduled_ml'|'fn07_fluid_ledger'>,ceiling?:number|null){
+ const entries=hydration.fn07_fluid_ledger?.entries;
+ const ledger=hydration.fn07_fluid_ledger;
+ const rawEvents=hydration.hydration_events;const events=Array.isArray(rawEvents)?rawEvents.filter(e=>e&&typeof e.id==='string'):[];const issues:string[]=[];
+ if(!Array.isArray(rawEvents)||rawEvents.length!==events.length)issues.push('Malformed schedule.');
+ const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
+ const eventIds=new Set(events.map(e=>e.id.trim()));
+ const eventOK=events.every(e=>!!e.id.trim()&&valid(e.volume_ml)&&!e.linked_diet_item_id)&&eventIds.size===events.length;
+ const scheduled=eventOK?events.reduce((s,e)=>s+e.volume_ml,0):null;
+ if(scheduled===null||!Number.isFinite(scheduled)||!valid(hydration.total_scheduled_ml)||Math.abs(scheduled-hydration.total_scheduled_ml)>0.001)issues.push('Invalid, overlapping or inconsistent scheduled volumes.');
+ if(!ledger||ledger.schema!=='fn07-fluid-draft.v1'||!Array.isArray(entries)||ledger.schedule_signature!==fn07ScheduleSignature(events))issues.push('Missing or stale draft ledger.');
+ if(Array.isArray(entries)&&entries.some(e=>!e||!Number.isInteger(e.day)||e.day<1||e.day>7||!FN07_FLUID_CATEGORIES.includes(e.category)))issues.push('Invalid day/category row.');
+ const rows=Array.isArray(entries)?entries.filter(e=>e&&Number.isInteger(e.day)&&e.day>=1&&e.day<=7&&FN07_FLUID_CATEGORIES.includes(e.category)):[];
+ const days=Array.from({length:7},(_,i)=>{
+  const day=i+1;const rs=rows.filter(e=>e.day===day);let total=scheduled??0;let complete=true;const refs=new Set<string>();
+  for(const category of FN07_FLUID_CATEGORIES){const found=rs.filter(e=>e.category===category);const r=found[0];const source=typeof r?.source_ref==='string'?r.source_ref.trim():'';
+   if(found.length!==1||!valid(r?.volume_ml)||!source||eventIds.has(source)||(r.volume_ml>0&&refs.has(source))){complete=false;continue;}
+   if(r.volume_ml>0)refs.add(source);total+=r.volume_ml;
+  }
+  if(!Number.isFinite(total)){complete=false;total=0;}
+  const numeric=issues.length===0&&complete;
+  return {day,known_total_ml:issues.length===0?total:null,complete:numeric,exceeds_ceiling:issues.length===0&&valid(ceiling)&&ceiling>0&&total>ceiling};
+ });
+ return {days,issues,complete:issues.length===0&&days.every(d=>d.complete),authorization:'draft_only' as const};
+}
 
 export function generateHydrationProtocol(
   patient: PatientProfile,
   options?: { dietaryFluidMl?: number }
 ): HydrationProtocol {
-  const weight = patient.weight_kg || 65;
-  const age = patient.age || 35;
+  const weight = patient.weight_kg;
+  const age = patient.age;
+  const population=buildR5PopulationProfile(patient);
   const conditions = patient.selected_conditions || [];
   const activityLevel = patient.activity_level || 'sedentary';
   const feedingStatus = patient.feeding_status;
@@ -37,7 +71,14 @@ export function generateHydrationProtocol(
   
   const prescriberFluidLimit = patient.clinical_safety?.fluid_restriction?.limit_ml || patient.fluid_prescription?.total_fluid_limit_ml;
   const hasExplicitRestriction = Boolean(patient.clinical_safety?.fluid_restriction?.is_restricted || patient.fluid_prescription?.is_restricted);
-  const hasStrictFluidRestriction = hasDialysisOrESRD || hasHeartFailure || hasHepaticAscites || hasExplicitRestriction;
+  const reconciled=reconcileFluidCeilings([patient.clinical_safety?.fluid_restriction?.limit_ml,patient.fluid_prescription?.total_fluid_limit_ml],hasExplicitRestriction);
+  const hasStrictFluidRestriction = hasDialysisOrESRD || hasHeartFailure || hasHepaticAscites || reconciled.active;
+  const individualized = population.is_age_unentered || patient.is_population_unentered || !Number.isFinite(weight)||weight<=0 || population.life_stage==='infant'||population.life_stage==='child'||population.life_stage==='adolescent'||population.life_stage==='older_adult'||['pediatric','adolescent','geriatric','renal','all'].includes(patient.population_group)||population.clinical_contexts.some(c=>['renal_disease','oncology','frailty','specialized_feeding','malnutrition_risk'].includes(c))||population.pregnancy?.active||population.lactation?.active||patient.population_group==='oncology'||patient.population_group==='malnutrition_risk'||feedingStatus?.oral_intake_permitted===false||feedingStatus?.route&&feedingStatus.route!=='oral_standard';
+  // FN07: no disease-based fixed ceiling, default weight/age, or IV maintenance formula as an oral prescription.
+  if(hasStrictFluidRestriction||individualized){
+    const reason=hasStrictFluidRestriction?'Fluid-sensitive context: reconcile patient-specific order and measured total exposure; no automatic volume.':'Population, feeding route or measurements require individualized oral fluid assessment; no automatic volume.';
+    return {baseline_fluid_target_ml:0,clinician_fluid_limit_ml:reconciled.conflict||reconciled.invalid?undefined:reconciled.limit??undefined,is_restricted:hasStrictFluidRestriction,includes_dietary_fluids:false,requires_individualized_fluid_review:true,review_reason_en:reason,review_reason_bn:'রোগীর সুনির্দিষ্ট তরল নির্দেশনা ও সব উৎসের পরিমাপ যাচাই প্রয়োজন। স্বয়ংক্রিয় পরিমাণ দেওয়া হয়নি।',restriction_reason_en:hasStrictFluidRestriction?reason:undefined,restriction_reason_bn:hasStrictFluidRestriction?'তরল গ্রহণের সুনির্দিষ্ট সীমা যাচাই করুন।':undefined,hydration_events:[],total_scheduled_ml:0,timing_guidance_en:'No automatic schedule; zero is a missing-draft sentinel, not a fluid prescription.',timing_guidance_bn:'স্বয়ংক্রিয় শিডিউল নেই; শূন্য কোনো তরল প্রেসক্রিপশন নয়।'};
+  }
 
   let clinicianLimitMl: number | undefined = prescriberFluidLimit;
   let isRestricted = false;
@@ -56,7 +97,7 @@ export function generateHydrationProtocol(
       restrictionReasonBn = `চিকিৎসকের প্রেসক্রিপশন অনুযায়ী নির্ধারিত তরল সীমাবদ্ধতা (${prescriberFluidLimit} মিলি/দিন)।`;
     } else if (hasDialysisOrESRD) {
       // Diagnostic guideline ceiling when prescriber limit is missing
-      clinicianLimitMl = 1200; // Standard hemodialysis interdialytic fluid limit (500 mL + urine output)
+      clinicianLimitMl = undefined; // No default fluid ceiling.
       restrictionReasonEn = 'Strict Renal Fluid Restriction (1200 mL/day): Advanced renal compromise / anuria necessitates tight fluid ceiling to prevent pulmonary edema, volume overload, and interdialytic weight gain.';
       restrictionReasonBn = 'কিডনি রোগের কারণে কঠোর তরল নিয়ন্ত্রণ (১২০০ মিলি/দিন): অতিরিক্ত পানি ফুসফুসে পানি জমা, শ্বাসকষ্ট এবং উচ্চ রক্তচাপ সৃষ্টি করতে পারে।';
       requiresIndividualizedReview = true;
@@ -64,14 +105,15 @@ export function generateHydrationProtocol(
       reviewReasonBn = 'কিডনি ডায়ালাইসিস রোগীর সুনির্দিষ্ট তরল প্রেসক্রিপশন অনুপস্থিত। ১২০০ মিলি রেফারেন্স প্রয়োগ করা হয়েছে; নেফ্রোলজিস্টের নিকট থেকে রোগীর সুনির্দিষ্ট সীমা নিশ্চিত করুন।';
     } else if (hasHeartFailure) {
       // Diagnostic guideline ceiling when prescriber limit is missing
-      clinicianLimitMl = 1500; // Standard CHF fluid cap
+      clinicianLimitMl = undefined; // No default fluid ceiling.
       restrictionReasonEn = 'Congestive Heart Failure Fluid Cap (1500 mL/day): Left ventricular dysfunction requires volume restriction to prevent myocardial wall stress and acute pulmonary congestion.';
       restrictionReasonBn = 'হার্ট ফেইলিউর তরল নিয়ন্ত্রণ (১৫০০ মিলি/দিন): অতিরিক্ত তরল হৃদপিণ্ডের ওপর চাপ বৃদ্ধি করে এবং শ্বাসকষ্ট বাড়াতে পারে।';
       requiresIndividualizedReview = true;
       reviewReasonEn = 'Diagnosis of heart failure detected without individualized fluid order. 1500 mL guideline ceiling applied; verify NYHA functional class and cardiologist volume recommendation.';
       reviewReasonBn = 'হার্ট ফেইলিউরের কারণে ১৫০০ মিলি রেফারেন্স প্রয়োগ করা হয়েছে; কার্ডিওলজিস্টের পরামর্শ নিশ্চিত করুন।';
     } else {
-      clinicianLimitMl = 1500;
+      clinicianLimitMl = undefined;
+      requiresIndividualizedReview=true;
       restrictionReasonEn = 'Clinical Fluid Restriction Active: Individualized fluid allowance under physician prescription.';
       restrictionReasonBn = 'চিকিৎসকের পরামর্শ অনুযায়ী নিয়ন্ত্রিত তরল গ্রহণ সীমাবদ্ধতা প্রযোজ্য।';
     }

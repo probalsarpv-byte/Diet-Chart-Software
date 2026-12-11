@@ -5,6 +5,7 @@
 // Uses synthetic fixtures only; zero real patient data.
 
 import { runP2Analysis } from '../src/engine/p2';
+import { hypothesisEvidenceSnapshot } from '../src/engine/p2/iciPrescriptionReview';
 import { PatientProfile } from '../src/types';
 import { ClinicalObservation, ClinicianApprovalRecord } from '../src/engine/p2/types';
 import { calculateAnthropometrics } from '../src/engine/anthropometrics';
@@ -66,6 +67,20 @@ function makePatient(overrides: Partial<PatientProfile> = {}): PatientProfile {
   };
 }
 
+// FN-01 verified positive control at the native observation interface.
+// Synthetic values and explicit scope; no fabricated laboratory provenance
+// is assigned to the legacy scalar test or to real patients.
+function fn01VerifiedGlycemicObservations(patient: PatientProfile): ClinicalObservation[] {
+  if (!patient.current_visit_id) throw new Error('FN-01 fixture requires visit scope');
+  const common = {patientId: patient.id, visitId: patient.current_visit_id, category: 'lab' as const,
+    date: patient.visit_date, dataSource: 'measured' as const, verificationStatus: 'lab_confirmed' as const,
+    associatedDomains: ['energy' as const], severity: 'mild' as const, provenance: 'synthetic_verified_observation_fixture'};
+  return [
+    {...common, id:'fn01-hba1c', sourceLabMarker:'hba1c', observedValue:6.2, unit:'%', tags:['elevated_hba1c','obs_hba1c_borderline_or_above']},
+    {...common, id:'fn01-fpg', sourceLabMarker:'fasting_glucose', observedValue:125, unit:'mg/dL', tags:['elevated_fasting_glucose','obs_elevated_fasting_glucose']},
+  ];
+}
+
 // ─────────────────────────────────────────────────────────────────
 // TEST CASE 1: Unknown Disease
 // ─────────────────────────────────────────────────────────────────
@@ -107,12 +122,23 @@ console.log("\n2. Metabolic Pattern Recognition");
     sugar_cravings: 'yes',
   };
   const result = runP2Analysis(patient, answers);
-  const metHyp = result.hypotheses.find(h => h.cluster === 'metabolic');
+  // Legacy scalar labs carry no verified specimen/report provenance. Never
+  // promote them just to satisfy a historical expectation.
+  const metHyp = result.hypotheses.find(h => h.id === 'hyp_glycemic_dysregulation');
   assert(Boolean(metHyp), "Metabolic dysregulation hypothesis generated from biomarkers + symptoms");
-  assert(
-    metHyp?.evidenceSupportLevel === 'sufficient' || metHyp?.evidenceSupportLevel === 'some',
-    "Evidence support level accurately reflects corroborating lab and symptom evidence"
-  );
+  assert(metHyp?.evidenceSupportLevel === 'limited', "Legacy unverified lab and symptom evidence remains limited");
+  assert(!result.interventionGoals.some(g => g.linkedHypothesisId === metHyp?.id), "Limited glycemic evidence cannot create intervention goals");
+
+  // Separate positive control at the native P2 observation boundary (not a
+  // claim that raw PDF intake, assay validity or glucose thresholds were tested).
+  const verifiedPatient = makePatient({current_visit_id: 'fn01-verified-visit'});
+  const verified = fn01VerifiedGlycemicObservations(verifiedPatient);
+  const positive = runP2Analysis({patient: verifiedPatient, visitId: verifiedPatient.current_visit_id, observations: verified});
+  const positiveHyp = positive.hypotheses.find(h => h.id === 'hyp_glycemic_dysregulation');
+  assert(positiveHyp?.evidenceSupportLevel === 'sufficient', "Independent verified glycemic observations satisfy existing evidence rule");
+  assert(Boolean(positiveHyp && positiveHyp.supportingObservationIds.includes(verified[0].id) && positiveHyp.supportingObservationIds.includes(verified[1].id)), "Verified glycemic evidence retains both original source IDs");
+  assert(positiveHyp?.isConfirmedDiagnosis === false, "Verified evidence still produces a hypothesis, not a medical diagnosis");
+  assert(positive.p3PlanningContext.clinicalAssessmentApproved === false, "Verified pattern cannot auto-approve clinical assessment");
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -185,13 +211,25 @@ console.log("\n5. Conflicting Evidence Handling");
       tags: ['normal_colonoscopy'],
     },
   ];
-  const result = runP2Analysis({ patient, observations: obs });
-  const giHyp = result.hypotheses.find(h => h.cluster === 'gastrointestinal');
-  assert(Boolean(giHyp), "Hypothesis generated despite normal structural scan");
-  assert(
-    Boolean(giHyp && giHyp.contradictoryObservationIds.includes('obs_normal_colonoscopy')),
-    "Normal colonoscopy explicitly tracked in contradictoryObservationIds"
-  );
+  // This fixture belongs to v1. Do not remove the cross-visit scope filter.
+  const result = runP2Analysis({ patient, visitId: 'v1', observations: obs });
+  const giHyp = result.hypotheses.find(h => h.id === 'hyp_fermentable_carb_sensitivity');
+  assert(Boolean(giHyp), "Scoped GI hypothesis generated despite normal structural scan");
+  assert(result.observations.some(o => o.id === 'obs_normal_colonoscopy'), "Normal colonoscopy remains in the clinical record");
+  assert(Boolean(giHyp && !giHyp.contradictoryObservationIds.includes('obs_normal_colonoscopy')), "Normal colonoscopy alone does not contradict fermentable carbohydrate sensitivity");
+  assert(giHyp?.evidenceSupportLevel === 'limited', "Bloating alone remains limited evidence");
+  assert(Boolean(giHyp?.missingEvidence.some(m => m.includes('abdominal_pain'))), "Absent abdominal pain evidence is explicit");
+  const actualCounter: ClinicalObservation = {
+    ...obs[1], id: 'fn01_no_food_symptoms', observedValue: 'No GI symptoms with fermentable carbohydrate foods',
+    tags: ['no_gi_sx_with_fodmap_foods'],
+  };
+  const withCounter = runP2Analysis({patient, visitId: 'v1', observations: [...obs, actualCounter]});
+  const counterHyp = withCounter.hypotheses.find(h => h.id === 'hyp_fermentable_carb_sensitivity');
+  assert(Boolean(counterHyp?.contradictoryObservationIds.includes(actualCounter.id)), "Actual rule-specific counter-evidence is retained");
+  assert(counterHyp?.evidenceSupportLevel === 'limited', "Actual counter-evidence keeps hypothesis limited");
+  const foreign = runP2Analysis({patient, visitId: 'other-visit', observations: obs});
+  assert(foreign.observations.length === 0, "Foreign-visit observations are excluded");
+  assert(!foreign.hypotheses.some(h => h.supportingObservationIds.includes(obs[0].id)), "Foreign evidence cannot generate a hypothesis");
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -306,25 +344,41 @@ console.log("\n11. Drug & Supplement Overlap Identification");
 // ─────────────────────────────────────────────────────────────────
 console.log("\n12. Clinician Override & Decision Preservation");
 {
-  const patient = makePatient();
-  const answers = { bloating_frequency: 'severe_post_meal' };
-  const initialResult = runP2Analysis(patient, answers);
-  const targetHypId = initialResult.hypotheses[0]?.id;
-  assert(Boolean(targetHypId), "Target hypothesis exists for review");
-
-  // Clinician approves targetHypId as 'accepted'
+  const patient = makePatient({current_visit_id: 'fn01-approval-visit'});
+  const observations = fn01VerifiedGlycemicObservations(patient);
+  const input = {patient, visitId: patient.current_visit_id, observations};
+  const initialResult = runP2Analysis(input);
+  const target = initialResult.hypotheses.find(h => h.id === 'hyp_glycemic_dysregulation');
+  assert(Boolean(target), "Target hypothesis exists for review");
+  if (!target) throw new Error('FN-01 positive-control hypothesis absent');
+  const targetHypId = target.id;
   const approvalRecord: ClinicianApprovalRecord = {
     targetId: targetHypId,
     targetType: 'hypothesis',
     decision: 'accepted',
     timestamp: '2026-11-14T10:00:00Z',
-    evidenceSnapshot: '{}',
+    evidenceSnapshot: hypothesisEvidenceSnapshot(target, initialResult.observations),
     ruleVersion: '2.0.0',
   };
-
-  const reanalyzed = runP2Analysis(patient, answers, [approvalRecord]);
-  const approvedHyp = reanalyzed.hypotheses.find(h => h.id === targetHypId);
-  assert(approvedHyp?.clinicianDecision === 'accepted', "Clinician decision 'accepted' preserved across re-runs");
+  const analyze = (previousApprovals: ClinicianApprovalRecord[], rows = observations) =>
+    runP2Analysis({...input, observations: rows, previousApprovals});
+  const getDecision = (r: ReturnType<typeof runP2Analysis>) => r.hypotheses.find(h => h.id === targetHypId)?.clinicianDecision;
+  const reanalyzed = analyze([approvalRecord]);
+  assert(getDecision(reanalyzed) === 'accepted', "Clinician decision 'accepted' preserved across identical evidence re-runs");
+  assert(reanalyzed.p3PlanningContext.clinicalAssessmentApproved === false, "Hypothesis acceptance alone does not approve assessment");
+  assert(getDecision(analyze([{...approvalRecord, evidenceSnapshot: '{}'}])) === 'pending', "Legacy empty approval snapshot cannot restore acceptance");
+  const changed = observations.map((o, i) => i === 0 ? {...o, observedValue: 6.3} : o);
+  assert(getDecision(analyze([approvalRecord], changed)) === 'pending', "Changed lab value invalidates prior acceptance even when hypothesis ID is unchanged");
+  const reordered = [...observations].reverse();
+  assert(getDecision(analyze([approvalRecord], reordered)) === 'accepted', "Reordering identical observations does not invalidate evidence");
+  assert(getDecision(analyze([approvalRecord, {...approvalRecord, decision: 'rejected'}])) === 'pending', "Ambiguous duplicate decisions require review");
+  for (const decision of ['rejected','uncertain','more_info_needed'] as const) {
+    const reviewed = analyze([{...approvalRecord, decision}]);
+    assert(getDecision(reviewed) === decision, `Valid ${decision} decision restored`);
+    assert(!reviewed.priorities.some(p => p.type === 'nutrition_intervention' && p.linkedHypothesisId === targetHypId), `${decision} hypothesis has no nutrition intervention priority`);
+    assert(!reviewed.interventionGoals.some(g => g.linkedHypothesisId === targetHypId), `${decision} hypothesis has no intervention goal`);
+    assert(!reviewed.p3PlanningContext.approvedInterventionGoals.some(g => g.linkedHypothesisId === targetHypId), `${decision} hypothesis cannot flow into P3 goals`);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -467,7 +521,7 @@ console.log("\n20. P3 Diet Planning Context Interface Readiness");
 }
 
 console.log("\n=================================================");
-console.log(`ALL 20 P2 TEST CASES PASSED: ${passed} CHECKS PASSED, ${failed} FAILED`);
+console.log(`P2 TEST SUITE ${failed === 0 ? 'PASSED' : 'FAILED'}: ${passed} CHECKS PASSED, ${failed} FAILED`);
 console.log("=================================================");
 
 if (failed > 0) process.exit(1);

@@ -83,8 +83,9 @@ describe('Phase 3: Planner, Meal Scaler, Insulin-CHO Sync & Hydration Enforcemen
     });
     const hydro = generateHydrationProtocol(renalGoutPatient);
     assert.strictEqual(hydro.is_restricted, true, 'Canonical reported_egfr < 20 enforces fluid restriction');
-    assert.strictEqual(hydro.clinician_fluid_limit_ml, 1200, 'Strict renal ceiling applied cleanly');
-    assert((hydro.restriction_reason_en || '').includes('3.0-3.5 L/day prohibited'), 'Hydration explicitly overrides Gout 3.5L flushing advice');
+    assert.strictEqual(hydro.clinician_fluid_limit_ml, undefined, 'No fabricated renal ceiling');
+    assert(hydro.requires_individualized_fluid_review && hydro.hydration_events.length===0);
+    assert(hydro.hydration_events.length===0, 'No automatic gout flushing volume in renal context');
     assert(hydro.total_scheduled_ml <= 1200, 'Scheduled events stay within 1200 mL ceiling');
 
     const ascitesPatient = makePatient({
@@ -128,7 +129,7 @@ describe('Phase 3: Planner, Meal Scaler, Insulin-CHO Sync & Hydration Enforcemen
 
     const safety = evaluateWeeklyPlanClinicalSafety(fluidPatient, plan, allFoods);
     assert.strictEqual(safety.overall_decision, 'HARD_STOP', 'Excess dietary liquid (>1000mL limit) triggers HARD_STOP in weekly planner safety');
-    assert(safety.unresolved_hard_stops.some(s => s.includes('exceed prescribed daily fluid ceiling')), 'Explains fluid ceiling violation cleanly');
+    assert(safety.unresolved_hard_stops.some(s => s.includes('Restricted total fluid exposure unverified')), 'Unknown fluid volume blocks without equating grams with mL');
 
     // Cross-protocol fluid gate does not double count dry milk powder as liquid
     const milkPowder = allFoods.find(f => f.id === 'f_12_0005')!;

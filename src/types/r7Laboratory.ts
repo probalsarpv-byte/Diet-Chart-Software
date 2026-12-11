@@ -172,6 +172,8 @@ export interface R7DualRangeBiomarkerEvaluation {
   reference_status: R7BiomarkerClassificationStatus;
   clinical_decision_status?: R7BiomarkerClassificationStatus;
   exploratory_functional_status?: 'within_exploratory_zone' | 'outside_exploratory_zone' | 'not_supported';
+  /** FN-03: source-qualified contextual review, NOT a diagnostic or dosing target. */
+  contextual_nutrition_review?: import('../engine/r7/iciLabContext').FN03RangeReview;
   layer1_reference_interval: {
     low?: number;
     high?: number;
@@ -241,7 +243,22 @@ export interface R7BiomarkerPatternFinding {
     | 'b12_folate_review'
     | 'thyroid_laboratory'
     | 'vitamin_d_mineral_review'
-    | 'inflammatory_biomarker';
+    | 'inflammatory_biomarker'
+    | 'fn03_renal_anemia'
+    | 'fn03_mineral_pth'
+    | 'fn03_hemoglobin_fraction'
+    | 'fn03_trace_minerals'
+    | 'fn03_hepatic_metabolic'
+    | 'fn03_thyroid_iron'
+    | 'fn03_electrolyte_context'
+    | 'fn03_renal_comparison'
+    | 'fn03_rbc_vitamin'
+    | 'fn03_iron_availability'
+    | 'fn03_gi_serology'
+    | 'fn03_reproductive_metabolic'
+    | 'fn03_glycated_protein_reliability'
+    | 'fn03_fat_soluble_context'
+    | 'fn03_total_thyroid_context';
   title_en: string;
   title_bn: string;
   supporting_observation_ids: string[];

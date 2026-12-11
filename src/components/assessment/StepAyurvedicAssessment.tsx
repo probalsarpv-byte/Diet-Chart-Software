@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import { useAssessment } from '@/context/AssessmentContext';
+import { hospitalValueLabel } from '@/engine/questionEngine';
 import { PRAKRITI_QUESTIONS } from '@/engine/assessment/prakritiEngine';
 import { VIKRITI_QUESTIONS } from '@/engine/assessment/vikritiEngine';
 import { AGNI_QUESTIONS } from '@/engine/assessment/agniEngine';
@@ -92,7 +93,7 @@ export const StepAyurvedicAssessment: React.FC = () => {
               {bn ? '১. জন্মগত প্রকৃতি (Prakriti)' : '1. Innate Constitution'}
             </div>
             <div className="text-sm font-bold text-primary">
-              {prakritiResult.primary_constitution.replace('_', '-').toUpperCase()}
+              {hospitalValueLabel(prakritiResult.primary_constitution,language)}
             </div>
             <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
               <span className="text-blue-500">V: {prakritiResult.vata_score}%</span>
@@ -111,7 +112,7 @@ export const StepAyurvedicAssessment: React.FC = () => {
             <div className={`text-sm font-bold ${
               vikritiResult.active_aggravations.length > 0 ? 'text-amber-500' : 'text-emerald-500'
             }`}>
-              {vikritiResult.dominant_imbalance.replace('_', ' ').toUpperCase()}
+              {hospitalValueLabel(vikritiResult.dominant_imbalance,language)}
             </div>
             <div className="text-[11px] text-muted-foreground">
               {vikritiResult.active_aggravations.length > 0
@@ -126,7 +127,7 @@ export const StepAyurvedicAssessment: React.FC = () => {
               {bn ? '৩. পরিপাক অগ্নি (Agni)' : '3. Digestive Fire (Agni)'}
             </div>
             <div className="text-sm font-bold text-foreground">
-              {agniResult.name_en.split(' ')[0]}
+              {bn?agniResult.name_bn:agniResult.name_en}
             </div>
             <div className="text-[11px] text-muted-foreground truncate">
               {bn ? agniResult.name_bn : agniResult.clinical_summary_en}

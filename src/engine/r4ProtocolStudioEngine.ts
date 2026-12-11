@@ -24,11 +24,12 @@ import { generateLifestyleRecommendations } from './lifestyleEngine';
 import { generateExerciseProtocol } from './exerciseEngine';
 import { generateSleepCircadianProtocol } from './sleepEngine';
 import { generateHydrationProtocol } from './hydrationEngine';
-import { generateCandidateSupplements } from './supplementEngine';
+import { generateCandidateSupplements, fn06PlannedNutrientReview } from './supplementEngine';
+import type { WeeklyDietPlan } from '../types';
 import { buildChronotherapyTimeline } from './chronotherapyEngine';
 import { evaluateR4ProtocolSafety } from './r4SafetyEngine';
 import {currentICIResponse,type ICIResponseReview} from './p2/iciAdaptiveResponse';
-import {currentDraftReview,channelNotes,supplementDraftNeedsReview,protocolExerciseReview,type ICIDraftReview} from './p2/iciPrescriptionReview';
+import {currentDraftReview,channelNotes,supplementDraftNeedsReview,protocolExerciseReview,fn06ReportedSignals,type ICIDraftReview} from './p2/iciPrescriptionReview';
 
 /**
  * Generate a complete, evidence-based automatic protocol draft for a patient.
@@ -38,7 +39,8 @@ export function generateAutomaticProtocolDraft(
   clinician?: ClinicianAuthProfile,
   organizationId: string = 'org-shuddho-default',
   iciContext?: ICIDraftReview,
-  iciResponseContext?: ICIResponseReview
+  iciResponseContext?: ICIResponseReview,
+  currentDietPlan?: WeeklyDietPlan|null
 ): R4ProtocolStudioData {
   const lifestyle = generateLifestyleRecommendations(patient);
   const exercise = generateExerciseProtocol(patient);
@@ -46,7 +48,7 @@ export function generateAutomaticProtocolDraft(
   const hydration = generateHydrationProtocol(patient);
   const review=currentDraftReview(iciContext,patient.id,patient.current_visit_id);
   const response=currentICIResponse(iciResponseContext,patient.id,patient.current_visit_id);
-  const supplements = generateCandidateSupplements(patient);
+  const supplements = generateCandidateSupplements(patient,review);
   if(response?.status==='available'){
     lifestyle.adherence_support_notes=[lifestyle.adherence_support_notes,...response.reviewReasons].filter(Boolean).join('\n');
     if(response.exposure?.actualExercise)exercise.risk_factors_evaluated.push('Previous exercise response recorded; review actual capacity and tolerability before progression.');
@@ -97,6 +99,36 @@ export function generateAutomaticProtocolDraft(
       item.clinician_rationale=[item.clinician_rationale,'ICI-E: previous adverse response or unreliable history; reconcile actual exposure before repeating a candidate.'].filter(Boolean).join('\n');
     }
   }
+  // FN06: functional capacity and history change the draft itself, not just explanatory text.
+  const signals=new Set(fn06ReportedSignals(review));
+  const capacityReview=signals.has('exercise_intolerance')||signals.has('edema_reported')||signals.has('muscle_loss_reported')||signals.has('unintentional_weight_loss')||signals.has('restricted_energy_intake');
+  const adverseReview=response?.status==='invalid'||Boolean(response?.exposure?.adverse.length||response?.historicalAdverse?.length)||signals.has('historical_adverse_review');
+  // A supplied foreign/stale context must not silently fall back to automatic activity progression.
+  if(capacityReview||adverseReview||(iciContext&&!review)){
+    if(exercise.overall_safety_status!=='HARD_STOP')exercise.overall_safety_status='REQUIRES_CLINICAL_REVIEW';
+    if(exercise.cardiorespiratory_clearance_status!=='strictly_contraindicated')exercise.cardiorespiratory_clearance_status='requires_medical_clearance';
+    exercise.items=[];exercise.weekly_aerobic_minutes_target=0;exercise.weekly_resistance_sessions_target=0;
+    exercise.risk_factors_evaluated.push('FN06: review actual movement capacity, nutrition adequacy and previous response before selecting intensity or progression. No automatic escalation.');
+  }
+  // Adverse reports do not identify a safe product for re-challenge. Retain assessment notes, not a repeated automatic product.
+  if(adverseReview||(iciContext&&!review)){
+    const omitted=supplements.filter(s=>s.approval_status==='draft_candidate'&&!s.is_current_baseline_intake);
+    if(omitted.length){lifestyle.adherence_support_notes=[lifestyle.adherence_support_notes,'FN06: automatic supplement review candidates withheld pending adverse/stale context reconciliation.'].filter(Boolean).join('\n');}
+    for(let i=supplements.length-1;i>=0;i--)if(supplements[i].approval_status==='draft_candidate'&&!supplements[i].is_current_baseline_intake)supplements.splice(i,1);
+  }
+  fn06PlannedNutrientReview(patient,currentDietPlan,supplements);
+  // Generated items must remain draft, even if the legacy baseline engine marked them approved.
+  exercise.items=exercise.items.map(i=>i.approval_status==='approved'?{...i,approval_status:'draft' as const}:i);
+  if(signals.has('shift_schedule_reported')||signals.has('shift_worker')||signals.has('irregular_meal_timing')){
+    lifestyle.adherence_support_notes=[lifestyle.adherence_support_notes,'FN06: reconcile actual work, meal, sleep and medication schedule before fixed time recommendations.'].filter(Boolean).join('\n');
+    lifestyle.recommendations=lifestyle.recommendations.map(r=>['daily_routine','light_exposure','sleep_hygiene','shift_work','work_rest'].includes(r.category)?{...r,is_active:false,suggested_time:'Requires individualized schedule review'}:r);
+    sleep.sleep_regularity_goal_en=[sleep.sleep_regularity_goal_en,'FN06: verify work/sleep times; default clock times are not individualized orders.'].join(' ');
+    sleep.sleep_regularity_goal_bn=[sleep.sleep_regularity_goal_bn,'কাজ ও ঘুমের প্রকৃত সময় যাচাই করুন।'].join(' ');
+  }
+  if(signals.has('food_access_barrier')||signals.has('cooking_barrier')||signals.has('reported_incomplete_meals')){
+    lifestyle.adherence_support_notes=[lifestyle.adherence_support_notes,'FN06: prioritize feasible food access, cooking support and meal completion before adding burdensome routines.'].filter(Boolean).join('\n');
+  }
+
   const medications = (patient.medication_records && patient.medication_records.length > 0)
     ? patient.medication_records
     : (patient.active_medications || []);

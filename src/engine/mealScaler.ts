@@ -2,6 +2,7 @@ import {
   FoodItem, 
   DietChartMeal, 
   DietChartMealItem, 
+  DayPlan,
   FoodExchangeItem, 
   IncompatiblePairWarning, 
   PatientProfile, 
@@ -11,7 +12,7 @@ import {
   TrafficLightResult
 } from '../types';
 import { evaluateFoodSubstitutions, R8_DEFAULT_MATCH_TOLERANCE_PCT } from './r8/substitutionEngine';
-import { foodBelongsToCategory, getPreferredCookingFatKeywords } from './r8/foodFoundation';
+import { foodBelongsToCategory, getPreferredCookingFatKeywords, fn05PortionPresentation, fn05FoodBasisConflict, fn05FoodReviewReason } from './r8/foodFoundation';
 export { foodBelongsToCategory, getPreferredCookingFatKeywords };
 
 export function getCookedDisplay(food: FoodItem, rawGrams: number, cookedGrams: number): { bn: string; en: string } {
@@ -158,13 +159,12 @@ export function generateExchangesForFood(
         : c.traffic_status === 'GREEN'
         ? 'GREEN'
         : 'YELLOW';
-      const cookedGrams = Math.round(c.proposed_raw_grams * (cand.raw_to_cooked_ratio || 1));
-      const display = getCookedDisplay(cand, c.proposed_raw_grams, cookedGrams);
+      const display = {en:c.household_portion_en,bn:c.household_portion_bn};
       return {
         food_id: cand.id,
         name_bn: cand.name_bn,
         name_en: cand.name_en,
-        raw_weight_g: Math.round(c.proposed_raw_grams),
+        raw_weight_g: c.proposed_raw_grams,
         cooked_display_bn: display.bn,
         cooked_display_en: display.en,
         kcal:
@@ -191,6 +191,127 @@ export function generateExchangesForFood(
         authorization_status: 'draft_candidate',
       };
     });
+}
+
+/** FN-02: deterministic, patient-scoped soft rotation. This is not a clinical score.
+ * Food identity is a reporting/rotation heuristic, never a safety or substitution key.
+ */
+export type FoodRotationMode = 'simple' | 'balanced' | 'maximum';
+export type RotationDay = Pick<DayPlan, 'day_number' | 'meals'>;
+export function normalizeRotationMode(value: unknown): FoodRotationMode {
+  return value === 'simple' || value === 'maximum' ? value : 'balanced';
+}
+export function foodRotationKey(food: Pick<FoodItem,'id'|'name_en'|'category'|'scientific_name'>): string {
+  const name = food.name_en.toLowerCase().normalize('NFKC')
+    .replace(/\b(raw|cooked|boiled|steamed|uncooked|fresh|dried|dry|fried|roasted|grilled|baked|skinless|boneless)\b/g,' ')
+    .replace(/\b(without salt|with skin|without skin|without bones|with bones|whole|native|farmed|river|parboiled)\b/g,' ')
+    .replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ');
+  // Use an unambiguous species label where supplied, but keep eggs distinct from meat.
+  const taxon=food.scientific_name?.trim().toLowerCase().replace(/\s+/g,' ');
+  const form=/\begg\b/.test(name)?'egg':/\b(liver|kidney|gizzard|brain|intestine|tripe)\b/.test(name)?'organ':'food';
+  return `${food.category}:${form}:${taxon&&!/[,;\/]/.test(taxon)&&taxon.includes(' ')?taxon:name||food.id}`;
+}
+export interface FoodRotationLedger {
+  cost(food: FoodItem, mealType: string): number;
+  record(meal: DietChartMeal): void;
+}
+export function createFoodRotationLedger(foods: readonly FoodItem[], history: readonly RotationDay[], day: number,
+  previousDay?: RotationDay, mode: FoodRotationMode = 'balanced'): FoodRotationLedger {
+  const byId = new Map(foods.map(f=>[f.id,f]));
+  const total = new Map<string,number>(), nearby = new Map<string,number>(), today = new Map<string,number>();
+  const slots = new Map<string,number>(), previousSlots = new Map<string,number>();
+  const bump = (m: Map<string,number>, key:string) => m.set(key,(m.get(key)||0)+1);
+  const keys = (meal:DietChartMeal) => new Set(meal.items.flatMap(it=>{
+    const food=byId.get(it.food_id); return food ? [foodRotationKey(food)] : [];
+  }));
+  for(const d of history) {
+    if(d.day_number===day) continue;
+    for(const meal of d.meals) for(const key of keys(meal)) {
+      bump(total,key); bump(slots,`${meal.meal_type}|${key}`);
+      if(Math.abs(d.day_number-day)===1) bump(nearby,key);
+    }
+  }
+  if(previousDay?.day_number===day) for(const meal of previousDay.meals) for(const key of keys(meal)) bump(previousSlots,`${meal.meal_type}|${key}`);
+  return {
+    cost(food,mealType) {
+      const key=foodRotationKey(food), slot=`${mealType}|${key}`;
+      // Staples can repeat. Cooking fat and prescribed drinks are not rotated here.
+      const staple=food.category==='grain';
+      const n=total.get(key)||0, a=nearby.get(key)||0, d=today.get(key)||0, s=slots.get(slot)||0, p=previousSlots.get(slot)||0;
+      if(mode==='simple') return d*5 + Math.max(0,n-3) + Math.max(0,s-2)*2 + p*4;
+      return d*(staple?3:12)+a*(staple?1:5)+n*(mode==='maximum'?4:2)+s*(staple?1:3)+p*(mode==='maximum'?12:8);
+    },
+    record(meal) { for(const key of keys(meal)) bump(today,key); }
+  };
+}
+const FN02_ROTATABLE = new Set<FoodCategory>(['protein','vegetable','grain','fruit','seed_nut']);
+const fn02Known = (v:unknown):v is number => typeof v==='number'&&Number.isFinite(v)&&v>=0;
+const fn02Reviewed = (f:FoodItem) => ['central_reviewed','verified_legacy'].includes(f.review_status||'');
+const fn02MacroKeys = ['kcal','protein_g','carbs_g','fat_g'] as const;
+/** Search guard only: similarity of known per-100g values, NOT nutrient equivalence or a therapeutic limit.
+ * Restrict rotation to matching food category, exchange group, and explicit raw/dry basis. Existing portion scaling and clinical gates remain authoritative.
+ */
+export function comparableRotationFood(base:FoodItem, candidate:FoodItem, category:FoodCategory,
+  priority:'none'|'protein'|'fiber'|'iron'='none'):boolean {
+  if(!FN02_ROTATABLE.has(category)||base.id===candidate.id||base.category!==candidate.category||base.exchange_group!==candidate.exchange_group) return false;
+  if(fn05FoodReviewReason(base)||fn05FoodReviewReason(candidate))return false;
+  if(!fn02Reviewed(candidate)||!['raw','dry'].includes(base.raw_vs_cooked_state||'')||base.raw_vs_cooked_state!==candidate.raw_vs_cooked_state) return false;
+  if(!fn02MacroKeys.every(k=>fn02Known(base.per_100g[k])&&fn02Known(candidate.per_100g[k]))) return false;
+  if(!fn02Known(candidate.raw_to_cooked_ratio)||candidate.raw_to_cooked_ratio<=0) return false;
+  // Keep unusual organ meats and protein concentrates out of routine rotation unless already selected.
+  const special=(f:FoodItem)=>/\b(liver|kidney|gizzard|brain|intestine|tripe|protein isolate|protein powder)\b/i.test(f.name_en);
+  if(special(candidate)&&!special(base))return false;
+  const close=(k:typeof fn02MacroKeys[number], floor:number, ratio:number) => {
+    const a=base.per_100g[k]!, b=candidate.per_100g[k]!; return Math.abs(a-b)<=Math.max(floor,Math.max(a,b)*ratio);
+  };
+  if(!close('kcal',category==='vegetable'?20:25,0.30)||!close('protein_g',category==='protein'?2:3,0.30)||
+    !close('carbs_g',category==='grain'?4:3,0.30)||!close('fat_g',3,0.30)) return false;
+  if(priority!=='none') {
+    const key=priority==='protein'?'protein_g':priority==='fiber'?'fiber_g':'iron_mg';
+    const value=(f:FoodItem)=>key==='iron_mg'?f.micronutrients?.iron_mg:f.per_100g[key];
+    const supported=(f:FoodItem)=>fn02Reviewed(f)&&Boolean(f.nutrient_provenance?.baseline_source)&&!f.nutrient_provenance?.supplemented_fields?.some(k=>k===key||k.endsWith('.'+key))&&fn02Known(value(f));
+    // Do not undo an evidence-bound food priority to manufacture diversity.
+    if(!supported(base)||!supported(candidate)||value(candidate)!<value(base)!) return false;
+  }
+  return true;
+}
+/** Rank the full eligible GREEN pool, then take a bounded shortlist; no random ordering or YELLOW escalation. */
+export function rankRotationCandidates(base:FoodItem, pool:readonly EvaluatedFoodItem[], category:FoodCategory,
+  preferredKeywords:readonly string[], ledger:FoodRotationLedger, mealType:string, avoided:ReadonlySet<string>,
+  red:ReadonlySet<string>, priority:'none'|'protein'|'fiber'|'iron'='none'):EvaluatedFoodItem[] {
+  const baseCost=ledger.cost(base,mealType);
+  if(baseCost<=0) return [];
+  const baseKey=foodRotationKey(base);
+  const keywordRank=(f:FoodItem)=>{const text=`${f.name_en} ${f.name_bn} ${f.id}`.toLowerCase();const i=preferredKeywords.findIndex(k=>k.trim()&&text.includes(k.toLowerCase()));return i<0?preferredKeywords.length:i;};
+  const seen=new Set<string>();
+  return pool.filter(f=>f.traffic_status==='GREEN'&&!f.hard_blocked&&!red.has(f.id)&&!avoided.has(f.id)&&foodRotationKey(f)!==baseKey&&
+    comparableRotationFood(base,f,category,priority)&&ledger.cost(f,mealType)<baseCost)
+    .map(f=>({f,cost:ledger.cost(f,mealType),kw:keywordRank(f)}))
+    .sort((a,b)=>a.cost-b.cost||a.kw-b.kw||(a.f.id<b.f.id?-1:a.f.id>b.f.id?1:0))
+    .filter(({f})=>{if(seen.has(f.id))return false;seen.add(f.id);return true;}).slice(0,12).map(x=>x.f);
+}
+/** Live summary from actual emitted meals, not attempted candidates; repeated staples/fats do not inflate protein/veg diversity. */
+export function summarizeWeeklyFoodRotation(days:readonly RotationDay[], foods:readonly FoodItem[]) {
+  const byId=new Map(foods.map(f=>[f.id,f]));
+  const groups=new Map<string,Set<string>>(), daily=new Map<string,number>();
+  let unresolved=0, identicalDayPairs=0;
+  for(const day of days) {
+    const signature:string[]=[];
+    for(const meal of day.meals) {
+      const keys:string[]=[];
+      for(const item of meal.items) {
+        const f=byId.get(item.food_id);
+        if(!f){unresolved++;keys.push(`unresolved:${item.food_id}`);continue;}
+        const key=foodRotationKey(f);keys.push(key);
+        if(!groups.has(f.category))groups.set(f.category,new Set());groups.get(f.category)!.add(key);
+      }
+      if(keys.length)signature.push(`${meal.meal_type}:${[...new Set(keys)].sort().join(',')}`);
+    }
+    if(signature.length){const k=signature.sort().join('|'),n=daily.get(k)||0;identicalDayPairs+=n;daily.set(k,n+1);}
+  }
+  return {uniqueProtein:groups.get('protein')?.size||0,uniqueVegetable:groups.get('vegetable')?.size||0,
+    uniqueFruit:groups.get('fruit')?.size||0,uniqueGrain:groups.get('grain')?.size||0,
+    identicalDayPairs,unresolvedItems:unresolved};
 }
 
 interface SafeSelectionResult {
@@ -237,6 +358,7 @@ export function selectSafeMealCandidate(
   };
 
   const isSuitableForRequestedCategory = (f: FoodItem): boolean => {
+    if(fn05FoodReviewReason(f)||!fn05PortionPresentation(f,100).known||f.per_100g.kcal==null||f.per_100g.protein_g==null||f.per_100g.carbs_g==null||f.per_100g.fat_g==null)return false;
     const nm = `${f.name_en} ${f.name_bn}`.toLowerCase();
     if (category === 'protein') {
       if (nm.includes(' oil') || nm.startsWith('oil') || nm.includes('cod liver') || nm.includes('ghee') || nm.includes('butter') || (nm.includes('yolk') && !preferredKeywords.some(k => k.includes('yolk')))) {
@@ -361,8 +483,9 @@ export function buildAutoScaledDietChart(
     rawG: number, 
     trafficStatus: 'GREEN' | 'YELLOW' = 'GREEN'
   ): DietChartMealItem {
-    const cookedG = Math.round(rawG * (food.raw_to_cooked_ratio || 1));
-    const display = getCookedDisplay(food, rawG, cookedG);
+    const portion=fn05PortionPresentation(food,rawG);
+    const cookedG=portion.weight;
+    const display=portion.known&&food.raw_vs_cooked_state!=='cooked'?getCookedDisplay(food,rawG,cookedG):{en:portion.en,bn:portion.bn};
     const multiplier = rawG / 100;
     return {
       id: `item_${food.id}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,

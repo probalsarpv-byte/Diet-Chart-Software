@@ -14,7 +14,7 @@ import {
   subtractHoursFromTime, 
   addHoursToTime 
 } from '../src/engine/sleepEngine';
-import { generateHydrationProtocol } from '../src/engine/hydrationEngine';
+import { generateHydrationProtocol, FN07_FLUID_CATEGORIES, fn07FluidLedgerReview, fn07ScheduleSignature } from '../src/engine/hydrationEngine';
 import { 
   parseDoseString, 
   checkAdvancedSupplementOverlaps, 
@@ -233,14 +233,25 @@ function createSyntheticTestPatient(overrides: Partial<PatientProfile> = {}): Pa
   assert(hydProtoNormal.baseline_fluid_target_ml >= 2000, `Baseline fluid target is adequate (actual: ${hydProtoNormal.baseline_fluid_target_ml} mL)`);
   assert(hydProtoNormal.hydration_events.length >= 5, 'Generates structured temporal hydration events throughout the day');
 
-  // Dialysis / ESRD strict ceiling test (1200 mL)
+  // FN07: source-linked draft arithmetic, no release authorization and no g-to-mL conversion.
+  const ledgerEvents=[{id:'water',time:'08:00',volume_ml:500,type:'plain_water' as const,meal_relation:'waking' as const,instructions_en:'Synthetic',instructions_bn:'Synthetic'}];
+  const ledgerRows=Array.from({length:7},(_,i)=>FN07_FLUID_CATEGORIES.map((category,j)=>({day:i+1,category,volume_ml:j===0?300:0,source_ref:`synthetic-${i}-${j}`}))).flat();
+  const ledgerHydration={hydration_events:ledgerEvents,total_scheduled_ml:500,fn07_fluid_ledger:{schema:'fn07-fluid-draft.v1' as const,schedule_signature:fn07ScheduleSignature(ledgerEvents),entries:ledgerRows}};
+  assert(fn07FluidLedgerReview(ledgerHydration,1000).complete&&fn07FluidLedgerReview(ledgerHydration,1000).days.every(d=>d.known_total_ml===800),'FN07 seven-day documented extra fluids added to schedule once');
+  assert(fn07FluidLedgerReview(ledgerHydration,700).days.every(d=>d.exceeds_ceiling),'FN07 excess detected by day, never weekly average');
+  assert(!fn07FluidLedgerReview({...ledgerHydration,fn07_fluid_ledger:{...ledgerHydration.fn07_fluid_ledger,entries:ledgerRows.slice(1)}},1000).complete,'FN07 missing category is unknown');
+  assert(!fn07FluidLedgerReview({...ledgerHydration,total_scheduled_ml:501},1000).complete,'FN07 inconsistent cached total blocked');
+  assert(!fn07FluidLedgerReview({...ledgerHydration,hydration_events:[{...ledgerEvents[0],volume_ml:400}]},1000).complete,'FN07 schedule change invalidates ledger');
+  assert(fn07FluidLedgerReview(ledgerHydration,1000).authorization==='draft_only','FN07 ledger arithmetic does not authorize release');
+  assert(generateHydrationProtocol({...basePatient,is_age_unentered:true}).hydration_events.length===0,'FN07 missing age no default schedule');
+  // Dialysis / ESRD: no unrecorded numerical ceiling
   const dialysisPatient = createSyntheticTestPatient({
     confirmed_conditions: ['ESRD on Hemodialysis'],
     labs: { egfr: 10, lab_flags: [] }
   });
   const hydProtoDialysis = generateHydrationProtocol(dialysisPatient);
   assert(hydProtoDialysis.is_restricted === true, 'Dialysis patient flagged as restricted');
-  assert(hydProtoDialysis.clinician_fluid_limit_ml === 1200, 'Enforces strict 1200 mL/day hemodialysis fluid limit');
+  assert(hydProtoDialysis.clinician_fluid_limit_ml === undefined && hydProtoDialysis.requires_individualized_fluid_review && hydProtoDialysis.hydration_events.length===0, 'Dialysis without recorded order is held; no invented ceiling');
   assert(hydProtoDialysis.total_scheduled_ml <= 1200, `Total scheduled hydration (${hydProtoDialysis.total_scheduled_ml} mL) does not exceed 1200 mL ceiling`);
 
   // Congestive Heart Failure strict ceiling test (1500 mL)
@@ -249,7 +260,7 @@ function createSyntheticTestPatient(overrides: Partial<PatientProfile> = {}): Pa
   });
   const hydProtoChf = generateHydrationProtocol(chfPatient);
   assert(hydProtoChf.is_restricted === true, 'Heart failure patient flagged as restricted');
-  assert(hydProtoChf.clinician_fluid_limit_ml === 1500, 'Enforces strict 1500 mL/day CHF fluid ceiling');
+  assert(hydProtoChf.clinician_fluid_limit_ml === undefined && hydProtoChf.requires_individualized_fluid_review && hydProtoChf.hydration_events.length===0, 'CHF without recorded order is held');
 
   // Pediatric fluid requirement test: must NOT impose adult 1800 mL floor
   const pedPatient = createSyntheticTestPatient({
@@ -259,7 +270,7 @@ function createSyntheticTestPatient(overrides: Partial<PatientProfile> = {}): Pa
   });
   const hydProtoPed = generateHydrationProtocol(pedPatient);
   assert(hydProtoPed.baseline_fluid_target_ml < 1800, `Pediatric baseline (${hydProtoPed.baseline_fluid_target_ml} mL) removes universal adult 1800 mL floor`);
-  assert(hydProtoPed.baseline_fluid_target_ml === 1600, 'Holliday-Segar formula accurate for 25 kg child (1000 + 500 + 100 = 1600 mL)');
+  assert(hydProtoPed.requires_individualized_fluid_review && hydProtoPed.hydration_events.length===0, 'Pediatric oral volume is not inferred from IV maintenance formula');
 
   // Prescriber-defined limit preservation: explicit 1100 mL must NOT be overridden by default 1200 or 1500
   const prescriberLimitedPatient = createSyntheticTestPatient({
@@ -348,6 +359,10 @@ function createSyntheticTestPatient(overrides: Partial<PatientProfile> = {}): Pa
   const candidates = generateCandidateSupplements(metforminPatient);
   const b12Candidate = candidates.find(c => c.generic_nutrient.toLowerCase().includes('b12') || c.chemical_form.toLowerCase().includes('methylcobalamin'));
   assert(Boolean(b12Candidate), 'Generates Vitamin B12 (Methylcobalamin) candidate for Metformin depletion');
+  assert(b12Candidate?.total_compound_dose==='UNKNOWN'&&b12Candidate?.is_dose_unknown===true&&b12Candidate?.brand_name===undefined,'FN06: DNI review cannot invent dose or brand');
+  const conditionOnly={...basePatient,selected_conditions:['t2d_ir','pcos','hpa_axis_burnout','gut_dysbiosis','fatty_liver','insomnia_circadian_disruption'] as PatientProfile['selected_conditions'],active_medications:[],medication_records:[]};
+  assert(!generateCandidateSupplements(conditionOnly).some(c=>['supp_berberine_inversion','supp_ashwagandha_ksm66','supp_probiotic_boulardii','supp_omega3','supp_l_theanine'].includes(c.catalog_id||'')),'FN06: condition-only botanical and probiotic products not generated');
+  assert(generateExerciseProtocol({...basePatient,is_age_unentered:true}).items.length===0,'FN06: unknown age does not produce automatic exercise');
   assert(b12Candidate?.approval_status === 'draft_candidate', 'Candidate supplement starts in draft_candidate status (never auto-approved)');
 
   const mgCandidate = candidates.find(c => c.generic_nutrient.toLowerCase().includes('magnesium'));
@@ -478,7 +493,8 @@ function createSyntheticTestPatient(overrides: Partial<PatientProfile> = {}): Pa
   // Protocol with fluid ceiling exceeded -> must trigger HARD_STOP
   const excessHydration = {
     ...hydProtoDialysis,
-    total_scheduled_ml: 1600 // Exceeds 1200 mL dialysis ceiling
+    clinician_fluid_limit_ml:1200, // explicit synthetic recorded order
+     total_scheduled_ml: 1600 // Exceeds recorded ceiling
   };
   const safetyExcessFluid = evaluateR4ProtocolSafety(
     lifestyleProto,

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { HydrationProtocol, HydrationEvent } from '@/types/r4Protocol';
+import { HydrationProtocol, HydrationEvent, FN07FluidCategory } from '@/types/r4Protocol';
+import { FN07_FLUID_CATEGORIES,fn07FluidLedgerReview,fn07ScheduleSignature } from '@/engine/hydrationEngine';
 import { 
   Droplet, 
   Plus, 
@@ -27,15 +28,25 @@ export const HydrationSection: React.FC<HydrationSectionProps> = ({
   const bn = language === 'bn';
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTime, setNewTime] = useState('10:30');
-  const [newVolume, setNewVolume] = useState(250);
+  const [newVolume, setNewVolume] = useState<number|''>('');
   const [newType, setNewType] = useState<HydrationEvent['type']>('plain_water');
   const [newMealRel, setNewMealRel] = useState<HydrationEvent['meal_relation']>('between_meals');
   const [newInstrEn, setNewInstrEn] = useState('');
   const [newInstrBn, setNewInstrBn] = useState('');
 
-  const ceilingLimit = hydration.clinician_fluid_limit_ml || hydration.baseline_fluid_target_ml;
-  const isOverCeiling = hydration.is_restricted && hydration.total_scheduled_ml > ceilingLimit;
-  const progressPct = Math.min(100, Math.round((hydration.total_scheduled_ml / ceilingLimit) * 100));
+  const ceilingLimit = hydration.clinician_fluid_limit_ml ?? (hydration.is_restricted||hydration.requires_individualized_fluid_review?0:hydration.baseline_fluid_target_ml);
+  const isOverCeiling = hydration.is_restricted && ceilingLimit>0 && hydration.total_scheduled_ml > ceilingLimit;
+  const progressPct = ceilingLimit>0?Math.min(100,Math.round((hydration.total_scheduled_ml/ceilingLimit)*100)):0;
+  const [ledgerDay,setLedgerDay]=useState(1);
+  const ledgerReview=fn07FluidLedgerReview(hydration,ceilingLimit);
+  const signature=fn07ScheduleSignature(hydration.hydration_events);
+  const ledgerEntries=hydration.fn07_fluid_ledger?.schedule_signature===signature&&Array.isArray(hydration.fn07_fluid_ledger.entries)?hydration.fn07_fluid_ledger.entries.filter(e=>e&&Number.isInteger(e.day)):[];
+  const updateLedger=(category:FN07FluidCategory,field:'volume_ml'|'source_ref',value:string)=>{
+    const prior=ledgerEntries.find(e=>e.day===ledgerDay&&e.category===category)||{day:ledgerDay,category,volume_ml:null,source_ref:''};
+    const parsed=value.trim()===''?null:Number(value);
+    const updated=field==='volume_ml'?{...prior,volume_ml:parsed!==null&&Number.isFinite(parsed)&&parsed>=0?parsed:null}:{...prior,source_ref:value};
+    onChange({...hydration,fn07_fluid_ledger:{schema:'fn07-fluid-draft.v1',schedule_signature:signature,entries:[...ledgerEntries.filter(e=>e.day!==ledgerDay||e.category!==category),updated]}});
+  };
 
   const handleDeleteEvent = (id: string) => {
     const updatedEvents = hydration.hydration_events.filter(e => e.id !== id);
@@ -49,6 +60,7 @@ export const HydrationSection: React.FC<HydrationSectionProps> = ({
 
   const handleAddEvent = (e: React.FormEvent) => {
     e.preventDefault();
+    if(typeof newVolume!=='number'||!Number.isFinite(newVolume)||newVolume<=0)return;
     const newEvent: HydrationEvent = {
       id: `hyd_${Date.now()}`,
       time: newTime,
@@ -119,7 +131,7 @@ export const HydrationSection: React.FC<HydrationSectionProps> = ({
             </span>
             <span className="text-muted-foreground">
               {bn ? 'নির্ধারিত সীমা / লক্ষ্য:' : 'Clinical Target Ceiling:'}{' '}
-              <span className="font-bold text-foreground">{ceilingLimit} mL</span>
+              <span className="font-bold text-foreground">{ceilingLimit>0?`${ceilingLimit} mL`:(bn?'যাচাই প্রয়োজন':'Unverified')}</span>
             </span>
           </div>
 
@@ -153,6 +165,13 @@ export const HydrationSection: React.FC<HydrationSectionProps> = ({
         </div>
       </div>
 
+      {(hydration.is_restricted||hydration.requires_individualized_fluid_review)&&<details className="rounded-xl border border-border p-4 space-y-3" data-testid="fn07-fluid-ledger"><summary className="font-semibold cursor-pointer">{bn?'৭ দিনের মোট তরল হিসাব (খসড়া)':'7-day total-fluid ledger (draft)'}</summary>
+      <p className="text-xs text-muted-foreground">{bn?'শিডিউলে ইতিমধ্যে থাকা তরল আবার যোগ করবেন না। প্রতিটি পৃথক উৎসের মাপা mL ও উৎস লিখুন। অজানা হলে ফাঁকা; যাচাই করা শূন্য হলে 0। এটি প্রকাশের অনুমোদন নয়।':'Enter documented mL outside scheduled events only. Do not count the same fluid twice. Blank is unknown; enter 0 only with a documented reason. Draft only, not release authorization.'}</p>
+      <label className="text-sm">{bn?'দিন':'Day'} <select value={ledgerDay} onChange={e=>setLedgerDay(Number(e.target.value))}>{Array.from({length:7},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label>
+      {FN07_FLUID_CATEGORIES.map(category=>{const row=ledgerEntries.find(e=>e.day===ledgerDay&&e.category===category);return <div key={category} className="grid grid-cols-1 sm:grid-cols-3 gap-2"><label className="text-xs">{category.replace(/_/g,' ')}</label><input aria-label={`${category} mL`} type="number" min={0} step="any" value={row?.volume_ml??''} placeholder="mL" onChange={e=>updateLedger(category,'volume_ml',e.target.value)}/><input aria-label={`${category} source`} value={row?.source_ref||''} placeholder={bn?'উৎস/পরিমাপ ID':'Measurement/source ID'} onChange={e=>updateLedger(category,'source_ref',e.target.value)}/></div>})}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{ledgerReview.days.map(d=><div key={d.day} className="border border-border rounded p-2 text-xs">{bn?'দিন':'Day'} {d.day}: {d.known_total_ml===null?'—':`${d.known_total_ml} mL`} — {d.exceeds_ceiling?(bn?'সীমা অতিক্রম':'Over ceiling'):d.complete?(bn?'খসড়া পূর্ণ':'Draft complete'):(bn?'অসম্পূর্ণ':'Incomplete')}</div>)}</div>
+      {ledgerReview.issues.map(issue=><p key={issue} className="text-xs text-amber-600">{issue}</p>)}
+      </details>}
       {/* ── Add Hydration Event Form Modal ── */}
       {showAddForm && (
         <form onSubmit={handleAddEvent} className="bg-card border border-cyan-500/40 rounded-2xl p-5 space-y-4 animate-in fade-in">
@@ -194,7 +213,7 @@ export const HydrationSection: React.FC<HydrationSectionProps> = ({
                 step={50}
                 required
                 value={newVolume}
-                onChange={(e) => setNewVolume(parseInt(e.target.value, 10) || 250)}
+                onChange={(e) => setNewVolume(e.target.value.trim()===''?'':Number(e.target.value))}
                 className="w-full px-3 py-2 text-xs bg-background border border-border rounded-xl focus:outline-hidden focus:border-primary"
               />
             </div>

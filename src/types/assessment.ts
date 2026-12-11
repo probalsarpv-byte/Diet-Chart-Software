@@ -24,7 +24,7 @@ import type {
 } from './r7Laboratory';
 
 // ── 1. Assessment Modes & Navigation Steps ──────────────────────────
-export type AssessmentMode = 'quick' | 'comprehensive' | 'followup';
+export type AssessmentMode = 'quick' | 'standard' | 'comprehensive' | 'followup';
 
 export type AssessmentStepId =
   | 'step_category'       // Step 1: Patient Category & Clinical Pathways

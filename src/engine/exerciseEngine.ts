@@ -26,7 +26,8 @@ export function generateExerciseProtocol(patient: PatientProfile): ExerciseProto
   const contraindications: string[] = [];
   const riskFactors: string[] = [];
 
-  const age = patient.age || 35;
+  const ageKnown=typeof patient.age==='number'&&Number.isFinite(patient.age)&&patient.age>=0&&!patient.is_age_unentered;
+  const age = ageKnown?patient.age:0;
   const isElderly = age >= 65;
   const isPediatric = age < 18;
   const conditions = patient.selected_conditions || [];
@@ -112,6 +113,10 @@ export function generateExerciseProtocol(patient: PatientProfile): ExerciseProto
       weekly_aerobic_minutes_target: 0,
       weekly_resistance_sessions_target: 0
     };
+  }
+
+  if(!ageKnown||isPediatric||populationGroup==='pediatric'||populationGroup==='adolescent'||patient.is_population_unentered||patient.feeding_status?.oral_intake_permitted===false||overallSafety==='REQUIRES_CLINICAL_REVIEW'){
+    return {items:[],overall_safety_status:'REQUIRES_CLINICAL_REVIEW',clinical_contraindications:contraindications,risk_factors_evaluated:[...riskFactors,'Age or clinical exercise clearance requires review; no automatic intensity or duration.'],cardiorespiratory_clearance_status:'requires_medical_clearance',weekly_aerobic_minutes_target:0,weekly_resistance_sessions_target:0};
   }
 
   // ── Item 1: Foundational Aerobic / Daily Walking ────────────────────
@@ -303,7 +308,7 @@ export function generateExerciseProtocol(patient: PatientProfile): ExerciseProto
     .reduce((sum, i) => Math.max(sum, i.frequency_per_week), 0);
 
   return {
-    items,
+    items:items.map(i=>i.approval_status==='approved'?{...i,approval_status:'draft' as const}:i),
     overall_safety_status: overallSafety,
     clinical_contraindications: contraindications,
     risk_factors_evaluated: riskFactors,

@@ -43,12 +43,12 @@ export function determineLifeStage(age: number | null | undefined): LifeStage {
  */
 export function buildR5PopulationProfile(patient: Partial<PatientProfile>): R5PopulationProfile {
   const rawAge = patient.age;
-  const isAgeUnentered = !validAge(rawAge);
-  const lifeStage = determineLifeStage(rawAge);
+  const isAgeUnentered = Boolean(patient.is_age_unentered)||!validAge(rawAge);
+  const lifeStage = determineLifeStage(isAgeUnentered?undefined:rawAge);
 
   const rawGender = patient.gender;
   let sex: 'male' | 'female' | 'other' | 'unentered' = 'unentered';
-  if (rawGender === 'male' || rawGender === 'female') {
+  if (!patient.is_gender_unentered && (rawGender === 'male' || rawGender === 'female')) {
     sex = rawGender;
   }
 
@@ -67,9 +67,11 @@ export function buildR5PopulationProfile(patient: Partial<PatientProfile>): R5Po
     } else if (patient.selected_conditions?.includes('pregnancy_third_trimester' as any)) {
       trimester = 3;
     }
+    // Conflicting trimester tags/recorded trimester are not a reason to guess the stage.
+    const stages=new Set<number>([...(patient.trimester&&[1,2,3].includes(patient.trimester)?[patient.trimester]:[]),...(patient.selected_conditions?.includes('pregnancy_first_trimester' as any)?[1]:[]),...(patient.selected_conditions?.includes('pregnancy_second_trimester' as any)?[2]:[]),...(patient.selected_conditions?.includes('pregnancy_third_trimester' as any)?[3]:[])]);
     pregnancy = {
       active: true,
-      trimester,
+      trimester: stages.size>1?undefined:trimester,
       is_high_risk: Boolean((patient.clinical_safety as any)?.pregnancy_high_risk)
     };
   }
@@ -95,10 +97,10 @@ export function buildR5PopulationProfile(patient: Partial<PatientProfile>): R5Po
   const selected = (patient.selected_conditions || []).map(c => c.toLowerCase());
   const allConds = [...confirmed, ...selected];
 
-  if (allConds.some(c => c.includes('cancer') || c.includes('tumor') || c.includes('chemo') || c.includes('oncology'))) {
+  if (patient.population_group === 'oncology' || patient.clinical_pathways?.includes('oncology') || allConds.some(c => c.includes('cancer') || c.includes('tumor') || c.includes('chemo') || c.includes('oncology'))) {
     clinicalContexts.push('oncology');
   }
-  if (allConds.some(c => c.includes('ckd') || c.includes('renal') || c.includes('dialysis') || c.includes('nephrotic')) || (patient.labs?.egfr && patient.labs.egfr < 60)) {
+  if (patient.population_group === 'renal' || patient.clinical_pathways?.includes('renal') || allConds.some(c => c.includes('ckd') || c.includes('renal') || c.includes('dialysis') || c.includes('nephrotic')) || (patient.labs?.egfr && patient.labs.egfr < 60)) {
     clinicalContexts.push('renal_disease');
   }
   const calculatedBmi = (positive(patient.weight_kg) && positive(patient.height_cm))

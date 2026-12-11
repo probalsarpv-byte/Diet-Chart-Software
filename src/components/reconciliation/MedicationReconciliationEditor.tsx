@@ -341,7 +341,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                 data-testid="unknown-timing-badge"
                               >
                                 <AlertTriangle className="w-3 h-3 text-amber-700" />
-                                UNKNOWN — TIMING REQUIRES REVIEW
+                                {bn ? "জানা নেই — সময় যাচাই প্রয়োজন" : "UNKNOWN — TIMING REQUIRES REVIEW"}
                               </span>
                             ) : (
                               <div className="text-[11px] text-muted-foreground flex items-center gap-1">
@@ -373,7 +373,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                   type="button"
                                   onClick={() => handleQuickVerify(rec.id)}
                                   className="p-1 rounded text-emerald-600 hover:bg-emerald-500/10 transition"
-                                  title="Verify Medication Order"
+                                  title={bn ? 'ওষুধের নির্দেশ যাচাই' : 'Verify Medication Order'}
                                   data-testid={`verify-btn-${rec.id}`}
                                 >
                                   <ShieldCheck className="h-3.5 w-3.5" />
@@ -383,7 +383,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                 type="button"
                                 onClick={() => handleStartEdit(rec)}
                                 className="p-1 rounded text-primary hover:bg-primary/10 transition"
-                                title="Edit Medication Details"
+                                title={bn ? 'ওষুধের তথ্য সম্পাদনা' : 'Edit Medication Details'}
                                 data-testid={`edit-btn-${rec.id}`}
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
@@ -400,7 +400,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                 type="button"
                                 onClick={() => handleRemoveMedication(rec.id)}
                                 className="p-1 rounded text-rose-500 hover:bg-rose-500/10 transition"
-                                title="Remove Medication"
+                                title={bn ? 'ওষুধ সরান' : 'Remove Medication'}
                                 data-testid={`delete-btn-${rec.id}`}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -430,7 +430,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                     type="text"
                                     value={editForm.prescribed_dose || ''}
                                     onChange={e => setEditForm({ ...editForm, prescribed_dose: e.target.value })}
-                                    placeholder="e.g. 500 mg, 14 units"
+                                    placeholder={bn ? 'যেমন ৫০০ মিগ্রা, ১৪ একক' : 'e.g. 500 mg, 14 units'}
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                     data-testid="edit-prescribed-dose"
                                   />
@@ -444,7 +444,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                     type="text"
                                     value={editForm.dose_unit || ''}
                                     onChange={e => setEditForm({ ...editForm, dose_unit: e.target.value })}
-                                    placeholder="mg, units, mL"
+                                    placeholder={bn ? 'মিগ্রা, একক, মিলি' : 'mg, units, mL'}
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                   />
                                 </div>
@@ -457,7 +457,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                     type="text"
                                     value={editForm.frequency || ''}
                                     onChange={e => setEditForm({ ...editForm, frequency: e.target.value })}
-                                    placeholder="e.g. Twice daily, Once daily"
+                                    placeholder={bn ? 'যেমন দিনে দুইবার বা একবার' : 'e.g. Twice daily, Once daily'}
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                     data-testid="edit-frequency"
                                   />
@@ -472,12 +472,12 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                     onChange={e => setEditForm({ ...editForm, relationship_to_meals: e.target.value as any, timing: e.target.value })}
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                   >
-                                    <option value="with_meal">With Meal (খাবারের সাথে)</option>
-                                    <option value="before_meal_empty_stomach">Before Meal / Empty Stomach (খাবারের আগে)</option>
-                                    <option value="after_meal">After Meal (খাবারের পরে)</option>
-                                    <option value="bedtime">Bedtime (শোবার সময়)</option>
-                                    <option value="independent_of_meals">Independent of Meals (খাবার নিরপেক্ষ)</option>
-                                    <option value="unknown">Unknown / Unspecified</option>
+                                    <option value="with_meal">{bn ? "খাবারের সঙ্গে" : "With Meal"}</option>
+                                    <option value="before_meal_empty_stomach">{bn ? "খাবারের আগে / খালি পেটে" : "Before Meal / Empty Stomach"}</option>
+                                    <option value="after_meal">{bn ? "খাবারের পরে" : "After Meal"}</option>
+                                    <option value="bedtime">{bn ? "ঘুমানোর সময়" : "Bedtime"}</option>
+                                    <option value="independent_of_meals">{bn ? "খাবারের সময়ের সঙ্গে সম্পর্ক নেই" : "Independent of Meals"}</option>
+                                    <option value="unknown">{bn ? "জানা নেই / নির্দিষ্ট নয়" : "Unknown / Unspecified"}</option>
                                   </select>
                                 </div>
 
@@ -496,7 +496,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                         is_timing_unknown: times.length === 0
                                       });
                                     }}
-                                    placeholder="e.g. 08:00, 20:00"
+                                    placeholder={bn ? 'যেমন ০৮:০০, ২০:০০' : 'e.g. 08:00, 20:00'}
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                     data-testid="edit-admin-times"
                                   />
@@ -512,10 +512,10 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                     data-testid="edit-verification-status"
                                   >
-                                    <option value="patient_reported">Patient Reported (রোগীর বক্তব্য)</option>
-                                    <option value="prescription_documented">Prescription Documented (প্রেসক্রিপশন প্রমাণ)</option>
-                                    <option value="clinician_verified">Clinician Verified (চিকিৎসক কর্তৃক যাচাইকৃত)</option>
-                                    <option value="unverified">Unverified (অযাচাইকৃত)</option>
+                                    <option value="patient_reported">{bn ? "রোগীর জানানো" : "Patient Reported"}</option>
+                                    <option value="prescription_documented">{bn ? "প্রেসক্রিপশন অনুযায়ী লিখিত" : "Prescription Documented"}</option>
+                                    <option value="clinician_verified">{bn ? "পেশাজীবীর যাচাইকৃত" : "Clinician Verified"}</option>
+                                    <option value="unverified">{bn ? "যাচাই করা হয়নি" : "Unverified"}</option>
                                   </select>
                                 </div>
 
@@ -528,10 +528,10 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                     onChange={e => setEditForm({ ...editForm, status: e.target.value as any })}
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                   >
-                                    <option value="active">Active (চালু)</option>
-                                    <option value="held">Temporarily Held (স্থগিত)</option>
-                                    <option value="discontinued">Discontinued (বন্ধ)</option>
-                                    <option value="draft_candidate">Draft Candidate</option>
+                                    <option value="active">{bn ? "চলমান" : "Active"}</option>
+                                    <option value="held">{bn ? "সাময়িক স্থগিত" : "Temporarily Held"}</option>
+                                    <option value="discontinued">{bn ? "বন্ধ" : "Discontinued"}</option>
+                                    <option value="draft_candidate">{bn ? "খসড়া প্রস্তাব" : "Draft Candidate"}</option>
                                   </select>
                                 </div>
 
@@ -543,7 +543,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                     type="text"
                                     value={editForm.route || 'Oral'}
                                     onChange={e => setEditForm({ ...editForm, route: e.target.value })}
-                                    placeholder="Oral, Subcutaneous"
+                                    placeholder={bn ? 'মুখে, ত্বকের নিচে' : 'Oral, Subcutaneous'}
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                   />
                                 </div>
@@ -555,7 +555,7 @@ export const MedicationReconciliationEditor: React.FC<MedicationReconciliationEd
                                   <textarea
                                     value={editForm.notes || ''}
                                     onChange={e => setEditForm({ ...editForm, notes: e.target.value })}
-                                    placeholder="Enter titration history, lab review needs, or dietary cautions..."
+                                    placeholder={bn ? 'মাত্রা পরিবর্তনের ইতিহাস, পরীক্ষার প্রয়োজন বা খাদ্যসংক্রান্ত সতর্কতা লিখুন' : 'Enter titration history, lab review needs, or dietary cautions...'}
                                     rows={2}
                                     className="w-full px-2.5 py-1.5 rounded-lg border bg-background text-foreground text-xs"
                                   />

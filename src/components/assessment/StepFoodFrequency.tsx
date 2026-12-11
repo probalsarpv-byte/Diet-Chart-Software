@@ -62,7 +62,7 @@ export const StepFoodFrequency: React.FC = () => {
   const [filterCategory, setFilterCategory] = useState<string>('all');
 
   const visibleFoods = FFQ_FOOD_DEFINITIONS.filter(f => {
-    if (mode === 'quick' && !f.isHighValueQuick && !ffqItems[f.id]?.frequency) {
+    if ((mode === 'quick' || mode === 'followup') && !f.isHighValueQuick && !ffqItems[f.id]?.frequency) {
       return false;
     }
     if (filterCategory !== 'all' && f.category !== filterCategory) {
@@ -96,7 +96,7 @@ export const StepFoodFrequency: React.FC = () => {
             {bn ? 'ধাপ ৫: ৭ দিনের খাদ্য ফ্রিকোয়েন্সি সমীক্ষা (FFQ)' : 'Step 5: Seven-Day Food Frequency Questionnaire (FFQ)'}
           </h3>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-            {mode === 'quick' ? (bn ? 'কুইক সমীক্ষা (১৪ খাদ্য)' : 'Quick FFQ (14 Foods)') : (bn ? 'বিস্তারিত সমীক্ষা (২৭ খাদ্য)' : 'Full FFQ (27 Foods)')}
+            {mode === 'quick' || mode === 'followup' ? (bn ? 'দ্রুত খাদ্য সমীক্ষা' : 'Rapid food survey') : mode === 'standard' ? (bn ? 'নিয়মিত খাদ্য সমীক্ষা' : 'Standard food survey') : (bn ? 'পূর্ণাঙ্গ খাদ্য সমীক্ষা' : 'Comprehensive food survey')}
           </span>
         </div>
         <p className="text-xs text-muted-foreground mt-0.5">
@@ -124,7 +124,7 @@ export const StepFoodFrequency: React.FC = () => {
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
           <div className="p-3 rounded-xl bg-muted/60 border">
-            <div className="text-[10px] text-muted-foreground font-semibold">Plant Diversity</div>
+            <div className="text-[10px] text-muted-foreground font-semibold">{bn ? "উদ্ভিদজাত খাবারের বৈচিত্র্য" : "Plant Diversity"}</div>
             <div className="text-base font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
               {ffqAnalysis.summary.weekly_plant_diversity_score} / 8
             </div>
@@ -134,7 +134,7 @@ export const StepFoodFrequency: React.FC = () => {
           </div>
 
           <div className="p-3 rounded-xl bg-muted/60 border">
-            <div className="text-[10px] text-muted-foreground font-semibold">Fruit & Veg Daily</div>
+            <div className="text-[10px] text-muted-foreground font-semibold">{bn ? "দৈনিক ফল ও সবজি" : "Fruit & Veg Daily"}</div>
             <div className="text-base font-bold text-foreground mt-0.5">
               ~{ffqAnalysis.summary.daily_fruit_veg_servings_est} serv/day
             </div>
@@ -144,7 +144,7 @@ export const StepFoodFrequency: React.FC = () => {
           </div>
 
           <div className="p-3 rounded-xl bg-muted/60 border">
-            <div className="text-[10px] text-muted-foreground font-semibold">Ultra-Processed Burden</div>
+            <div className="text-[10px] text-muted-foreground font-semibold">{bn ? "অতি প্রক্রিয়াজাত খাবারের পরিমাণ" : "Ultra-Processed Burden"}</div>
             <div className={`text-base font-bold mt-0.5 ${
               ffqAnalysis.summary.ultra_processed_burden === 'high' || ffqAnalysis.summary.ultra_processed_burden === 'very_high'
                 ? 'text-rose-500'
@@ -158,7 +158,7 @@ export const StepFoodFrequency: React.FC = () => {
           </div>
 
           <div className="p-3 rounded-xl bg-muted/60 border">
-            <div className="text-[10px] text-muted-foreground font-semibold">Added Sugar & Sodium</div>
+            <div className="text-[10px] text-muted-foreground font-semibold">{bn ? "যোগ করা চিনি ও সোডিয়াম" : "Added Sugar & Sodium"}</div>
             <div className={`text-base font-bold mt-0.5 ${
               ffqAnalysis.summary.sodium_risk_flag ? 'text-amber-500' : 'text-emerald-500'
             }`}>
@@ -472,10 +472,10 @@ export const StepFoodFrequency: React.FC = () => {
                 onChange={(e) => setFFQHabits({ ...ffqHabits, meal_frequency_per_day: e.target.value as any })}
                 className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
               >
-                <option value="2_meals">2 meals per day</option>
-                <option value="3_meals">3 standard meals per day</option>
-                <option value="3_meals_1_snack">3 meals + 1 light evening snack</option>
-                <option value="4_plus_meals">4+ frequent meals</option>
+                <option value="2_meals">{bn ? "দিনে দুই বেলা" : "2 meals per day"}</option>
+                <option value="3_meals">{bn ? "দিনে তিন বেলা" : "3 standard meals per day"}</option>
+                <option value="3_meals_1_snack">{bn ? "তিন বেলা ও একটি হালকা নাশতা" : "3 meals + 1 light evening snack"}</option>
+                <option value="4_plus_meals">{bn ? "চার বা তার বেশি বেলা" : "4+ frequent meals"}</option>
               </select>
             </div>
 
@@ -489,11 +489,11 @@ export const StepFoodFrequency: React.FC = () => {
                 onChange={(e) => setFFQHabits({ ...ffqHabits, typical_breakfast: e.target.value as any })}
                 className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
               >
-                <option value="heavy_rice_or_ruti">Handmade roti with dal/egg or rice</option>
-                <option value="light_tea_biscuit">Light tea and biscuits / bakery</option>
-                <option value="protein_egg">Egg / protein-centered breakfast</option>
-                <option value="skipped">Frequently skipped / eats directly at lunch</option>
-                <option value="variable">Irregular / Variable timing</option>
+                <option value="heavy_rice_or_ruti">{bn ? "রুটি, ডাল, ডিম বা ভাত" : "Handmade roti with dal/egg or rice"}</option>
+                <option value="light_tea_biscuit">{bn ? "চা ও বিস্কুট বা বেকারির খাবার" : "Light tea and biscuits / bakery"}</option>
+                <option value="protein_egg">{bn ? "ডিম বা প্রোটিনসমৃদ্ধ সকালের খাবার" : "Egg / protein-centered breakfast"}</option>
+                <option value="skipped">{bn ? "প্রায়ই বাদ যায় বা সরাসরি দুপুরের খাবার" : "Frequently skipped / eats directly at lunch"}</option>
+                <option value="variable">{bn ? "অনিয়মিত সময়" : "Irregular / Variable timing"}</option>
               </select>
             </div>
 
@@ -507,10 +507,10 @@ export const StepFoodFrequency: React.FC = () => {
                 onChange={(e) => setFFQHabits({ ...ffqHabits, dinner_timing: e.target.value as any })}
                 className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
               >
-                <option value="before_8_pm">Early: Before 8:00 PM (Optimal)</option>
-                <option value="8_to_9_pm">Standard: 8:00 - 9:00 PM</option>
-                <option value="9_to_10_pm">Late: 9:00 - 10:00 PM</option>
-                <option value="after_10_pm">Very Late: After 10:00 PM</option>
+                <option value="before_8_pm">{bn ? "রাত ৮টার আগে" : "Early: Before 8:00 PM (Optimal)"}</option>
+                <option value="8_to_9_pm">{bn ? "রাত ৮টা থেকে ৯টা" : "Standard: 8:00 - 9:00 PM"}</option>
+                <option value="9_to_10_pm">{bn ? "রাত ৯টা থেকে ১০টা" : "Late: 9:00 - 10:00 PM"}</option>
+                <option value="after_10_pm">{bn ? "রাত ১০টার পর" : "Very Late: After 10:00 PM"}</option>
               </select>
             </div>
 
@@ -524,12 +524,12 @@ export const StepFoodFrequency: React.FC = () => {
                 onChange={(e) => setFFQHabits({ ...ffqHabits, cooking_oil_primary: e.target.value as any })}
                 className="w-full px-3 py-2 text-xs rounded-xl border bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
               >
-                <option value="mustard_oil">Pure Mustard Oil (Ghani Shorisha)</option>
-                <option value="soybean_oil">Refined Commercial Soybean Oil</option>
-                <option value="palm_oil">Palm Oil / Super Palm</option>
-                <option value="rice_bran">Rice Bran Oil</option>
-                <option value="desi_ghee">Desi Cow Ghee (Pure)</option>
-                <option value="sunflower_olive">Olive Oil / Sunflower Oil</option>
+                <option value="mustard_oil">{bn ? "সরিষার তেল" : "Pure Mustard Oil (Ghani Shorisha)"}</option>
+                <option value="soybean_oil">{bn ? "পরিশোধিত সয়াবিন তেল" : "Refined Commercial Soybean Oil"}</option>
+                <option value="palm_oil">{bn ? "পাম তেল" : "Palm Oil / Super Palm"}</option>
+                <option value="rice_bran">{bn ? "চালের কুঁড়ার তেল" : "Rice Bran Oil"}</option>
+                <option value="desi_ghee">{bn ? "গরুর ঘি" : "Desi Cow Ghee (Pure)"}</option>
+                <option value="sunflower_olive">{bn ? "জলপাই বা সূর্যমুখীর তেল" : "Olive Oil / Sunflower Oil"}</option>
               </select>
             </div>
 

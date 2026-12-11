@@ -166,7 +166,7 @@ function detectRedFlags(observations: ClinicalObservation[], patient: PatientPro
     });
   }
 
-  if (patient.population_group === 'oncology' || patient.population_group === 'malnutrition_risk' || (patient.weight_kg && patient.weight_kg < 45)) {
+  if (patient.population_group === 'oncology' || patient.population_group === 'malnutrition_risk') {
     flags.push({
       id: 'rf_oncology_malnutrition',
       title_en: 'Severe Nutritional Vulnerability / Malnutrition Risk',
@@ -180,6 +180,9 @@ function detectRedFlags(observations: ClinicalObservation[], patient: PatientPro
     });
   }
 
+  // FN07: absolute weight alone is not malnutrition. Review measured growth, weight trend, intake, disease and muscle status.
+  const adultBmiReview=!patient.is_age_unentered&&!patient.is_population_unentered&&Number.isFinite(patient.age)&&patient.age>=18&&!isPregnant(patient)&&['adult_standard','geriatric'].includes(patient.population_group)&&Number.isFinite(patient.weight_kg)&&patient.weight_kg>0&&Number.isFinite(patient.height_cm)&&patient.height_cm>0&&patient.weight_kg/Math.pow(patient.height_cm/100,2)<18.5;
+  if(adultBmiReview&&!flags.some(f=>f.id==='rf_oncology_malnutrition'))flags.push({id:'rf_low_bmi_review',title_en:'Adult low BMI — nutritional assessment required',title_bn:'প্রাপ্তবয়স্কের কম BMI — পুষ্টি মূল্যায়ন প্রয়োজন',triggeringObservationIds:[],urgency:'urgent',recommendedAction_en:'Review weight trajectory, actual intake, muscle mass, illness and measurement reliability before restrictive nutrition; low BMI alone is not a diagnosis.',recommendedAction_bn:'খাদ্য গ্রহণ, ওজনের পরিবর্তন, পেশি ও রোগের ইতিহাস যাচাই করুন; শুধু BMI দিয়ে রোগ নির্ণয় নয়।',blocksAutoIntervention:true,requiresClinicianReview:true});
   if (isPregnant(patient)) {
     const weightLossInterventionObs = observations.filter(o =>
       o.tags?.includes('weight_loss_intervention')
@@ -429,7 +432,8 @@ function buildPriorities(hypotheses: ClinicalHypothesis[], redFlags: ClinicalRed
   });
 
   hypotheses
-    .filter(h => h.evidenceSupportLevel === 'sufficient')
+    .filter(h => h.evidenceSupportLevel === 'sufficient' && !h.contradictoryObservationIds.length &&
+      (h.clinicianDecision === 'pending' || h.clinicianDecision === 'accepted'))
     .forEach(h => {
       priorities.push({
         id: `pri_${rank}`,
@@ -445,7 +449,7 @@ function buildPriorities(hypotheses: ClinicalHypothesis[], redFlags: ClinicalRed
       });
     });
 
-  const investigationsNeeded = [...new Set(hypotheses.flatMap(h => h.requiredInvestigations))];
+  const investigationsNeeded = [...new Set(hypotheses.filter(h => h.clinicianDecision !== 'rejected').flatMap(h => h.requiredInvestigations))];
   if (investigationsNeeded.length > 0) {
     priorities.push({
       id: `pri_${rank}`,
@@ -511,7 +515,8 @@ function buildInterventionGoals(
   }
 
   return hypotheses
-    .filter(h => ['some','sufficient'].includes(h.evidenceSupportLevel) && !h.contradictoryObservationIds.length && h.clinicianDecision!=='rejected')
+    .filter(h => ['some','sufficient'].includes(h.evidenceSupportLevel) && !h.contradictoryObservationIds.length &&
+      (h.clinicianDecision === 'pending' || h.clinicianDecision === 'accepted'))
     .slice(0, 5)
     .map(h => ({
       id: `ig_${h.id}`,
@@ -652,20 +657,25 @@ export function runP2Analysis(
   const domainFindings = computeFunctionalMatrix(observations);
   const redFlags = detectRedFlags(observations, patient);
   const hypotheses = generateRuleHypotheses(observations, CLINICAL_RULES, {...patient,current_visit_id:visitId});
-  const priorities = buildPriorities(hypotheses, redFlags);
-  const timelineEvents = buildTimeline(observations, patient, hypotheses, rawAnswers);
-  let interventionGoals = buildInterventionGoals(hypotheses, patient, redFlags);
   const missingData = identifyMissingData(observations, hypotheses);
 
+  // FN-01: match a single valid, evidence-bound decision. Ambiguous records
+  // must not restore an accepted/rejected decision or unlock a draft.
   const finalHypotheses = hypotheses.map(h => {
-    const prior = approvals.find(a => a.targetId === h.id && a.targetType === 'hypothesis');
-    if (prior && prior.evidenceSnapshot===hypothesisEvidenceSnapshot(h,observations)) {
+    const matching = approvals.filter(a => a.targetId === h.id && a.targetType === 'hypothesis');
+    const prior = matching.length === 1 ? matching[0] : undefined;
+    if (prior && ['accepted','rejected','uncertain','more_info_needed','pending'].includes(prior.decision) &&
+        prior.evidenceSnapshot === hypothesisEvidenceSnapshot(h, observations)) {
       return { ...h, clinicianDecision: prior.decision as 'accepted' | 'rejected' | 'uncertain' | 'more_info_needed' | 'pending' };
     }
     return h;
   });
 
-  interventionGoals = buildInterventionGoals(finalHypotheses, patient, redFlags);
+  // Resolve decisions BEFORE producing downstream nutrition priorities/goals.
+  // Keep hypotheses and missing evidence visible for review; no new authority.
+  const priorities = buildPriorities(finalHypotheses, redFlags);
+  const timelineEvents = buildTimeline(observations, patient, finalHypotheses, rawAnswers);
+  const interventionGoals = buildInterventionGoals(finalHypotheses, patient, redFlags);
 
   // Execute Phase P2 Enhanced Analytics with full structured assessment support
   const labRecommendations = generateLabRecommendations(patient, observations, finalHypotheses);
@@ -674,7 +684,8 @@ export function runP2Analysis(
   const dietaryPatternAnalysis = analyzeDietaryPattern(patient, observations, rawAnswers, assessment?.dietary_frequency);
   const metabolicHealthAnalysis = analyzeMetabolicHealth(patient, observations, rawAnswers, iciLabSummary);
   const gutHealthAnalysis = analyzeGutHealth(patient, observations, rawAnswers);
-  const iciClinicalLinks = buildICIClinicalLinks({patient,visitId,observations,answers:rawAnswers,labSummary:iciLabSummary,dietaryPattern:dietaryPatternAnalysis,protocol:('protocol' in inputOrPatient ? (inputOrPatient as P2EngineInput).protocol : undefined)});
+  const iciResponseReview=buildICIResponseReview(('longitudinalRecord' in inputOrPatient?(inputOrPatient as P2EngineInput).longitudinalRecord:undefined),patient.id,visitId,responseCutoff(patient.visit_date,('longitudinalAsOf' in inputOrPatient?(inputOrPatient as P2EngineInput).longitudinalAsOf:undefined)));
+  const iciClinicalLinks = buildICIClinicalLinks({patient,visitId,observations,answers:rawAnswers,labSummary:iciLabSummary,dietaryPattern:dietaryPatternAnalysis,response:iciResponseReview,protocol:('protocol' in inputOrPatient ? (inputOrPatient as P2EngineInput).protocol : undefined)});
   const iciLabSourceMap=new Map(Object.values(iciLabSummary.observations).map(o=>[o.observation_id,o.canonical_marker_id] as const));
   for(const link of iciClinicalLinks){
     const ids=linkReviewSources(observations,link.uniqueSourceIds,iciLabSourceMap);
@@ -716,7 +727,7 @@ export function runP2Analysis(
     visitId,
   });
 
-  const iciResponseReview=buildICIResponseReview(('longitudinalRecord' in inputOrPatient?(inputOrPatient as P2EngineInput).longitudinalRecord:undefined),patient.id,visitId,responseCutoff(patient.visit_date,('longitudinalAsOf' in inputOrPatient?(inputOrPatient as P2EngineInput).longitudinalAsOf:undefined)));
+  // FN04: longitudinal review was constructed before clinical linkage.
   const p3PlanningContext = constructP3PlanningContext({
     iciResponseReview,
     patient,

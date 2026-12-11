@@ -393,7 +393,30 @@ export function checkAdvancedSupplementOverlaps(
  * Generates initial candidate supplements based on patient profile and DNI depletions.
  * All items start with approval_status: 'draft_candidate' (NEVER auto-approved).
  */
-export function generateCandidateSupplements(patient: PatientProfile): SupplementProtocolItem[] {
+import {currentDraftReview,fn06VerifiedNutrientReview,type ICIDraftReview} from './p2/iciPrescriptionReview';
+import type { WeeklyDietPlan as FN06WeeklyPlan } from '../types';
+import { aggregateMealItemsNutrients } from './r8/foodFoundation';
+/** FN06 extension: quantify *planned* food exposure for selected nutrient review candidates.
+ * No calculation of dose from a lab concentration; no DRI substitution for an individualized target.
+ */
+export function fn06PlannedNutrientReview(patient:PatientProfile,plan:FN06WeeklyPlan|undefined|null,items:SupplementProtocolItem[]):void{
+ const markerNutrients:Record<string,string>={vitamin_b12:'vitamin_b12',magnesium:'magnesium',ferritin:'iron',folate:'folate',vitamin_d3:'vitamin_d',zinc:'zinc'};
+ const scope=!!plan&&!!patient.current_visit_id&&plan.patient_id===patient.id&&plan.visit_id===patient.current_visit_id&&plan.overall_safety_status!=='HARD_STOP'&&(!plan.delivery_mode||plan.delivery_mode==='structured')&&Array.isArray(plan.days)&&plan.days.length===7&&new Set(plan.days.map(d=>d.day_number)).size===7&&plan.days.every(d=>Number.isInteger(d.day_number)&&d.day_number>=1&&d.day_number<=7&&d.meals?.some(m=>m.items?.length));
+ const candidates=items.filter(i=>i.approval_status==='draft_candidate'&&!i.is_current_baseline_intake);
+ for(const i of candidates)i.monitoring_parameters=i.monitoring_parameters.filter(n=>!n.startsWith('Planned food ')&&!n.startsWith('No current comparable seven-day structured food plan:')); 
+ if(!scope||!plan){for(const i of candidates)i.monitoring_parameters=[...new Set([...i.monitoring_parameters,'No current comparable seven-day structured food plan: dietary exposure remains unknown.'])];return;}
+ const markers=[...new Set(candidates.flatMap(i=>i.linked_lab_marker_ids||[]).filter(id=>!!markerNutrients[id]))];
+ if(!markers.length)return;
+ const ids=[...new Set(markers.map(id=>markerNutrients[id]))];
+ const days=plan.days.slice().sort((a,b)=>a.day_number-b.day_number).map(d=>aggregateMealItemsNutrients(d.meals.flatMap(m=>m.items),ids));
+ for(const i of candidates){for(const marker of i.linked_lab_marker_ids||[]){const nid=markerNutrients[marker];if(!nid)continue;const sums=days.map(d=>d[nid]);
+ const reliable=sums.every(s=>s&&Number.isFinite(s.known_total)&&s.known_total>=0&&typeof s.unit==='string'&&s.unit.trim()!==''&&s.unit===sums[0]?.unit&&!s.is_incomplete&&!s.estimated_food_ids?.length&&s.total_foods_count>0);
+ const note=reliable?`Planned food ${nid}: ${sums.map(s=>s.known_total).join(' / ')} ${sums[0].unit} by day (plan ${plan.plan_id}, version ${plan.version}). Not measured actual intake or a supplement dose.`:`Planned food ${nid}: incomplete or estimated composition; no verified dietary gap or dose can be calculated.`;
+ i.monitoring_parameters=[...new Set([...i.monitoring_parameters,note])];}
+ }
+}
+
+export function generateCandidateSupplements(patient: PatientProfile, iciContext?:ICIDraftReview): SupplementProtocolItem[] {
   const items: SupplementProtocolItem[] = [];
   const unifiedMeds = resolveUnifiedPatientMedications(patient);
   const activeMeds = Array.from(
@@ -455,6 +478,11 @@ export function generateCandidateSupplements(patient: PatientProfile): Supplemen
     items.push(provisionalItem);
   };
 
+  const review=currentDraftReview(iciContext,patient.id,patient.current_visit_id);
+  if((iciContext&&!review)||review?.blocked||patient.feeding_status?.oral_intake_permitted===false||patient.is_age_unentered||!Number.isFinite(patient.age)||patient.age<2)return [];
+  const signals=fn06VerifiedNutrientReview(review);
+  const low=(id:string)=>signals.includes(`lab:${id}:low`);
+
   // 1. DNI Depletion Candidates (qualified, never blanket deficiency diagnosis)
   if (activeMeds.some(m => m.includes('metformin'))) {
     const metforminHighOrMissingLab =
@@ -505,69 +533,37 @@ export function generateCandidateSupplements(patient: PatientProfile): Supplemen
   if (activeMeds.some(m => m.includes('methotrexate'))) {
     addFromCatalog(
       'supp_active_folate_bcomplex',
-      'Methotrexate dihydrofolate reductase inhibition rescue (Administer on non-MTX days)',
-      'মেথোট্রেক্সেট ওষুধের অ্যান্টি-ফোলেট পার্শ্বপ্রতিক্রিয়া প্রতিরোধ (ওষুধের নির্দিষ্ট দিন বাদ দিয়ে)',
+      'Methotrexate-associated folate review; reconcile existing prescriber folate instructions',
+      'মেথোট্রেক্সেটের সঙ্গে বর্তমান ফোলেট নির্দেশনা যাচাই করুন',
       'dni_auto_candidate',
       '08:00',
       'with_breakfast'
     );
   }
 
-  // 2. Condition-Targeted Candidates
-  if (conditions.includes('gut_dysbiosis') || patient.gut_profile?.acid_reflux_hypoacidity) {
-    addFromCatalog(
-      'supp_probiotic_boulardii',
-      'Intestinal barrier integrity & mucosal microbiota restoration',
-      'অন্ত্রের উপকারী ব্যাকটেরিয়া বৃদ্ধি ও পরিপাকতন্ত্রের সুরক্ষা',
-      'condition_targeted',
-      '10:30',
-      'between_meals'
-    );
+  // FN06: replace blanket condition-to-product rules with scoped nutrient review candidates.
+  // A candidate is a question for the nutritionist, never a dose, product recommendation or treatment order.
+  const generic=(marker:string,name:string,bn:string,reason:string)=>{
+    if(!low(marker))return;
+    const existing=items.find(i=>i.linked_lab_marker_ids?.includes(marker)||(marker==='vitamin_b12'&&i.catalog_id==='supp_methyl_b12')||(marker==='magnesium'&&i.catalog_id==='supp_magnesium_glycinate'));
+    if(existing){existing.linked_lab_marker_ids=[marker];existing.clinician_rationale=[existing.clinician_rationale,reason].filter(Boolean).join(' ');return;}
+    items.push({id:`fn06-review-${marker}`,generic_nutrient:name,chemical_form:'Requires review',brand_verification_status:'generic_prescription_only',indication_en:reason,indication_bn:bn,evidence_category:'expert_consensus',total_compound_dose:'UNKNOWN',frequency:'unknown',administration_time:'UNKNOWN',relationship_to_food:'unknown',is_dose_unknown:true,is_frequency_unknown:true,is_timing_unknown:true,monitoring_parameters:['Review actual intake, laboratory context, current products and contraindications'],contraindications:[],known_interactions:[],linked_lab_marker_ids:[marker],clinician_rationale:'Direct verified low-marker review; differential, dietary gap, total exposure and authorization still required.',approval_status:'draft_candidate',source:'condition_targeted'});
+  };
+  generic('vitamin_b12','Vitamin B12 review','বি১২-এর খাদ্য, শোষণ ও বর্তমান চিকিৎসা যাচাই','Review low B12 in context of intake, absorption, medication and MMA if indicated; no automatic dose.');
+  generic('magnesium','Magnesium review','ম্যাগনেসিয়াম, কিডনি ও ওষুধ যাচাই','Review low magnesium, renal function, medication and actual intake; no automatic dose.');
+  generic('ferritin','Iron status review','আয়রন, রক্তক্ষয় ও প্রদাহের কারণ যাচাই','Review low ferritin, CBC, TSAT, inflammation and blood loss; reconcile hemoglobinopathy and existing iron exposure before selection.');
+  generic('folate','Folate status review','ফোলেট ও বি১২ একসঙ্গে যাচাই','Review low folate and B12 status before any folate product or dose.');
+  generic('vitamin_d3','Vitamin D review','ভিটামিন ডি, ক্যালসিয়াম ও কিডনি যাচাই','Review measured vitamin D, calcium, renal context and total exposure; no automatic combined K2 product.');
+  generic('zinc','Zinc status review','জিংক, কপার ও খাদ্য গ্রহণ যাচাই','Review low zinc with sampling context, inflammation, intake and copper status.');
+  // DNI candidates retain identity and monitoring purpose, but never inherit catalogue dose/brand/schedule.
+  for(const item of items){
+    item.brand_name=undefined;item.brand_verification_status='generic_prescription_only';item.brand_verification_metadata=undefined;
+    item.evidence_category='expert_consensus';
+    item.total_compound_dose='UNKNOWN';item.elemental_dose_numeric=undefined;item.elemental_dose_unit=undefined;item.prescribed_units_per_dose=undefined;item.product_strength_text=undefined;item.duration_weeks=undefined;
+    item.frequency='unknown';item.administration_time='UNKNOWN';item.relationship_to_food='unknown';item.is_dose_unknown=true;item.is_frequency_unknown=true;item.is_timing_unknown=true;
+    item.ingredients=item.ingredients?.map(i=>({...i,elemental_amount_per_unit:undefined,prescribed_units_per_dose:undefined}));
+    item.monitoring_parameters=[...new Set([...item.monitoring_parameters,'Verify actual intake and total daily food + supplement exposure against individualized authorized targets; absence of a target is unknown, not a gap.'])];
+    item.clinician_rationale=[item.clinician_rationale,'Review candidate only; verify actual dietary intake, indication, current supplements, interactions and clinician-authorized form/dose/timing.'].filter(Boolean).join(' ');
   }
-
-  if (conditions.includes('fatty_liver') || (patient.labs?.tg_hdl_ratio && patient.labs.tg_hdl_ratio > 1.5)) {
-    addFromCatalog(
-      'supp_omega3',
-      'Hepatic lipid export and high-potency EPA/DHA triglyceride regulation',
-      'লিভারের চর্বি কমানো এবং ওমেগা-৩ ট্রাইগ্লিসারাইড নিয়ন্ত্রণ',
-      'condition_targeted',
-      '13:30',
-      'with_fatty_meal'
-    );
-  }
-
-  if (conditions.includes('t2d_ir') || conditions.includes('pcos')) {
-    addFromCatalog(
-      'supp_berberine_inversion',
-      'Cellular AMPK activation & postprandial glucose disposal support',
-      'ইনসুলিন সংবেদনশীলতা বৃদ্ধি ও রক্তে গ্লুকোজের আকস্মিক বৃদ্ধি রোধ',
-      'condition_targeted',
-      '13:15',
-      'with_lunch'
-    );
-  }
-
-  if (conditions.includes('hpa_axis_burnout')) {
-    addFromCatalog(
-      'supp_ashwagandha_ksm66',
-      'HPA-axis adaptogenic modulation & evening cortisol reduction',
-      'অ্যাড্রেনাল ক্লান্তি দূরীকরণ এবং কর্টিসল হরমোন নিয়ন্ত্রণ',
-      'condition_targeted',
-      '21:30',
-      'before_bed'
-    );
-  }
-
-  if (conditions.includes('insomnia_circadian_disruption')) {
-    addFromCatalog(
-      'supp_l_theanine',
-      'Alpha brainwave modulation & nocturnal sleep latency reduction',
-      'মস্তিষ্ক শান্ত রাখা এবং দ্রুত ঘুম আসতে সহায়তা করা',
-      'condition_targeted',
-      '21:30',
-      'before_bed'
-    );
-  }
-
   return items;
 }

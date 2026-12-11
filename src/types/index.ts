@@ -885,6 +885,8 @@ export interface WeeklyDietPlan {
   delivery_mode?: 'structured' | 'flexible' | 'hybrid';
   workspace_id?: string;
   intended_start_date?: string;
+  /** FN-02: soft weekly food rotation preference, not a therapeutic rule. */
+  food_variety_mode?: 'simple'|'balanced'|'maximum';
   target_completeness_status?: 'complete' | 'incomplete_requires_reconciliation';
   target_provenance?: 'clinician_approved' | 'prescriber_documented' | 'evidence_based_estimate' | 'unconfirmed_candidate' | 'missing_required_info';
   missing_target_fields?: string[];

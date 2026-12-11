@@ -4,6 +4,7 @@ import React from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import { useAssessment } from '@/context/AssessmentContext';
 import { ASSESSMENT_STEPS, AssessmentStepId } from '@/types/assessment';
+import { HOSPITAL_MODE_LABELS } from '@/engine/questionEngine';
 import {
   CheckCircle2,
   AlertCircle,
@@ -36,11 +37,11 @@ export const AssessmentLeftSidebar: React.FC = () => {
             {bn ? 'অ্যাসেসমেন্ট মোড' : 'Assessment Mode'}
           </span>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-            {mode === 'quick' ? (bn ? 'কুইক' : 'Quick') : (bn ? 'বিস্তারিত' : 'Full')}
+            {HOSPITAL_MODE_LABELS[mode][bn ? 'bn' : 'en']}
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 p-1 bg-secondary rounded-xl">
+        <div className="grid grid-cols-1 gap-1.5 p-1 bg-secondary rounded-xl">
           <button
             type="button"
             onClick={() => setMode('quick')}
@@ -52,9 +53,14 @@ export const AssessmentLeftSidebar: React.FC = () => {
             }`}
           >
             <Zap className="h-3.5 w-3.5 text-amber-500" />
-            <span>{bn ? 'কুইক মোড' : 'Quick Mode'}</span>
+            <span>{bn ? 'দ্রুত মূল্যায়ন' : 'Rapid assessment'}</span>
           </button>
 
+          <button type="button" onClick={() => setMode('standard')} aria-pressed={mode === 'standard'}
+            className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${mode === 'standard' ? 'bg-card text-foreground shadow-subtle font-bold' : 'text-muted-foreground hover:text-foreground'}`}>
+            <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+            <span>{bn ? 'নিয়মিত মূল্যায়ন' : 'Standard assessment'}</span>
+          </button>
           <button
             type="button"
             onClick={() => setMode('comprehensive')}
@@ -66,14 +72,16 @@ export const AssessmentLeftSidebar: React.FC = () => {
             }`}
           >
             <BookOpen className="h-3.5 w-3.5 text-primary" />
-            <span>{bn ? 'বিস্তারিত' : 'Full Mode'}</span>
+            <span>{bn ? 'পূর্ণাঙ্গ মূল্যায়ন' : 'Comprehensive assessment'}</span>
           </button>
         </div>
 
         <p className="text-[11px] text-muted-foreground leading-relaxed">
-          {mode === 'quick'
-            ? (bn ? 'হাসপাতাল ব্যস্ত সময়ের জন্য ২৫-৩৫টি উচ্চ-প্রভাবশালী স্ক্রিনিং প্রশ্ন।' : 'Focused 25-35 high-yield screening questions for fast consultations.')
-            : (bn ? 'সম্পূর্ণ ও গভীর ফাংশনাল নিউট্রিশন পর্যালোচনা (সমস্ত মডিউল অন্তর্ভুক্ত)।' : 'In-depth functional nutrition evaluation across all clinical domains.')}
+          {mode === 'quick' || mode === 'followup'
+            ? (bn ? 'দ্রুত সাক্ষাৎ: গুরুত্বপূর্ণ প্রশ্ন ও প্রযোজ্য রোগভিত্তিক মূল্যায়ন।' : 'Focused screening plus applicable specialty questions.')
+            : mode === 'standard'
+              ? (bn ? 'নিয়মিত সাক্ষাৎ: গুরুত্বপূর্ণ ও সাধারণ পুষ্টি প্রশ্ন, প্রয়োজনমতো অতিরিক্ত প্রশ্ন।' : 'Routine consultation: screening and common nutrition questions, with adaptive follow-up.')
+              : (bn ? 'সব প্রযোজ্য প্রশ্নসহ গভীর পুষ্টি মূল্যায়ন।' : 'All applicable questions for an in-depth assessment.')}
         </p>
       </div>
 
@@ -81,7 +89,7 @@ export const AssessmentLeftSidebar: React.FC = () => {
       <div className="bg-card border border-border rounded-2xl p-3.5 shadow-subtle space-y-3">
         <div className="flex items-center justify-between text-xs">
           <span className="font-semibold text-foreground">
-            {bn ? 'সামগ্রিক অগ্রগতি' : 'Overall Progress'}
+            {bn ? 'দৃশ্যমান পুষ্টি প্রশ্নের অগ্রগতি' : 'Visible functional question progress'}
           </span>
           <span className="font-bold text-primary tabular-numbers">{completionPercentage}%</span>
         </div>

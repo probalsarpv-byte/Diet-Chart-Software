@@ -3,6 +3,8 @@
 import React from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import { useAssessment } from '@/context/AssessmentContext';
+import { hospitalValueLabel, canonicalHospitalPathway } from '@/engine/questionEngine';
+import { CLINICAL_PATHWAYS_REGISTRY } from '@/engine/r5PathwayRegistry';
 import {
   User,
   Heart,
@@ -33,9 +35,9 @@ export const AssessmentRightSnapshot: React.FC = () => {
             <User className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="font-bold text-sm text-foreground truncate">{patient.name || 'Anonymous Patient'}</h3>
+            <h3 className="font-bold text-sm text-foreground truncate">{patient.name || (bn?'নামহীন রোগী':'Anonymous patient')}</h3>
             <p className="text-xs text-muted-foreground tabular-numbers">
-              {patient.age}y • {patient.gender === 'female' ? (bn ? 'নারী' : 'Female') : (bn ? 'পুরুষ' : 'Male')} • {patient.phone}
+              {patient.is_age_unentered ? (bn?'বয়স জানা নেই':'Age unknown') : `${patient.age} ${bn?'বছর':'years'}`} • {patient.gender === 'female' ? (bn ? 'নারী' : 'Female') : patient.gender === 'male' ? (bn ? 'পুরুষ' : 'Male') : (bn?'লিঙ্গ জানা নেই':'Sex unknown')} • {patient.phone}
             </p>
           </div>
         </div>
@@ -43,11 +45,11 @@ export const AssessmentRightSnapshot: React.FC = () => {
         {/* Category & Pathways */}
         <div className="flex flex-wrap gap-1.5 pt-1">
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-            {patient.population_group}
+            {hospitalValueLabel(patient.is_population_unentered ? undefined : patient.population_group,language)}
           </span>
           {patient.clinical_pathways?.map((p) => (
             <span key={p} className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-secondary text-foreground border border-border">
-              {p.replace('_', ' ')}
+              {CLINICAL_PATHWAYS_REGISTRY.find(x=>x.id===canonicalHospitalPathway(p))?.[bn?'title_bn':'title_en'] || hospitalValueLabel(p,language)}
             </span>
           ))}
         </div>
@@ -61,7 +63,7 @@ export const AssessmentRightSnapshot: React.FC = () => {
             {bn ? 'শারীরিক পরিমাপ' : 'Anthropometrics'}
           </span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-secondary text-muted-foreground font-mono">
-            BMR: {bmr} kcal
+            {bn?'মৌলিক বিপাক:':'BMR:'} {bmr} {bn?'কিলোক্যালরি':'kcal'}
           </span>
         </div>
 
@@ -100,13 +102,13 @@ export const AssessmentRightSnapshot: React.FC = () => {
             {bn ? 'আয়ুর্বেদিক প্রোফাইল' : 'Ayurvedic Profile'}
           </span>
           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-            {prakritiResult.primary_constitution.replace('_', '-')}
+            {hospitalValueLabel(prakritiResult.primary_constitution,language)}
           </span>
         </div>
 
         <div className="space-y-1.5 pt-1">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Vata / Pitta / Kapha</span>
+            <span className="text-muted-foreground">{bn ? "বাত / পিত্ত / কফ" : "Vata / Pitta / Kapha"}</span>
             <span className="font-semibold text-foreground tabular-numbers">
               {prakritiResult.vata_score}% / {prakritiResult.pitta_score}% / {prakritiResult.kapha_score}%
             </span>
@@ -120,7 +122,7 @@ export const AssessmentRightSnapshot: React.FC = () => {
 
           <div className="flex items-center justify-between text-[11px] pt-1">
             <span className="text-muted-foreground">{bn ? 'পরিপাক অগ্নি:' : 'Digestive Agni:'}</span>
-            <span className="font-bold text-primary">{agniResult.type}</span>
+            <span className="font-bold text-primary">{bn ? agniResult.name_bn : agniResult.name_en}</span>
           </div>
         </div>
       </div>

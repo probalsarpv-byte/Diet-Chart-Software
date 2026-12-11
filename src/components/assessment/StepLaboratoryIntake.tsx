@@ -1,5 +1,6 @@
 'use client';
 
+import { hospitalValueLabel } from '@/engine/questionEngine';
 import React, { useMemo, useState } from 'react';
 import { usePractice } from '@/context/PracticeContext';
 import { useAssessment } from '@/context/AssessmentContext';
@@ -296,7 +297,7 @@ export const StepLaboratoryIntake: React.FC = () => {
             {r7Summary.critical_findings.map(cf => (
               <div key={cf.finding_id} className="text-[11px] text-rose-900 dark:text-rose-200 bg-background/60 p-2 rounded-lg border border-rose-500/20">
                 <strong className="mr-1.5">{bn ? cf.marker_label_bn : cf.marker_label_en}: {cf.value_display}</strong>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 mr-1.5">{cf.verification_status}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 mr-1.5">{hospitalValueLabel(cf.verification_status,language)}</span>
                 <span>{bn ? cf.action_required_bn : cf.action_required_en}</span>
               </div>
             ))}
@@ -439,12 +440,12 @@ export const StepLaboratoryIntake: React.FC = () => {
                             : 'bg-secondary text-muted-foreground'
                         }`}
                       >
-                        {refStatus?.replace(/_/g, ' ')}
+                        {hospitalValueLabel(refStatus,language)}
                       </span>
                     )}
                     {marker.verification_status && isTested && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded border border-border text-muted-foreground">
-                        {marker.verification_status.replace(/_/g, ' ')}
+                        {hospitalValueLabel(marker.verification_status,language)}
                       </span>
                     )}
                   </div>
@@ -453,7 +454,7 @@ export const StepLaboratoryIntake: React.FC = () => {
                 {/* Availability & Controls */}
                 <div className="flex flex-wrap items-center gap-2">
                   <select
-                    aria-label="Result availability"
+                    aria-label={bn ? 'ফলাফল পাওয়া গেছে কি না' : 'Result availability'}
                     value={marker.status}
                     onChange={e =>
                       upsertLabEntry(marker, {
@@ -481,7 +482,7 @@ export const StepLaboratoryIntake: React.FC = () => {
                         className="w-24 px-2.5 py-1.5 rounded-lg border border-primary/40 bg-background text-xs font-bold font-mono text-foreground"
                       />
 
-                      {!def?.interpretation_eligible ? (<input aria-label="Reported unit" type="text" value={marker.unit} placeholder="Report unit" onChange={e=>upsertLabEntry(marker,{unit:e.target.value})} className="w-28 p-2 rounded border border-border bg-background text-xs"/>) : supportedUnits.length > 1 ? (
+                      {!def?.interpretation_eligible ? (<input aria-label={bn ? 'রিপোর্টের একক' : 'Reported unit'} type="text" value={marker.unit} placeholder={bn ? 'রিপোর্টের একক' : 'Report unit'} onChange={e=>upsertLabEntry(marker,{unit:e.target.value})} className="w-28 p-2 rounded border border-border bg-background text-xs"/>) : supportedUnits.length > 1 ? (
                         <select
                           aria-label="Unit"
                           value={marker.unit}
@@ -505,7 +506,7 @@ export const StepLaboratoryIntake: React.FC = () => {
                       />
 
                       <select
-                        aria-label="Verification status"
+                        aria-label={bn ? 'যাচাইয়ের অবস্থা' : 'Verification status'}
                         value={marker.verification_status || 'unverified'}
                         onChange={e =>
                           upsertLabEntry(marker, {
@@ -514,25 +515,25 @@ export const StepLaboratoryIntake: React.FC = () => {
                         }
                         className="px-2 py-1.5 rounded-lg border border-border bg-background text-[11px]"
                       >
-                        <option value="unverified">Unverified</option>
-                        <option value="patient_reported">Patient Reported</option>
-                        <option value="lab_document_reviewed">Lab Report Reviewed</option>
-                        <option value="clinician_verified">Clinician Verified</option>
-                        <option value="imported_unreconciled">Imported (Unreconciled)</option>
+                        <option value="unverified">{bn ? "যাচাই করা হয়নি" : "Unverified"}</option>
+                        <option value="patient_reported">{bn ? "রোগীর জানানো" : "Patient Reported"}</option>
+                        <option value="lab_document_reviewed">{bn ? "ল্যাব রিপোর্ট পর্যালোচিত" : "Lab Report Reviewed"}</option>
+                        <option value="clinician_verified">{bn ? "পেশাজীবীর যাচাইকৃত" : "Clinician Verified"}</option>
+                        <option value="imported_unreconciled">{bn ? "আমদানিকৃত (যাচাই বাকি)" : "Imported (Unreconciled)"}</option>
                       </select>
 
                       <select
-                        aria-label="Source type"
+                        aria-label={bn ? 'তথ্যের উৎস' : 'Source type'}
                         value={marker.source_type || 'manual_clinician_entry'}
                         onChange={e =>
                           upsertLabEntry(marker, { source_type: e.target.value as LabSourceType })
                         }
                         className="px-2 py-1.5 rounded-lg border border-border bg-background text-[11px]"
                       >
-                        <option value="manual_clinician_entry">Clinician Entry</option>
-                        <option value="lab_report_upload">Lab Sheet</option>
-                        <option value="patient_intake">Patient Intake</option>
-                        <option value="imported_external">External Import</option>
+                        <option value="manual_clinician_entry">{bn ? "পেশাজীবীর লিখিত তথ্য" : "Clinician Entry"}</option>
+                        <option value="lab_report_upload">{bn ? "ল্যাব রিপোর্ট" : "Lab Sheet"}</option>
+                        <option value="patient_intake">{bn ? "রোগীর দেওয়া তথ্য" : "Patient Intake"}</option>
+                        <option value="imported_external">{bn ? "বাহ্যিক উৎস থেকে আমদানি" : "External Import"}</option>
                       </select>
                     </>
                   )}
@@ -584,7 +585,7 @@ export const StepLaboratoryIntake: React.FC = () => {
                       marker.unit !== ev.observation.canonical_unit &&
                       ev.observation.normalized_value !== undefined && (
                         <span className="ml-auto font-mono text-[11px] px-2 py-0.5 rounded bg-primary/10 text-primary">
-                          Canonical: {ev.observation.display_normalized_value} {ev.observation.canonical_unit}
+                          {bn?'মানসম্মত এককে:':'Normalized:'} {ev.observation.display_normalized_value} {ev.observation.canonical_unit}
                         </span>
                       )}
                   </div>
@@ -593,7 +594,7 @@ export const StepLaboratoryIntake: React.FC = () => {
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                       <div className="p-2 rounded-lg bg-secondary/40 border border-border">
                         <div className="text-[10px] font-bold uppercase text-muted-foreground">
-                          Layer 1 · Standard Reference ({ev.layer1_reference_interval.provenance})
+                          {bn?'স্তর ১ · পরীক্ষার তুলনামূলক সীমা':'Layer 1 · Standard reference'} ({hospitalValueLabel(ev.layer1_reference_interval.provenance,language)})
                         </div>
                         <div className="font-mono font-semibold text-foreground mt-0.5">
                           {ev.layer1_reference_interval.display}
@@ -603,7 +604,7 @@ export const StepLaboratoryIntake: React.FC = () => {
                       {ev.layer2_decision_threshold && (
                         <div className="p-2 rounded-lg bg-secondary/40 border border-border">
                           <div className="text-[10px] font-bold uppercase text-muted-foreground">
-                            Layer 2 · Clinical Decision Threshold
+                            {bn ? "স্তর ২ · ক্লিনিক্যাল সিদ্ধান্তের সীমা" : "Layer 2 · Clinical Decision Threshold"}
                           </div>
                           <div className="font-semibold text-foreground mt-0.5">
                             {bn ? ev.layer2_decision_threshold.threshold_label_bn : ev.layer2_decision_threshold.threshold_label_en} ({ev.layer2_decision_threshold.threshold_display})
@@ -614,7 +615,7 @@ export const StepLaboratoryIntake: React.FC = () => {
                       {ev.layer3_exploratory_functional && (
                         <div className="p-2 rounded-lg bg-amber-500/5 border border-amber-500/30">
                           <div className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">
-                            Layer 3 · Exploratory Context Only
+                            {bn ? "স্তর ৩ · কেবল অনুসন্ধানমূলক প্রেক্ষাপট" : "Layer 3 · Exploratory Context Only"}
                           </div>
                           <div className="font-mono text-foreground mt-0.5">
                             {ev.layer3_exploratory_functional.display}
@@ -645,7 +646,7 @@ export const StepLaboratoryIntake: React.FC = () => {
               <div className="flex items-center justify-between">
                 <strong className="text-foreground">{bn ? d.name_bn : d.name_en}</strong>
                 <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-background border border-border">
-                  {d.status === 'calculated' ? `${d.display_value} ${d.unit || ''}`.trim() : d.status.replace(/_/g, ' ')}
+                  {d.status === 'calculated' ? `${d.display_value} ${d.unit || ''}`.trim() : hospitalValueLabel(d.status,language)}
                 </span>
               </div>
               <p className="text-[10px] text-muted-foreground">
@@ -654,7 +655,7 @@ export const StepLaboratoryIntake: React.FC = () => {
                   : (bn ? d.ineligibility_reason_bn : d.ineligibility_reason_en)}
               </p>
               <div className="text-[10px] text-muted-foreground/80">
-                Inputs: {d.input_summary.length > 0 ? d.input_summary.map(i => `${i.marker_id}=${i.value} ${i.unit || ''}`).join(', ') : 'Awaiting paired tests'}
+                {bn?'উৎসের ফল:':'Inputs:'} {d.input_summary.length > 0 ? d.input_summary.map(i => `${i.marker_id}=${i.value} ${i.unit || ''}`).join(', ') : (bn?'প্রাসঙ্গিক পরীক্ষার ফল অপেক্ষমাণ':'Awaiting paired tests')}
               </div>
             </div>
           ))}
@@ -674,13 +675,13 @@ export const StepLaboratoryIntake: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <strong className="text-foreground">{bn ? p.title_bn : p.title_en}</strong>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-secondary font-medium">
-                    {p.verification_state.replace(/_/g, ' ')}
+                    {hospitalValueLabel(p.verification_state,language)}
                   </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground">{bn ? p.clinical_interpretation_bn : p.clinical_interpretation_en}</p>
                 {p.missing_relevant_markers.length > 0 && (
                   <p className="text-[10px] text-amber-700 dark:text-amber-300">
-                    Next checks: {p.missing_relevant_markers.join(', ')}
+                    {bn?'পরবর্তী যাচাই:':'Next checks:'} {p.missing_relevant_markers.join(', ')}
                   </p>
                 )}
               </div>

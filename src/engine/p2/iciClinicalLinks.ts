@@ -34,12 +34,785 @@ const rules:Rule[]=[
 {id:'ICIB-17',en:'PCOS and metabolic/lifestyle context',bn:'PCOS ও মেটাবলিক জীবনযাত্রা',groups:[['condition:pcos','menstrual_irregularity'],['pattern:insulin_associated_metabolic','pattern:glycemic_dysregulation','central_adiposity','sedentary_activity_level','high_refined_carbs']],context:['shift_worker','low_sleep_hours','pattern:thyroid_laboratory'],need:['Confirmed reproductive history, glucose/lipid results, intake, activity and goals'],alternatives:['Other causes of menstrual irregularity including thyroid or low energy availability'],review:'Review individual metabolic and reproductive context; this does not diagnose PCOS or insulin resistance.',bnReview:'হরমোন, মেটাবলিক রিপোর্ট ও জীবনযাত্রা যাচাই করুন; নিশ্চিত PCOS বা IR রোগনির্ণয় নয়।',sources:[ADA]},
 {id:'ICIB-18',en:'Supplement overlap and clinical context',bn:'সাপ্লিমেন্ট ও মোট গ্রহণ',groups:[['supp:overlap','supp:incomplete'],['pattern:iron_anemia_review','pattern:b12_folate_review','pattern:vitamin_d_mineral_review','pattern:renal_electrolyte_review','low_dietary_diversity']],need:['All current products, chemical forms, actual amounts, diet and clinician authorization'],alternatives:['Draft items are not actual intake; incomplete exposure is not zero'],review:'Reconcile duplicate and missing exposures through R7; do not add a supplement solely because a marker is outside range.',bnReview:'সাপ্লিমেন্টের ডুপ্লিকেট ও অসম্পূর্ণ ডোজ R7 দিয়ে যাচাই করুন; স্বয়ংক্রিয় ডোজ নয়।',sources:[B12,D,K],safety:true}
 ];
+// FN-03 review-only extensions. Distinct IDs deliberately have no automatic draft route.
+const fn03Rules:Rule[]=[
+ {id:'FN03-01',en:'Borderline B12 and nutritional context',bn:'সীমান্তবর্তী বি১২ ও পুষ্টি',groups:[['fn03:context:vitamin_b12:indeterminate','fn03:optimal:vitamin_b12:low','fn03:context:methylmalonic_acid:high','fn03:context:homocysteine:high','fn03:context:folate:low'],['fatigue','paresthesia','low_b12_food_intake','med:metformin','med:ppi','diarrhea']],need:['Assay, renal function, B12 and folate intake, current supplements, symptom onset'],alternatives:['Renal impairment, dietary restriction, medicine effects or other causes'],review:'Contextual or exploratory range concern; not confirmed deficiency. Review relevant evidence before supplement selection.',bnReview:'অনুসন্ধানমূলক বা প্রেক্ষাপটভিত্তিক সীমা; ঘাটতি নিশ্চিত নয়।',sources:[B12,'https://www.nice.org.uk/guidance/ng239/chapter/Recommendations']},
+ {id:'FN03-02',en:'Exploratory glycemic and lifestyle review',bn:'গ্লুকোজ ও জীবনযাত্রার পর্যালোচনা',groups:[['fn03:optimal:fasting_glucose:high','fn03:optimal:fasting_insulin:high','fn03:optimal:hba1c:high','fn03:optimal:triglycerides:high','fn03:context:triglycerides:high','fn03:context:hdl:low'],['high_refined_carbs','high_added_sugar','low_sleep_hours','sedentary_activity_level','shift_worker','low_fiber_diet']],need:['Fasting status, glucose reliability, habitual intake and activity'],alternatives:['Measurement variability, illness, medications and sleep'],review:'Review diet quality, sleep and movement; no insulin resistance diagnosis or automatic carbohydrate change.',bnReview:'খাদ্য, ঘুম ও সক্রিয়তা যাচাই করুন; ইনসুলিন রেজিস্ট্যান্স নিশ্চিত নয়।',sources:[ADA,'https://www.heart.org/en/health-topics/metabolic-syndrome/symptoms-and-diagnosis-of-metabolic-syndrome/']},
+ {id:'FN03-03',en:'Iron stores and clinical context',bn:'আয়রন সঞ্চয় ও ক্লিনিক্যাল প্রেক্ষাপট',groups:[['fn03:context:ferritin:low','pattern:fn03_renal_anemia','pattern:fn03_hemoglobin_fraction'],['low_iron_food_intake','fatigue','heavy_menstrual_bleeding','family_thalassemia_reported','gi_bleeding']],need:['CBC, inflammation, renal function, iron studies, losses and hemoglobin assessment'],alternatives:['Inflammation, iron depletion, renal disease or hemoglobin variant'],review:'Review alternative anemia contributors before iron intervention; no automatic supplementation.',bnReview:'আয়রন দেওয়ার আগে অ্যানিমিয়ার বিকল্প কারণ যাচাই করুন।',sources:[WHO]},
+ {id:'FN03-04',en:'Thyroid and energy/iron context',bn:'থাইরয়েড, শক্তি ও আয়রন',groups:[['fn03:optimal:tsh:high','fn03:optimal:tsh:low','pattern:fn03_thyroid_iron'],['restricted_energy_intake','fatigue','cold_intolerance','med:thyroxine','low_iron_food_intake']],need:['Medication and assay timing, energy intake, CBC and iron studies'],alternatives:['Nonthyroidal illness, assay variation, medication or undernutrition'],review:'Consider thyroid/energy/iron contributors without diagnosing conversion failure or prescribing minerals.',bnReview:'থাইরয়েড, শক্তি ও আয়রনের প্রেক্ষাপট যাচাই করুন; স্বয়ংক্রিয় খনিজ ডোজ নয়।',sources:[THY]},
+ {id:'FN03-05',en:'Vitamin D and renal/mineral context',bn:'ভিটামিন ডি ও কিডনি-খনিজ',groups:[['fn03:context:vitamin_d3:low','fn03:optimal:vitamin_d3:low','pattern:fn03_mineral_pth'],['limited_sun_exposure','bone_pain','supp:vitamin_d3','supp:calcium','condition:hypertension_ckd']],need:['25(OH)D, calcium, phosphate, renal function, PTH and supplement exposure'],alternatives:['Intake, sun exposure, absorption, renal or other bone context'],review:'Assess total exposure and clinician-authorized limits; no automatic dose or restriction.',bnReview:'মোট গ্রহণ ও অনুমোদিত সীমা যাচাই করুন; স্বয়ংক্রিয় ডোজ নয়।',sources:[D,'https://kdigo.org/guidelines/ckd-mbd/']},
+ {id:'FN03-06',en:'Hepatic metabolic and dietary review',bn:'লিভার ও মেটাবলিক খাদ্য পর্যালোচনা',groups:[['fn03:optimal:alt:high','pattern:fn03_hepatic_metabolic'],['high_refined_carbs','high_added_sugar','sedentary_activity_level','condition:t2d_ir']],need:['Diet, alcohol, medicine, glucose and liver assessment'],alternatives:['Medication, other liver conditions or measurement variability'],review:'Review metabolic and nutrition context; enzyme changes do not diagnose steatosis.',bnReview:'মেটাবলিক ও খাদ্য প্রেক্ষাপট যাচাই করুন; লিভার রোগ নিশ্চিত নয়।',sources:['https://www.aasld.org/practice-guidelines/clinical-assessment-and-management-metabolic-dysfunction-associated-steatotic']},
+ {id:'FN03-07',en:'Mineral and medication/exposure review',bn:'খনিজ ও গ্রহণের প্রেক্ষাপট',groups:[['pattern:fn03_trace_minerals','pattern:fn03_electrolyte_context'],['supp:zinc','supp:copper','med:raas','low_fluid_intake','diarrhea']],need:['Actual exposure, renal function, loss history and authorized fluid/mineral limits'],alternatives:['Medication, GI losses, inflammation, liver or renal context'],review:'Review measured exposure before adjustment; no new fluid or electrolyte prescription.',bnReview:'তরল ও খনিজের প্রকৃত গ্রহণ যাচাই করুন; নতুন সীমা স্বয়ংক্রিয় নয়।',sources:['https://ods.od.nih.gov/factsheets/Copper-HealthProfessional/',KDIGO],safety:true}
+];
+const fn04Rules:Rule[]=[
+ {
+  "id": "FN03-08",
+  "en": "Renal report and exposure",
+  "bn": "কিডনি রিপোর্ট ও গ্রহণ",
+  "groups": [
+   [
+    "pattern:fn03_renal_comparison",
+    "fn03:panel:renal"
+   ],
+   [
+    "low_fluid_intake",
+    "med:raas",
+    "edema_reported"
+   ]
+  ],
+  "need": [
+   "Serial renal results, medication and measured fluid intake"
+  ],
+  "alternatives": [
+   "Acute illness, assay differences, hydration"
+  ],
+  "review": "Review renal trends and current authorized nutrition limits; no new limit. Recorded report presence alone is not abnormal.",
+  "bnReview": "কিডনি, ওষুধ ও অনুমোদিত সীমা যাচাই করুন।",
+  "sources": [
+   "https://kdigo.org/guidelines/ckd-evaluation-and-management/"
+  ],
+  "counter": [],
+  "safety": true
+ },
+ {
+  "id": "FN03-09",
+  "en": "Red-cell nutrients and intake",
+  "bn": "রক্তকণিকা ও খাদ্য",
+  "groups": [
+   [
+    "pattern:fn03_rbc_vitamin",
+    "pattern:fn03_iron_availability",
+    "fn03:panel:hematology_iron"
+   ],
+   [
+    "low_b12_food_intake",
+    "low_iron_food_intake",
+    "fatigue",
+    "gi_surgery_reported"
+   ]
+  ],
+  "need": [
+   "Actual food intake, CBC, iron/B12 studies and losses"
+  ],
+  "alternatives": [
+   "Absorption, inflammation, renal or medication causes"
+  ],
+  "review": "Review underlying nutrient status rather than anemia-label prescribing. Check the actual report; presence alone is not abnormal.",
+  "bnReview": "অ্যানিমিয়ার সম্ভাব্য কারণ ও পুষ্টি যাচাই করুন।",
+  "sources": [
+   "https://www.nice.org.uk/guidance/ng239/chapter/Recommendations",
+   "https://www.who.int/publications/i/item/9789240000124"
+  ],
+  "counter": [],
+  "safety": false
+ },
+ {
+  "id": "FN03-10",
+  "en": "GI serology and intake",
+  "bn": "জিআই পরীক্ষা ও খাদ্য",
+  "groups": [
+   [
+    "pattern:fn03_gi_serology",
+    "pattern:fn03_fat_soluble_context",
+    "fn03:report:fecal_elastase",
+    "fn03:report:fecal_calprotectin",
+    "fn03:report:ttg_iga",
+    "fn03:report:ttg_igg",
+    "fn03:report:fecal_occult_blood",
+    "fn03:report:stool_microscopy",
+    "fn03:report:h_pylori_report",
+    "fn03:report:breath_test_report",
+    "fn03:report:microbiome_report"
+   ],
+   [
+    "diarrhea",
+    "fatty_stool_reported",
+    "unintentional_weight_loss",
+    "food_avoidance"
+   ]
+  ],
+  "need": [
+   "Review actual report, stool/assay context, intake, weight and red flags"
+  ],
+  "alternatives": [
+   "Diet, medication, other GI pathology; report presence does not mean abnormal"
+  ],
+  "review": "Review report findings and nutrient adequacy before restrictive diets.",
+  "bnReview": "রিপোর্টের প্রকৃত ফল ও খাদ্যের পর্যাপ্ততা যাচাই করুন।",
+  "sources": [
+   "https://www.nice.org.uk/guidance/ng20/chapter/recommendations",
+   "https://pubmed.ncbi.nlm.nih.gov/37737818/"
+  ],
+  "counter": [],
+  "safety": false
+ },
+ {
+  "id": "FN03-11",
+  "en": "Reproductive hormone and metabolic context",
+  "bn": "হরমোন ও মেটাবলিক প্রেক্ষাপট",
+  "groups": [
+   [
+    "pattern:fn03_reproductive_metabolic",
+    "fn03:report:total_testosterone",
+    "fn03:report:shbg",
+    "fn03:report:lh",
+    "fn03:report:fsh",
+    "fn03:report:estradiol",
+    "fn03:report:progesterone",
+    "fn03:report:prolactin",
+    "fn03:report:dheas",
+    "fn03:report:amh",
+    "fn03:report:hcg",
+    "fn03:report:free_testosterone"
+   ],
+   [
+    "menstrual_irregularity",
+    "reproductive_change_reported"
+   ]
+  ],
+  "need": [
+   "Cycle/stage, assay, medication, history and metabolic markers"
+  ],
+  "alternatives": [
+   "Normal stage changes, contraceptives, low energy availability"
+  ],
+  "review": "Review reproductive and nutritional context; report presence alone is not abnormal.",
+  "bnReview": "মাসিক, পরীক্ষা ও খাদ্য প্রেক্ষাপট যাচাই করুন।",
+  "sources": [
+   "https://doi.org/10.1210/clinem/dgad463"
+  ],
+  "counter": [],
+  "safety": false
+ },
+ {
+  "id": "FN03-12",
+  "en": "Glycated protein and glucose reliability",
+  "bn": "গ্লুকোজ পরীক্ষার নির্ভরযোগ্যতা",
+  "groups": [
+   [
+    "pattern:fn03_glycated_protein_reliability",
+    "fn03:report:fructosamine",
+    "fn03:report:glycated_albumin",
+    "fn03:panel:glycemic"
+   ],
+   [
+    "med:hypoglycemic",
+    "med:metformin",
+    "condition:t2d_ir",
+    "postprandial_fatigue"
+   ]
+  ],
+  "need": [
+   "Glucose measures, assay, albumin and RBC context"
+  ],
+  "alternatives": [
+   "Protein turnover, medication, timing"
+  ],
+  "review": "Check reliability before changing meal carbohydrate; no automatic diagnosis.",
+  "bnReview": "কার্বোহাইড্রেট পরিবর্তনের আগে গ্লুকোজ যাচাই করুন।",
+  "sources": [
+   "https://www.niddk.nih.gov/health-information/diagnostic-tests/a1c-test"
+  ],
+  "counter": [],
+  "safety": true
+ },
+ {
+  "id": "FN03-13",
+  "en": "Total thyroid and nutritional context",
+  "bn": "থাইরয়েড ও খাদ্য",
+  "groups": [
+   [
+    "pattern:fn03_total_thyroid_context",
+    "fn03:report:total_t3",
+    "fn03:report:total_t4",
+    "fn03:report:trab",
+    "fn03:report:reverse_t3",
+    "fn03:panel:thyroid"
+   ],
+   [
+    "fatigue",
+    "cold_intolerance",
+    "restricted_energy_intake",
+    "med:thyroxine"
+   ]
+  ],
+  "need": [
+   "Actual free hormones, TSH, binding, medicine and illness context"
+  ],
+  "alternatives": [
+   "Assay, binding proteins, illness, energy restriction"
+  ],
+  "review": "Review thyroid context; no reverse-T3 ratio target or conversion diagnosis.",
+  "bnReview": "থাইরয়েড ও শক্তি গ্রহণ যাচাই করুন।",
+  "sources": [
+   "https://www.thyroid.org/thyroid-function-tests/"
+  ],
+  "counter": [],
+  "safety": false
+ },
+ {
+  "id": "FN04-01",
+  "en": "Food access and nutrient adequacy",
+  "bn": "খাদ্য প্রাপ্যতা ও পুষ্টি",
+  "groups": [
+   [
+    "food_access_barrier",
+    "cooking_barrier"
+   ],
+   [
+    "low_appetite",
+    "unintentional_weight_loss",
+    "fatigue",
+    "muscle_loss_reported"
+   ]
+  ],
+  "need": [
+   "Budget, portions, kitchen and caregiver support"
+  ],
+  "alternatives": [
+   "Illness, taste, food availability"
+  ],
+  "review": "Prioritize feasible, adequate nutrition and food access review.",
+  "bnReview": "বাস্তবসম্মত খাদ্য ও পুষ্টির পর্যাপ্ততা যাচাই করুন।",
+  "sources": [
+   "https://pmc.ncbi.nlm.nih.gov/articles/PMC12053077/"
+  ],
+  "counter": [
+   "no_food_access_barrier",
+   "no_cooking_barrier"
+  ],
+  "safety": false
+ },
+ {
+  "id": "FN04-02",
+  "en": "Reduced intake and GI symptoms",
+  "bn": "কম গ্রহণ ও জিআই উপসর্গ",
+  "groups": [
+   [
+    "food_avoidance",
+    "restricted_energy_intake"
+   ],
+   [
+    "early_satiety",
+    "low_appetite",
+    "bloating",
+    "diarrhea",
+    "unintentional_weight_loss"
+   ]
+  ],
+  "need": [
+   "Quantified intake, symptom timing and weight trend"
+  ],
+  "alternatives": [
+   "Disease, medication, food fear"
+  ],
+  "review": "Review intake and tolerance; do not force food elimination.",
+  "bnReview": "খাদ্যগ্রহণ ও সহনশীলতা যাচাই করুন।",
+  "sources": [
+   "https://pmc.ncbi.nlm.nih.gov/articles/PMC12053077/",
+   "https://www.nice.org.uk/guidance/ng20/chapter/recommendations"
+  ],
+  "counter": [
+   "no_food_avoidance"
+  ],
+  "safety": false
+ },
+ {
+  "id": "FN04-03",
+  "en": "GI history and nutrient vulnerability",
+  "bn": "জিআই ইতিহাস ও পুষ্টি",
+  "groups": [
+   [
+    "gi_surgery_reported",
+    "recent_antibiotic"
+   ],
+   [
+    "pattern:iron_anemia_review",
+    "pattern:b12_folate_review",
+    "pattern:fn03_fat_soluble_context",
+    "fatty_stool_reported",
+    "diarrhea"
+   ]
+  ],
+  "need": [
+   "Procedure, date, actual symptoms, nutrient and GI assessment"
+  ],
+  "alternatives": [
+   "Intake, losses, altered absorption or other disease"
+  ],
+  "review": "Review absorption history; no automatic microbiome or malabsorption diagnosis.",
+  "bnReview": "শোষণের ইতিহাস ও উপসর্গ যাচাই করুন।",
+  "sources": [
+   "https://www.nice.org.uk/guidance/ng239/chapter/Recommendations",
+   "https://pubmed.ncbi.nlm.nih.gov/37737818/"
+  ],
+  "counter": [
+   "no_gi_surgery_reported"
+  ],
+  "safety": false
+ },
+ {
+  "id": "FN04-04",
+  "en": "Fluid-related weight context",
+  "bn": "তরল ও ওজন প্রেক্ষাপট",
+  "groups": [
+   [
+    "edema_reported"
+   ],
+   [
+    "pattern:renal_electrolyte_review",
+    "pattern:hepatic_biomarker",
+    "pattern:fn03_renal_comparison",
+    "med:raas"
+   ]
+  ],
+  "need": [
+   "Serial weight, swelling, fluid orders and clinical assessment"
+  ],
+  "alternatives": [
+   "Fluid change, renal, cardiac or hepatic context"
+  ],
+  "review": "Review swelling and weight before changing energy or fluid targets; follow existing escalation rules.",
+  "bnReview": "ফোলা ও ওজন যাচাই করে বিদ্যমান নিরাপত্তা নিয়ম মানুন।",
+  "sources": [
+   "https://kdigo.org/guidelines/ckd-evaluation-and-management/"
+  ],
+  "counter": [
+   "no_edema_reported"
+  ],
+  "safety": true
+ },
+ {
+  "id": "FN04-05",
+  "en": "Muscle and exercise tolerance",
+  "bn": "পেশি ও ব্যায়াম সক্ষমতা",
+  "groups": [
+   [
+    "muscle_loss_reported"
+   ],
+   [
+    "exercise_intolerance",
+    "fatigue",
+    "low_protein_food_frequency",
+    "restricted_energy_intake"
+   ]
+  ],
+  "need": [
+   "Measured body composition, strength, intake and functional capacity"
+  ],
+  "alternatives": [
+   "Fluid shift, deconditioning, disease or inadequate intake"
+  ],
+  "review": "Review muscle preservation and safe activity, not automatic calorie deficit.",
+  "bnReview": "পেশি সংরক্ষণ ও নিরাপদ সক্রিয়তা যাচাই করুন।",
+  "sources": [
+   "https://pmc.ncbi.nlm.nih.gov/articles/PMC12053077/"
+  ],
+  "counter": [
+   "no_muscle_loss_reported"
+  ],
+  "safety": false
+ },
+ {
+  "id": "FN04-06",
+  "en": "Work schedule and food timing",
+  "bn": "কাজের পালা ও খাবারের সময়",
+  "groups": [
+   [
+    "shift_schedule_reported",
+    "shift_worker"
+   ],
+   [
+    "meal_skipping",
+    "irregular_meal_timing",
+    "low_sleep_hours",
+    "postprandial_fatigue",
+    "med:hypoglycemic"
+   ]
+  ],
+  "need": [
+   "Actual shift, meal access, sleep and medication schedule"
+  ],
+  "alternatives": [
+   "Work patterns, sleep disorders or other causes"
+  ],
+  "review": "Align feasible meals and sleep to the existing regimen; no unauthorized fasting.",
+  "bnReview": "খাবার ও ঘুমের সময় বর্তমান চিকিৎসার সঙ্গে মিলিয়ে দেখুন।",
+  "sources": [
+   "https://diabetesjournals.org/care"
+  ],
+  "counter": [
+   "no_shift_schedule_reported"
+  ],
+  "safety": true
+ },
+ {
+  "id": "FN04-07",
+  "en": "Alcohol and liver context",
+  "bn": "অ্যালকোহল ও লিভার",
+  "groups": [
+   [
+    "alcohol_reported"
+   ],
+   [
+    "pattern:hepatic_biomarker",
+    "pattern:fn03_hepatic_metabolic",
+    "pattern:iron_anemia_review"
+   ]
+  ],
+  "need": [
+   "Quantity, frequency, history, intake and clinician assessment"
+  ],
+  "alternatives": [
+   "Other liver conditions, medication or illness"
+  ],
+  "review": "Review exposure and nutrition; association does not establish cause.",
+  "bnReview": "গ্রহণ ও পুষ্টি যাচাই করুন; কারণ নিশ্চিত নয়।",
+  "sources": [
+   "https://pmc.ncbi.nlm.nih.gov/articles/PMC12053077/"
+  ],
+  "counter": [
+   "no_alcohol_reported"
+  ],
+  "safety": false
+ },
+ {
+  "id": "FN04-08",
+  "en": "Family history and metabolic context",
+  "bn": "পারিবারিক ও মেটাবলিক ইতিহাস",
+  "groups": [
+   [
+    "family_metabolic_reported",
+    "smoking_reported"
+   ],
+   [
+    "pattern:atherogenic_lipid",
+    "pattern:glycemic_dysregulation",
+    "pattern:insulin_associated_metabolic",
+    "central_adiposity"
+   ]
+  ],
+  "need": [
+   "Family history details, exposures and measured risk factors"
+  ],
+  "alternatives": [
+   "Lifestyle, medication, inherited or other factors"
+  ],
+  "review": "Review risk context and feasible nutrition/activity goals.",
+  "bnReview": "ঝুঁকি ও বাস্তবসম্মত খাদ্য-সক্রিয়তা যাচাই করুন।",
+  "sources": [
+   "https://diabetesjournals.org/care"
+  ],
+  "counter": [
+   "no_family_metabolic_reported",
+   "no_smoking_reported"
+  ],
+  "safety": false
+ },
+ {
+  "id": "FN04-09",
+  "en": "Supplement response and current review",
+  "bn": "সাপ্লিমেন্ট প্রতিক্রিয়া",
+  "groups": [
+   [
+    "supplement_adverse_reported"
+   ],
+   [
+    "fatigue",
+    "diarrhea",
+    "bloating",
+    "pattern:fn03_trace_minerals",
+    "pattern:vitamin_d_mineral_review"
+   ]
+  ],
+  "need": [
+   "Exact product, dose, timing, symptoms, actual exposure and review"
+  ],
+  "alternatives": [
+   "Other food, illness or medicine effects"
+  ],
+  "review": "Do not automatically re-challenge; reconcile product with current safety rules.",
+  "bnReview": "নিজে থেকে পুনরায় গ্রহণ নয়; পণ্য ও প্রতিক্রিয়া যাচাই করুন।",
+  "sources": [
+   "https://www.nice.org.uk/guidance/ng239/chapter/Recommendations"
+  ],
+  "counter": [
+   "no_supplement_adverse_reported"
+  ],
+  "safety": true
+ },
+ {
+  "id": "FN04-10",
+  "en": "Prior diet response and tolerance",
+  "bn": "আগের খাদ্য পরিকল্পনার প্রতিক্রিয়া",
+  "groups": [
+   [
+    "diet_adverse_reported",
+    "food_preference_constraint",
+    "ayurveda_preference_reported"
+   ],
+   [
+    "bloating",
+    "diarrhea",
+    "fatigue",
+    "unintentional_weight_loss",
+    "low_appetite"
+   ]
+  ],
+  "need": [
+   "Prior plan, actual adherence, exact portions, preferences and symptoms"
+  ],
+  "alternatives": [
+   "Other concurrent changes; preference is not biological diagnosis"
+  ],
+  "review": "Review prior response and acceptable alternatives; Ayurveda preferences cannot override safety.",
+  "bnReview": "আগের প্রতিক্রিয়া ও পছন্দ যাচাই করুন; নিরাপত্তা অপরিবর্তিত।",
+  "sources": [
+   "https://pmc.ncbi.nlm.nih.gov/articles/PMC12053077/"
+  ],
+  "counter": [
+   "no_diet_adverse_reported"
+  ],
+  "safety": false
+ },
+ {
+  "id": "FN04-11",
+  "en": "Medication change and symptoms",
+  "bn": "ওষুধ পরিবর্তন ও উপসর্গ",
+  "groups": [
+   [
+    "medication_change_reported"
+   ],
+   [
+    "fatigue",
+    "paresthesia",
+    "diarrhea",
+    "postprandial_fatigue",
+    "edema_reported"
+   ]
+  ],
+  "need": [
+   "Exact medication, dates, dose, symptoms and prescriber instructions"
+  ],
+  "alternatives": [
+   "Illness, diet, other exposures"
+  ],
+  "review": "Reconcile medicine history with nutrition plan; no medication change.",
+  "bnReview": "ওষুধের ইতিহাস ও খাদ্য পরিকল্পনা মিলিয়ে যাচাই করুন।",
+  "sources": [
+   "https://www.nice.org.uk/guidance/ng239/chapter/Recommendations",
+   "https://kdigo.org/guidelines/ckd-evaluation-and-management/"
+  ],
+  "counter": [
+   "no_medication_change_reported"
+  ],
+  "safety": true
+ },
+ {
+  "id": "FN04-12",
+  "en": "Reproductive change and energy context",
+  "bn": "প্রজনন পরিবর্তন ও শক্তি",
+  "groups": [
+   [
+    "reproductive_change_reported",
+    "menstrual_irregularity"
+   ],
+   [
+    "restricted_energy_intake",
+    "low_protein_food_frequency",
+    "muscle_loss_reported",
+    "pattern:thyroid_laboratory"
+   ]
+  ],
+  "need": [
+   "Life stage, cycle, actual intake, weight and clinical context"
+  ],
+  "alternatives": [
+   "Normal stage change, energy inadequacy, hormone or other causes"
+  ],
+  "review": "Review stage-specific nutrition and energy adequacy; no diagnosis.",
+  "bnReview": "জীবনপর্যায় ও শক্তির পর্যাপ্ততা যাচাই করুন।",
+  "sources": [
+   "https://doi.org/10.1210/clinem/dgad463"
+  ],
+  "counter": [
+   "no_reproductive_change_reported"
+  ],
+  "safety": false
+ },
+ {
+  "id": "FN03-14",
+  "en": "Trace nutrient and electrolyte context",
+  "bn": "ট্রেস পুষ্টি ও ইলেক্ট্রোলাইট",
+  "groups": [
+   [
+    "fn03:context:zinc:low",
+    "fn03:context:magnesium:low",
+    "fn03:panel:vitamins_minerals",
+    "fn03:panel:electrolytes"
+   ],
+   [
+    "diarrhea",
+    "fatigue",
+    "muscle_weakness_or_loss",
+    "med:ppi",
+    "supplement_adverse_reported",
+    "restricted_energy_intake"
+   ]
+  ],
+  "need": [
+   "Actual report, intake, supplement exposure, renal and inflammatory context"
+  ],
+  "alternatives": [
+   "Sampling, medication, losses, disease, low intake"
+  ],
+  "review": "Reconcile actual values and exposure; no inferred deficiency from report presence or new mineral/fluid dose.",
+  "bnReview": "প্রকৃত ফল, খাদ্য ও ওষুধ যাচাই করুন; স্বয়ংক্রিয় ডোজ নয়।",
+  "sources": [
+   "https://ods.od.nih.gov/factsheets/Zinc-HealthProfessional/",
+   "https://ods.od.nih.gov/factsheets/Magnesium-HealthProfessional/"
+  ],
+  "counter": [],
+  "safety": true
+ },
+ {
+  "id": "FN03-15",
+  "en": "Lipid risk and family/lifestyle review",
+  "bn": "লিপিড ঝুঁকি ও পারিবারিক ইতিহাস",
+  "groups": [
+   [
+    "fn03:context:lpa:high",
+    "fn03:panel:lipid"
+   ],
+   [
+    "family_metabolic_reported",
+    "smoking_reported",
+    "sedentary_activity_level",
+    "high_refined_carbs"
+   ]
+  ],
+  "need": [
+   "Measured lipid panel, family history, clinical risk and feasible lifestyle"
+  ],
+  "alternatives": [
+   "Genetic, metabolic, medication or dietary contributors"
+  ],
+  "review": "Review overall risk and food quality; no claim that diet lowers Lp(a) directly.",
+  "bnReview": "সামগ্রিক ঝুঁকি ও খাদ্য যাচাই করুন; এলপি(এ) সরাসরি কমানোর দাবি নয়।",
+  "sources": [
+   "https://www.lipid.org/resource/a-focused-update-to-the-2019-nla-scientific-statement-on-use-of-lipoproteina-in-clinical-practice/"
+  ],
+  "counter": [],
+  "safety": false
+ },
+ {
+  "id": "FN03-16",
+  "en": "Hepatic report context",
+  "bn": "লিভার রিপোর্ট প্রেক্ষাপট",
+  "groups": [
+   [
+    "fn03:panel:hepatic"
+   ],
+   [
+    "alcohol_reported",
+    "unintentional_weight_loss",
+    "edema_reported",
+    "medication_change_reported"
+   ]
+  ],
+  "need": [
+   "Actual report and clinical history, intake and authorized treatment context"
+  ],
+  "alternatives": [
+   "Many possible liver or non-liver contributors"
+  ],
+  "review": "Review recorded report and clinical context; no automatic diagnosis, drug or nutrient restriction.",
+  "bnReview": "প্রকৃত রিপোর্ট ও খাদ্য যাচাই করুন; স্বয়ংক্রিয় রোগনির্ণয় নয়।",
+  "sources": [
+   "https://www.aasld.org/practice-guidelines/clinical-assessment-and-management-metabolic-dysfunction-associated-steatotic"
+  ],
+  "counter": [],
+  "safety": false
+ },
+ {
+  "id": "FN03-17",
+  "en": "Inflammatory report and symptoms",
+  "bn": "প্রদাহ রিপোর্ট ও উপসর্গ",
+  "groups": [
+   [
+    "fn03:panel:inflammatory_markers"
+   ],
+   [
+    "diarrhea",
+    "fatigue",
+    "unintentional_weight_loss",
+    "food_avoidance"
+   ]
+  ],
+  "need": [
+   "Actual report, assay, infection/inflammation history, intake and symptoms"
+  ],
+  "alternatives": [
+   "Illness, nutritional intake, other clinical causes"
+  ],
+  "review": "Report presence is not evidence of inflammation or food allergy; review clinical context.",
+  "bnReview": "রিপোর্টের উপস্থিতি প্রদাহ বা অ্যালার্জির প্রমাণ নয়।",
+  "sources": [
+   "https://www.nice.org.uk/guidance/ng20/chapter/recommendations"
+  ],
+  "counter": [],
+  "safety": false
+ },
+ {
+  "id": "FN03-18",
+  "en": "Specialist report and nutrition context",
+  "bn": "বিশেষজ্ঞ রিপোর্ট ও পুষ্টি",
+  "groups": [
+   [
+    "fn03:report:bone_density_report",
+    "fn03:report:body_composition_report",
+    "fn03:report:genetic_report",
+    "fn03:report:imaging_report",
+    "fn03:report:creatine_kinase",
+    "fn03:report:cortisol",
+    "fn03:report:acth"
+   ],
+   [
+    "muscle_loss_reported",
+    "exercise_intolerance",
+    "unintentional_weight_loss",
+    "fatigue",
+    "reproductive_change_reported"
+   ]
+  ],
+  "need": [
+   "Actual specialist interpretation, date, assay and functional history"
+  ],
+  "alternatives": [
+   "Normal findings or unrelated conditions; report presence does not imply abnormality"
+  ],
+  "review": "Review documented specialist findings before changing nutrition; no inference of adrenal fatigue, genetic risk or body composition from report title.",
+  "bnReview": "বিশেষজ্ঞের প্রকৃত ফল ও কার্যক্ষমতা যাচাই করুন; শুধু রিপোর্টের নাম থেকে সিদ্ধান্ত নয়।",
+  "sources": [
+   "https://pmc.ncbi.nlm.nih.gov/articles/PMC12053077/"
+  ],
+  "counter": [],
+  "safety": false
+ }
+];
+const fn04ResponseRules:Rule[]=[
+ {id:'FN04-13',en:'Actual meal completion and nutrition vulnerability',bn:'বাস্তব খাবার গ্রহণ ও পুষ্টিগত ঝুঁকি',groups:[['reported_incomplete_meals'],['low_appetite','early_satiety','unintentional_weight_loss','muscle_loss_reported','fatigue']],need:['Actual portions, reasons for incomplete meals, longitudinal weight and nutrition requirement'],alternatives:['Access barriers, tolerance, illness, incomplete recall'],review:'Review actual intake before adjusting the diet; meal completion percentage is not a measured nutrient deficit.',bnReview:'খাবারের বাস্তব পরিমাণ ও কারণ যাচাই করুন; শতকরা গ্রহণ থেকে সরাসরি পুষ্টির ঘাটতি নির্ণয় নয়।',sources:[GLIM]},
+ {id:'FN04-14',en:'Historical adverse response and current capacity',bn:'আগের বিরূপ প্রতিক্রিয়া ও বর্তমান সক্ষমতা',groups:[['historical_adverse_review'],['exercise_intolerance','fatigue','diarrhea','bloating','medication_change_reported']],need:['Actual product or activity, amount, timing, symptoms and treating-team assessment'],alternatives:['Diet, medication, activity, illness or unrelated events'],review:'Reconcile previous adverse response before repeating or escalating any intervention; no causal attribution.',bnReview:'পূর্বের বিরূপ প্রতিক্রিয়া যাচাই ছাড়া কোনো হস্তক্ষেপ পুনরাবৃত্তি বা বাড়ানো নয়।',sources:[GLIM],safety:true}
+];
 export const ICI_B_RULE_IDS=rules.map(r=>r.id);
 const normalized=(s:string)=>s.trim().toLowerCase();
 export function matchICIClinicalLinks(input:readonly ICIEvidence[]):ICIClinicalLink[]{
- const seen=new Set<string>();const atoms=input.filter(a=>a.id&&a.sourceIds.length&&a.signals.length&&!seen.has(a.id)&&!!seen.add(a.id));
+ const uniqueAtoms=new Map<string,ICIEvidence>();const disputed=new Set<string>();
+ const signature=(a:ICIEvidence)=>JSON.stringify([a.domain,[...new Set(a.signals)].sort(),[...new Set(a.sourceIds)].sort(),a.reliability,a.date||'',a.exposure_state||'']);
+ for(const a of input){if(!a.id||!a.sourceIds.length||!a.signals.length)continue;const prior=uniqueAtoms.get(a.id);if(prior&&signature(prior)!==signature(a))disputed.add(a.id);else if(!prior)uniqueAtoms.set(a.id,a);}
+ const atoms=[...uniqueAtoms.values()].filter(a=>!disputed.has(a.id));
  const match=(a:ICIEvidence,ss:string[])=>a.signals.some(s=>ss.includes(s));
- return rules.flatMap(r=>{const grouped=r.groups.map(g=>atoms.filter(a=>match(a,g)));if(grouped.some(g=>!g.length))return [];
+ return [...rules,...fn03Rules,...fn04Rules,...fn04ResponseRules].flatMap(r=>{const grouped=r.groups.map(g=>atoms.filter(a=>match(a,g)));if(grouped.some(g=>!g.length))return [];
  // A single finding cannot serve as two independent data domains; never count duplicate source IDs.
  if(!grouped[0].some(a=>grouped[1].some(b=>a.domain!==b.domain&&a.sourceIds.every(id=>!b.sourceIds.includes(id)))))return [];
  const supporting=atoms.filter(a=>r.groups.some(g=>match(a,g))||match(a,r.context||[]));

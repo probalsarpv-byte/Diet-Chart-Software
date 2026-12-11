@@ -5292,6 +5292,22 @@ export const coreQuestions: QuestionDefinition[] = [
   }
 ];
 
+// FN-09: reported care context only; no fabricated safety score or diagnosis.
+coreQuestions.push(
+  {id:'fn09_current_care_setting',label:'Current care setting',label_en:'Where is nutrition care currently being provided?',label_bn:'বর্তমানে কোথায় পুষ্টিসেবা দেওয়া হচ্ছে?',domain:'clinical_history',answerType:'select',isHighValueScreening:true,options:[
+    {value:'outpatient',label:'Outpatient',label_en:'Outpatient',label_bn:'বহির্বিভাগ'},
+    {value:'inpatient',label:'Inpatient',label_en:'Inpatient',label_bn:'হাসপাতালে ভর্তি'},
+    {value:'post_discharge',label:'After discharge',label_en:'After discharge',label_bn:'হাসপাতাল থেকে ছাড়পত্রের পর'},
+    {value:'home_followup',label:'Home or follow-up',label_en:'Home or follow-up',label_bn:'বাসায় বা পরবর্তী সাক্ষাতে'},
+    {value:'unknown',label:'Unknown',label_en:'Unknown',label_bn:'জানা নেই'}]},
+  {id:'fn09_reduced_intake_duration',label:'Duration of reduced intake',label_en:'If usual food intake has decreased, for how long has it been reduced?',label_bn:'স্বাভাবিক খাদ্য গ্রহণ কমে থাকলে কত দিন ধরে কমেছে?',domain:'dietary_nutrition',answerType:'select',options:[
+    {value:'not_reduced',label:'Not reduced',label_en:'Not reduced',label_bn:'কমেনি'},
+    {value:'under_5_days',label:'Under five days',label_en:'Under five days',label_bn:'পাঁচ দিনের কম'},
+    {value:'5_to_10_days',label:'Five to ten days',label_en:'Five to ten days',label_bn:'পাঁচ থেকে দশ দিন'},
+    {value:'over_10_days',label:'Over ten days',label_en:'Over ten days',label_bn:'দশ দিনের বেশি'},
+    {value:'unknown',label:'Unknown',label_en:'Unknown',label_bn:'জানা নেই'}]}
+);
+
 export const questionnaireRegistry = {
   version: registryVersion,
   domains: ASSESSMENT_DOMAINS,
