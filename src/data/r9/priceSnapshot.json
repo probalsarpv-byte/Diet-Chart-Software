@@ -1,6 +1,6 @@
 {
   "snapshot_version": "r9-sync-2026-12-16",
-  "published_at": "2026-12-16T04:38:25.034Z",
+  "published_at": "2026-12-16T19:45:22.797Z",
   "published_by": "shuddho-market-sync",
   "observations": [
     {
@@ -14265,19 +14265,19 @@
       "source_name": "BazarDor Super Shop Aggregator",
       "source_url": "https://bazardor.sourov.tech/",
       "source_observation_date": "2026-12-16",
-      "retrieved_at": "2026-12-16T04:37:57.092Z",
+      "retrieved_at": "2026-12-16T19:44:54.772Z",
       "effective_from": "2026-12-16",
       "division": "Dhaka",
       "district": "Dhaka",
-      "market": "Meena Bazar, Shwapno, Agora",
+      "market": "Agora, Meena Bazar, Shwapno",
       "price_type": "retail",
       "currency": "BDT",
       "purchase_unit": "kg",
       "purchase_quantity": 1,
-      "price_min": 289,
+      "price_min": 285,
       "price_max": 960,
-      "reference_price": 440,
-      "normalized_price": 440,
+      "reference_price": 420,
+      "normalized_price": 420,
       "weight_basis": "as_purchased",
       "verification_status": "aggregator_sourced",
       "mapping_confidence": "exact",
@@ -14287,9 +14287,9 @@
       "notes": "Supermarket regular retail median across Dhaka super shops (kept distinct from local rural wet markets).",
       "is_midpoint_estimate": false,
       "market_profile": "supermarket_retail",
-      "shop_name": "Meena Bazar, Shwapno, Agora, Wholesale Club, Bengal Meat, Unimart",
+      "shop_name": "Agora, Meena Bazar, Shwapno, Wholesale Club, Bengal Meat, Unimart",
       "is_promotional_price": false,
-      "regular_price": 440
+      "regular_price": 420
     },
     {
       "price_observation_id": "obs_bazardor_f_09_0055_dhaka_2026-12-16_retail",
@@ -14299,7 +14299,7 @@
       "source_name": "BazarDor Super Shop Aggregator",
       "source_url": "https://bazardor.sourov.tech/",
       "source_observation_date": "2026-12-16",
-      "retrieved_at": "2026-12-16T04:37:57.092Z",
+      "retrieved_at": "2026-12-16T19:44:54.772Z",
       "effective_from": "2026-12-16",
       "division": "Dhaka",
       "district": "Dhaka",
@@ -14310,8 +14310,8 @@
       "purchase_quantity": 1,
       "price_min": 650,
       "price_max": 1349,
-      "reference_price": 892.5,
-      "normalized_price": 892.5,
+      "reference_price": 882.5,
+      "normalized_price": 882.5,
       "weight_basis": "as_purchased",
       "verification_status": "aggregator_sourced",
       "mapping_confidence": "exact",
@@ -14323,7 +14323,7 @@
       "market_profile": "supermarket_retail",
       "shop_name": "Meena Bazar, Agora, Shwapno, Wholesale Club",
       "is_promotional_price": false,
-      "regular_price": 892.5
+      "regular_price": 882.5
     },
     {
       "price_observation_id": "obs_bazardor_f_09_0054_dhaka_2026-12-16_retail",
@@ -14333,7 +14333,7 @@
       "source_name": "BazarDor Super Shop Aggregator",
       "source_url": "https://bazardor.sourov.tech/",
       "source_observation_date": "2026-12-16",
-      "retrieved_at": "2026-12-16T04:37:57.092Z",
+      "retrieved_at": "2026-12-16T19:44:54.772Z",
       "effective_from": "2026-12-16",
       "division": "Dhaka",
       "district": "Dhaka",
@@ -14344,8 +14344,8 @@
       "purchase_quantity": 1,
       "price_min": 728,
       "price_max": 1390,
-      "reference_price": 822.5,
-      "normalized_price": 822.5,
+      "reference_price": 797.5,
+      "normalized_price": 797.5,
       "weight_basis": "as_purchased",
       "verification_status": "aggregator_sourced",
       "mapping_confidence": "exact",
@@ -14357,7 +14357,7 @@
       "market_profile": "supermarket_retail",
       "shop_name": "Shwapno, Meena Bazar, Agora, Wholesale Club",
       "is_promotional_price": false,
-      "regular_price": 822.5
+      "regular_price": 797.5
     },
     {
       "price_observation_id": "obs_bazardor_f_09_0033_dhaka_2026-12-16_retail",
@@ -14367,7 +14367,7 @@
       "source_name": "BazarDor Super Shop Aggregator",
       "source_url": "https://bazardor.sourov.tech/",
       "source_observation_date": "2026-12-16",
-      "retrieved_at": "2026-12-16T04:37:57.092Z",
+      "retrieved_at": "2026-12-16T19:44:54.772Z",
       "effective_from": "2026-12-16",
       "division": "Dhaka",
       "district": "Dhaka",
@@ -14378,8 +14378,8 @@
       "purchase_quantity": 1,
       "price_min": 1250,
       "price_max": 3990,
-      "reference_price": 2875,
-      "normalized_price": 2875,
+      "reference_price": 2845,
+      "normalized_price": 2845,
       "weight_basis": "as_purchased",
       "verification_status": "aggregator_sourced",
       "mapping_confidence": "exact",
@@ -14391,7 +14391,7 @@
       "market_profile": "supermarket_retail",
       "shop_name": "Meena Bazar, Agora, Wholesale Club, Shwapno",
       "is_promotional_price": false,
-      "regular_price": 2875
+      "regular_price": 2845
     },
     {
       "price_observation_id": "obs_bazardor_f_09_0014_dhaka_2026-12-16_retail",
@@ -14843,7 +14843,7 @@
       "source_name": "BazarDor Super Shop Aggregator",
       "source_url": "https://bazardor.sourov.tech/",
       "source_observation_date": "2026-12-16",
-      "retrieved_at": "2026-12-16T04:37:57.092Z",
+      "retrieved_at": "2026-12-16T19:44:54.772Z",
       "effective_from": "2026-12-16",
       "division": "Dhaka",
       "district": "Dhaka",
