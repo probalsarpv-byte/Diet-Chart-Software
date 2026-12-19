@@ -111,3 +111,105 @@
     .shuddho-workspace :is(.ui01-sidebar,.ui01-dashboard,.ui01-header) * {animation-duration:0.01ms!important;transition-duration:0.01ms!important;}
   }
 }
+
+/* Dashboard polish: existing controls and states, visual changes only. */
+@media screen {
+  .shuddho-workspace .ui01-welcome {
+    min-width: 0;
+    padding: clamp(18px, 2.7vw, 36px);
+    gap: 18px 26px;
+    background:
+      radial-gradient(ellipse at 100% 5%, hsl(var(--primary) / .13), transparent 65%),
+      hsl(var(--card));
+    box-shadow: 0 8px 32px hsl(var(--foreground) / .045);
+  }
+  .shuddho-workspace .ui01-welcome > div:first-child,
+  .shuddho-workspace .ui01-welcome > div:last-child { min-width: 0; max-width: 100%; }
+  .shuddho-workspace .ui01-welcome > div:first-child > div:first-child {
+    max-width: 100%;
+    border-radius: .65rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .shuddho-workspace .ui01-welcome h1 {
+    font-size: clamp(25px, 3vw, 39px);
+    line-height: 1.26;
+    text-wrap: balance;
+  }
+  .shuddho-workspace .ui01-welcome > div:first-child p { max-width: 55ch; margin-top: .55rem; }
+  .shuddho-workspace .ui01-welcome > div:last-child button {
+    min-height: 44px;
+    max-width: 100%;
+    text-align: start;
+    line-height: 1.4;
+  }
+  .shuddho-workspace .ui01-welcome > div:last-child button > svg { flex-shrink: 0; }
+  .shuddho-workspace .ui01-welcome > div:last-child button > span { min-width: 0; overflow-wrap: anywhere; }
+
+  .shuddho-workspace .ui01-kpis {
+    gap: clamp(10px, 1.5vw, 18px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shuddho-workspace .ui01-kpis > div {
+    min-width: 0;
+    padding: clamp(12px, 1.65vw, 20px);
+    overflow-wrap: anywhere;
+  }
+  .shuddho-workspace .ui01-kpis > div > div:first-child { gap: .4rem; }
+  .shuddho-workspace .ui01-kpis > div > div:first-child > div { flex-shrink: 0; }
+  .shuddho-workspace .ui01-kpis > div > div:first-child > span { min-width: 0; }
+  .shuddho-workspace .ui01-quick-actions button {
+    min-height: 102px;
+    text-align: start;
+    overflow-wrap: anywhere;
+    transition-property: background-color, border-color, box-shadow;
+  }
+  .shuddho-workspace .ui01-quick-actions button:active { transform: none; }
+
+  .shuddho-workspace .ui01-sidebar .ui01-nav-scroll {
+    overscroll-behavior-block: contain;
+    scroll-padding-block: .5rem;
+  }
+  .shuddho-workspace .ui01-sidebar :is([data-testid^='nav-tab-'], [data-testid^='nav-subtab-']) {
+    transition-property: background-color, color, box-shadow;
+  }
+  .shuddho-workspace .ui01-sidebar :is([data-testid^='nav-tab-'], [data-testid^='nav-subtab-']):focus-visible {
+    outline-offset: -2px;
+  }
+  .shuddho-workspace .ui01-sidebar [aria-current='page'] {
+    box-shadow: inset 3px 0 hsl(var(--primary)), inset 0 0 0 1px hsl(var(--primary) / .18);
+  }
+  .shuddho-workspace .ui05-mobile-drawer .ui01-sidebar > div:first-child {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .shuddho-workspace .ui05-mobile-drawer .ui01-sidebar > div:first-child > div,
+  .shuddho-workspace .ui05-mobile-drawer .ui01-sidebar > div:first-child > div > div:last-child {
+    min-width: 0;
+  }
+  .shuddho-workspace .ui05-mobile-drawer .ui01-sidebar > div:first-child > div > div:first-child { flex-shrink: 0; }
+  .shuddho-workspace .ui05-mobile-drawer [data-ui05-drawer-close] {
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+  }
+
+  @media (min-width: 890px) {
+    .shuddho-workspace .ui01-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  @media (min-width: 1024px) and (max-width: 1139px) {
+    .shuddho-workspace .ui01-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 767px) {
+    .shuddho-workspace .ui01-welcome > div:last-child { width: 100%; }
+    .shuddho-workspace .ui01-welcome > div:last-child button { flex: 1 1 11rem; }
+  }
+  @media (min-width: 768px) {
+    .shuddho-workspace .ui01-welcome > div:last-child { flex: 0 1 17rem; justify-content: flex-end; }
+  }
+  @media (max-width: 359px) {
+    .shuddho-workspace .ui01-kpis > div > div:first-child > div { padding: .4rem; }
+  }
+}
