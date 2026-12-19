@@ -433,7 +433,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onMobileCl
               <span className="truncate">{bn ? 'ডেভেলপমেন্ট রোডম্যাপ' : 'Development Roadmap'}</span>
             </div>
             <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-primary/15 text-primary shrink-0">
-              R0
+              {bn ? 'চার্টার' : 'CHARTER'}
             </span>
           </Link>
         </div>
