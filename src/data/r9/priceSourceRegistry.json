@@ -12,7 +12,7 @@
     "mapped_count": 0,
     "rejected_count": 1,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-21T19:38:59.319Z"
+    "last_attempt_at": "2026-12-22T17:21:09.463Z"
   },
   {
     "source_id": "DAM_DIVISION_REPORT",
@@ -27,7 +27,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-21T19:38:59.319Z"
+    "last_attempt_at": "2026-12-22T17:21:09.463Z"
   },
   {
     "source_id": "TCB_DAILY",
@@ -42,7 +42,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-21T19:38:59.319Z"
+    "last_attempt_at": "2026-12-22T17:21:09.463Z"
   },
   {
     "source_id": "TCB_30DAY",
@@ -57,7 +57,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-21T19:38:59.319Z"
+    "last_attempt_at": "2026-12-22T17:21:09.463Z"
   },
   {
     "source_id": "BAZARDOR_AGGREGATOR",
@@ -66,15 +66,15 @@
     "market_profile": "supermarket_retail",
     "rate_limit_ms": 1500,
     "access_mode": "live_if_available",
-    "status": "offline_fallback",
+    "status": "operational",
     "status_note": "Public Next.js RSC SSR deals feed across 6 Dhaka supermarket chains; regular prices tagged strictly as supermarket_retail (Dhaka Metro), never conflated with rural wet-market prices.",
     "imported_count": 38,
     "mapped_count": 28,
     "rejected_count": 0,
     "unresolved_count": 10,
-    "last_attempt_at": "2026-12-21T19:38:59.319Z",
-    "last_successful_sync_at": "2026-12-18T16:01:19.457Z",
-    "latest_observation_date": "2026-12-18"
+    "last_attempt_at": "2026-12-22T17:21:09.463Z",
+    "last_successful_sync_at": "2026-12-22T17:21:09.463Z",
+    "latest_observation_date": "2026-12-22"
   },
   {
     "source_id": "AGORA_ONLINE",
@@ -89,7 +89,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 80,
-    "last_attempt_at": "2026-12-21T19:38:59.319Z"
+    "last_attempt_at": "2026-12-22T17:21:09.463Z"
   },
   {
     "source_id": "SHWAPNO_ONLINE",
@@ -104,7 +104,7 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-21T19:38:59.319Z"
+    "last_attempt_at": "2026-12-22T17:21:09.463Z"
   },
   {
     "source_id": "DAAM_KEMON_AGGREGATOR",
@@ -119,6 +119,6 @@
     "mapped_count": 0,
     "rejected_count": 0,
     "unresolved_count": 0,
-    "last_attempt_at": "2026-12-21T19:38:59.319Z"
+    "last_attempt_at": "2026-12-22T17:21:09.463Z"
   }
 ]
