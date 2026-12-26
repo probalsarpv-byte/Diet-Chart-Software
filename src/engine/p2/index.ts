@@ -17,6 +17,7 @@ import {
   PopulationApplicability,
 } from './types';
 import { PatientProfile } from '../../types';
+import { functionalIntakeReview, pregnancySafetyFlag } from './functionalReview';
 import { aggregateEvidence } from './evidenceAggregator';
 import { inventoryClinicalSources } from './iciDataCoverage';
 import { captureICIContext } from './iciAdditionalContext';
@@ -656,6 +657,8 @@ export function runP2Analysis(
   }
   const domainFindings = computeFunctionalMatrix(observations);
   const redFlags = detectRedFlags(observations, patient);
+  const urgentPregnancy = pregnancySafetyFlag(patient, rawAnswers);
+  if (urgentPregnancy) redFlags.push(urgentPregnancy);
   const hypotheses = generateRuleHypotheses(observations, CLINICAL_RULES, {...patient,current_visit_id:visitId});
   const missingData = identifyMissingData(observations, hypotheses);
 
@@ -752,6 +755,8 @@ export function runP2Analysis(
     visitId,
     assessmentId,
   });
+
+  p3PlanningContext.clinicalSafetyFindings.push(...functionalIntakeReview(patient, rawAnswers));
 
   // UNIFIED P2-to-P3 SAFETY CONTRACT:
   // Remove competing empty and populated nutrition-constraint structures.
