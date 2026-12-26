@@ -1250,9 +1250,12 @@ console.log("\nGate 13: P2 Final Integrity Patch Validation");
   const targetRxProtein = res13_5_rx.p3PlanningContext.nutritionalTargets.find(t => t.nutrient === 'protein');
   const targetRxSodium = res13_5_rx.p3PlanningContext.nutritionalTargets.find(t => t.nutrient === 'sodium');
   assert(
-    targetRxProtein?.targetClassification === 'verified_clinical_prescription' &&
-    targetRxProtein?.isVerifiedRequirement === true,
-    "13.5e: Prescribed protein cap is classified as 'verified_clinical_prescription' with isVerifiedRequirement === true"
+    targetRxProtein?.targetClassification === 'estimated_target' &&
+    targetRxProtein?.isVerifiedRequirement === false &&
+    targetRxProtein?.targetMin === undefined &&
+    targetRxProtein?.targetMax === 50 &&
+    res13_5_rx.p3PlanningContext.prescribedProteinCap_g === 50,
+    "13.5e: Enforces the prescribed protein maximum without promoting it to a verified requirement"
   );
   assert(
     targetRxSodium?.targetClassification === 'verified_clinical_prescription' &&
