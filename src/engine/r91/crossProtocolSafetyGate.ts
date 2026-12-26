@@ -180,7 +180,8 @@ export function evaluateCrossProtocolSafetyGate(options: {
   const supById = new Map<string, SupplementProtocolItem>();
   for (const s of [...protocolAndStandaloneSupplements, ...candidateSupplements]) {
     if (s.approval_status !== 'rejected' && s.approval_status !== 'discontinued') {
-      supById.set(s.id, s);
+      // R7 uses a clock string in its product key; malformed imports have no usable time.
+      supById.set(s.id, typeof s.administration_time === 'string' ? s : { ...s, administration_time: 'UNKNOWN' });
     }
   }
   const allSupplementsForR7 = Array.from(supById.values());
@@ -192,16 +193,24 @@ export function evaluateCrossProtocolSafetyGate(options: {
   });
 
   for (const chelateRec of [...levoRecs, ...chelationAbxOrBisRecs]) {
-    const times = (chelateRec.administration_times || []).filter(Boolean);
+    const times = Array.isArray(chelateRec.administration_times) ? chelateRec.administration_times : [];
+    const drugTimingIncomplete = chelateRec.is_timing_unknown || !times.length || times.some(t => !parseTimeString(t));
     const isLevo = levoRecs.includes(chelateRec);
-    for (const drugTime of times) {
-      const drugParsed = parseTimeString(drugTime);
-      if (!drugParsed) continue;
-      for (const sup of divalentMineralSups) {
-        const supTimes = (sup.administration_time || '')
-          .split(',')
-          .map(t => t.trim())
-          .filter(t => t && t.toUpperCase() !== 'UNKNOWN');
+    for (const sup of divalentMineralSups) {
+      const supTimes = typeof sup.administration_time === 'string' ? sup.administration_time.split(',').map(t => t.trim()) : [];
+      // An incomplete schedule needs review, even if other recorded times can be checked.
+      if (drugTimingIncomplete || sup.is_timing_unknown || !supTimes.length || supTimes.some(t => !parseTimeString(t))) {
+        findings.push({
+          code: 'CROSS_DRUG_MINERAL_TIMING_UNVERIFIED',
+          domain: 'medication_meal_timing',
+          severity: 'CLINICAL_REVIEW_REQUIRED',
+          message_en: `Cannot verify spacing between ${chelateRec.generic_name} and the mineral supplement (${sup.generic_nutrient}). Reconcile missing or invalid administration times before release.`,
+          message_bn: `${chelateRec.generic_name} ও খনিজ সম্পূরকের (${sup.generic_nutrient}) মধ্যে সময়ের ব্যবধান যাচাই করা যায়নি। চূড়ান্ত অনুমোদনের আগে অনুপস্থিত বা ভুল সময় যাচাই করুন।`
+        });
+      }
+      for (const drugTime of times) {
+        const drugParsed = parseTimeString(drugTime);
+        if (!drugParsed) continue;
         for (const supTime of supTimes) {
           const supParsed = parseTimeString(supTime);
           if (!supParsed) continue;
