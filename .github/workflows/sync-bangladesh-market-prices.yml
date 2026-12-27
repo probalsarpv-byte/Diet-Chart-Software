@@ -6,12 +6,16 @@ on:
     - cron: '0 10 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   sync-market-prices:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.snapshot.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,7 +23,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -29,13 +33,28 @@ jobs:
         run: npx tsx scripts/market-prices/sync-bangladesh-market-prices.ts --write
 
       - name: Commit updated price snapshot if changed
+        id: snapshot
         run: |
           git config user.name "shuddho-market-sync-bot"
           git config user.email "actions@users.noreply.github.com"
           git add src/data/r9/priceSnapshot.json src/data/r9/priceSourceRegistry.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(r9): sync Bangladesh public market price snapshot"
-            git push
+            git push origin HEAD:refs/heads/main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "No snapshot changes to commit."
           fi
+
+  # Pushes made using GITHUB_TOKEN do not fire the Pages push workflow.
+  redeploy-pages:
+    needs: sync-market-prices
+    if: needs.sync-market-prices.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Request Pages deployment of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main --repo "$GITHUB_REPOSITORY"
