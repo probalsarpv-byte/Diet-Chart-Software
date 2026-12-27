@@ -8,6 +8,8 @@ import { generateHydrationProtocol } from '../src/engine/hydrationEngine';
 import { evaluateR4ProtocolSafety } from '../src/engine/r4SafetyEngine';
 import { evaluateCrossProtocolSafetyGate } from '../src/engine/r91/crossProtocolSafetyGate';
 import { buildR5NutritionAdjustmentContract } from '../src/engine/r5NutritionContract';
+import { runP2Analysis } from '../src/engine/p2';
+import { fn05FoodReviewReason } from '../src/engine/r8/foodFoundation';
 import { FoodItem, PatientProfile } from '../src/types';
 
 const allFoods = foodsData as FoodItem[];
@@ -57,7 +59,7 @@ function makePatient(overrides: Partial<PatientProfile> = {}): PatientProfile {
 }
 
 describe('Phase 3: Planner, Meal Scaler, Insulin-CHO Sync & Hydration Enforcement', () => {
-  test('1. buildAutoScaledDietChart selects mustard oil by default, ghee when desi_ghee preferred, and balances dinner CHO', () => {
+  test('1. buildAutoScaledDietChart balances dinner CHO and honors preferred fat only when source basis is verified', () => {
     const pMustard = makePatient({ dietary_preferences: { preferred_oil: 'mustard' } as any });
     const tlMustard = resolveConflicts(allFoods, pMustard.selected_conditions);
     const mealsMustard = buildAutoScaledDietChart(pMustard, allFoods, tlMustard);
@@ -72,8 +74,19 @@ describe('Phase 3: Planner, Meal Scaler, Insulin-CHO Sync & Hydration Enforcemen
     const mealsGhee = buildAutoScaledDietChart(pGhee, allFoods, tlGhee);
     const bfGhee = mealsGhee.find(m => m.meal_type === 'breakfast')!;
     const dinnerGhee = mealsGhee.find(m => m.meal_type === 'dinner')!;
-    assert(bfGhee.items.some(i => i.food_id === 'f_13_0004'), 'Breakfast honors desi_ghee preference with Cow Ghee');
-    assert(dinnerGhee.items.some(i => i.food_id === 'f_13_0004'), 'Dinner also honors desi_ghee preference');
+    const productionGhee = allFoods.find(f => f.id === 'f_13_0004')!;
+    assert(fn05FoodReviewReason(productionGhee), 'Canonical ghee row is blocked for source-basis review');
+    assert(![bfGhee, dinnerGhee].some(m => m.items.some(i => i.food_id === productionGhee.id)), 'Preference cannot bypass an unknown production source basis');
+
+    // Synthetic verified fixture; the published dataset is not changed.
+    const fixtureGhee: FoodItem = { ...productionGhee, id: 'test_verified_ghee', raw_vs_cooked_state: 'cooked' };
+    assert.strictEqual(fn05FoodReviewReason(fixtureGhee), undefined);
+    const fixtureFoods = [...allFoods.filter(f => f.id !== productionGhee.id), fixtureGhee];
+    const fixtureTraffic = resolveConflicts(fixtureFoods, pGhee.selected_conditions);
+    const fixtureMeals = buildAutoScaledDietChart(pGhee, fixtureFoods, fixtureTraffic);
+    for (const slot of ['breakfast', 'dinner']) {
+      assert(fixtureMeals.find(m => m.meal_type === slot)?.items.some(i => i.food_id === fixtureGhee.id), `${slot} honors eligible preferred fat`);
+    }
   });
 
   test('2. hydrationEngine honors canonical R7 reported_egfr < 20, hepatic ascites, and overrides Gout 3.5L flushing', () => {
@@ -179,6 +192,12 @@ describe('Phase 3: Planner, Meal Scaler, Insulin-CHO Sync & Hydration Enforcemen
       source: 'clinician_entry' as const,
     }];
     const pInsulin = makePatient({
+      visit_date: '2026-04-01',
+      current_visit_id: 'vis_phase3_test',
+      active_medications: ['insulin human premixed'],
+      feeding_status: { route: 'oral_standard', oral_intake_permitted: true, requires_specialist_support: false },
+      labs: { lab_flags: [] },
+      gut_profile: { bloating: 'none', acid_reflux_hypoacidity: false, bristol_stool_score: 4, energy_score: 7, sleep_quality_score: 7, digestive_fire_agni: 'samagni' },
       dietary_preferences: { meal_structure: '3_meals_1_snack' } as any,
       r5_clinical_context: { medications: premixMeds },
     } as any);
@@ -187,7 +206,9 @@ describe('Phase 3: Planner, Meal Scaler, Insulin-CHO Sync & Hydration Enforcemen
       r5Medications: premixMeds,
     });
     const tl = resolveConflicts(allFoods, pInsulin.selected_conditions, [], [], [], [], 1, r5Contract);
-    const plan = generateWeeklyDietPlan(pInsulin, allFoods, tl, { r5NutritionConstraints: r5Contract } as any);
+    const p3Context = { ...runP2Analysis(pInsulin).p3PlanningContext, r5NutritionConstraints: r5Contract };
+    assert.throws(() => generateWeeklyDietPlan(pInsulin, allFoods, tl, { ...p3Context, patientId: 'unrelated_fixture' }), /different patient or visit/);
+    const plan = generateWeeklyDietPlan(pInsulin, allFoods, tl, p3Context);
     const day1Snack = plan.days[0].meals.find(m => m.meal_type === 'evening_snack');
     assert(day1Snack && (day1Snack.meal_carbs_g || 0) >= 15, `AM premix peak snack provides >= 15g CHO (got ${day1Snack?.meal_carbs_g}g)`);
   });

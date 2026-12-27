@@ -235,7 +235,7 @@ console.log("\n6. Metabolic Health & Gut Transit Dynamics");
   const metab = result.metabolicHealthAnalysis;
   assert(metab.hypoglycemicMedicationActive === true, "Flags active hypoglycemic medication (gliclazide)");
   assert(metab.medicationMealSafetyPriority === true, "Enforces medication meal safety priority (prevents fasting hypoglycemia)");
-  assert(metab.homaIrAnalysis !== undefined && metab.homaIrAnalysis.status === 'significant_insulin_resistance', "Computes and categorizes HOMA-IR from glucose & insulin");
+  assert(metab.homaIrAnalysis === undefined, "Rejects legacy unverified fasting glucose and insulin as HOMA-IR evidence");
 
   const gut = result.gutHealthAnalysis;
   assert(gut.transitTimeEstimate === 'delayed_constipation', "Correctly interprets Bristol Type 1-2 as delayed constipation transit");
